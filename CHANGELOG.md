@@ -12,6 +12,10 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
   shows among the plugin's presets under **Learned banks** and loads by name (`device.loadPreset`, or
   `add_part`'s `preset`). A bank learned before this update has no kept sound: learn it once more to make it
   loadable.
+- **A drum kit's keys get their names from the kit's own key map.** When a sample bank is learned, Spinus reads
+  the names the bank's files give its keys (a DrumGizmo key map's "kick" on key 36, an .sfz file's key labels)
+  and keeps them with the keys, above what listening found. Agents are told them (`named` in a channel's
+  `keys`), so they know which key is the kick and which the snare.
 - **Songs can be analyzed from the command line and by agents.** `spinus --analyze <song or folder>` analyzes
   songs as references without the window (tempo, key, loudness, stems, notes, sections, chords, drum groove) and
   keeps them with your analyzed songs; `spinus --songs` lists them and `spinus --song <name>` prints what was

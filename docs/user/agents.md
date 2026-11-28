@@ -231,6 +231,9 @@ with `device.loadPreset` (or `add_part` with that `preset`); the channel's keys 
 learned before Spinus kept these sounds is listed with a note instead: learn it once more (its keys stay) and it
 loads by name too.
 
+A drum kit's keys come with their names when the kit's own key map gives them: a channel's `keys` then list
+`named` keys ("kick" on key 36), so an agent writes the kick on the kick's key.
+
 ## Exporting
 
 An agent exports the song with `export_audio`, as **File › Export** does: the whole song or one pattern, in

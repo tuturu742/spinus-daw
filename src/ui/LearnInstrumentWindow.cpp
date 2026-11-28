@@ -3,6 +3,7 @@
 #include "Theme.h"
 #include "ai/AiService.h"
 #include "ai/AnalysisJobs.h"
+#include "session/InstrumentBanks.h"
 #include "session/KeyProbe.h"
 #include "session/PartSounds.h"
 #include "WindowStacking.h"
@@ -1092,10 +1093,22 @@ void LearnInstrumentWindow::ask()
     auto problem = std::make_shared<juce::String>();
     task = std::make_unique<BackgroundTask> (
         "Spinus asks the instrument for its keys' names",
-        [l = *listening, found, problem, token = stopping] (const std::function<bool()>& shouldStop)
+        [l = *listening, found, problem, token = stopping, playing = bank] (const std::function<bool()>& shouldStop)
         {
             *found = parts::keyNamesInHelper (
                 l.helper, l.source, l.preset, l.state, [&] { return shouldStop() || token->load(); }, *problem);
+            // The bank's own files may name its keys too (a drum kit's key map): those names win.
+            const auto written = instrumentbanks::keyNamesIn (playing);
+            for (size_t n = 0; n < written.size(); ++n)
+                if (written[n].job != InstrumentProfiles::Job::unknown)
+                {
+                    if (! found->has_value())
+                    {
+                        *found = std::array<InstrumentProfiles::Key, 128> {};
+                        *problem = {};
+                    }
+                    (**found)[n] = written[n];
+                }
             return juce::Result::ok();
         },
         [this, a = alive, found, problem] (const juce::Result&)

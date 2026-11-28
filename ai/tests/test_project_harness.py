@@ -656,3 +656,10 @@ def test_the_overview_names_the_instruments_the_user_taught_spinus() -> None:
     assert overview["learnedInstruments"] == learned
     # Nothing learned: nothing said.
     assert "learnedInstruments" not in json.loads(harness().call("song_overview", {})[0])
+
+
+def test_a_kits_named_keys_are_told_with_its_keys() -> None:
+    kit = {"modes": [{"name": "Normal", "plays": [[36, 38]], "named": [{"key": 36, "what": "kick"}]}]}
+    overview = json.loads(harness(instrumentKeys={"31": kit}).call("song_overview", {})[0])
+    keys = {p["name"]: p for p in overview["parts"]}["Bass"]["keys"]
+    assert keys == ["Normal: plays C3 to D3; named keys: kick (C3)"]

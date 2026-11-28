@@ -168,7 +168,12 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
             m->setProperty ("plays", runs);
             m->setProperty ("playsInWords", keys->describe());
         }
-        if (mode.octaves != 0)
+        // A kit whose playing keys all have names plays drums, not pitches: the octave they sound in says nothing.
+        const auto drums =
+            std::any_of (mode.keys.begin(), mode.keys.end(), [] (const Key& k) { return k.job == Job::plays; }) &&
+            std::all_of (mode.keys.begin(), mode.keys.end(),
+                         [] (const Key& k) { return k.job != Job::plays || k.what.isNotEmpty(); });
+        if (mode.octaves != 0 && ! drums)
         {
             m->setProperty ("soundsOctaves", mode.octaves);
             const auto apart = std::abs (mode.octaves) == 1 ? juce::String ("an octave")
@@ -220,6 +225,19 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
             if (! list.isEmpty())
                 m->setProperty (job == Job::switches ? "switches" : "special", list);
         }
+        // The keys that play and have a name: a drum kit's drums (from the plugin, or the bank's key map).
+        juce::Array<juce::var> named;
+        for (int n = 0; n < 128; ++n)
+            if (const auto& key = mode.keys[(size_t)n]; key.job == Job::plays && key.what.isNotEmpty())
+            {
+                auto* k = new juce::DynamicObject();
+                k->setProperty ("key", n);
+                k->setProperty ("note", keyName (n));
+                k->setProperty ("what", key.what);
+                named.add (juce::var (k));
+            }
+        if (! named.isEmpty())
+            m->setProperty ("named", named);
         modes.add (juce::var (m));
     }
     auto* o = new juce::DynamicObject();

@@ -80,7 +80,8 @@ off or making a new token. Several agents can be connected at once, each in its 
   play) and, for a sample player (an .sfz player, a drum kit player), the banks learned for it. A bank with a
   `preset` loads with `device.loadPreset` (`{"device": 6, "preset": "Learned banks/Growlybass"}`). Look here
   before choosing sounds: these are real instruments whose keys Spinus knows. `{"keys": true, "find": "bass"}`
-  adds the switch keys and drum names.
+  adds the switch keys and drum names. A channel's `keys` list a drum kit's drums under `named` (each drum's
+  name with its key): write drum notes on those keys, not on General MIDI numbers.
 - `learn_instrument`: learns an instrument's keys by ear (`{"device": 6}`), as Learn this instrument does:
   which keys play, which switch, and `soundsOctaves` when its keys sound in another octave. It takes a minute
   or two; afterwards `song_summary` shows the channel's `keys`. Learn an instrument whose `keys` are missing

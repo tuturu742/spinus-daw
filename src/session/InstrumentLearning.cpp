@@ -108,6 +108,15 @@ Outcome run (const Job& job, const std::function<bool()>& shouldStop,
             outcome.named += k.job != InstrumentProfiles::Job::unknown ? 1 : 0;
         outcome.changed += keyprobe::merge (profile.modes.front(), *named);
     }
+    // A bank's own files may name its keys (a drum kit's key map): they count above the plugin and listening.
+    if (job.key.contains ("|bank|"))
+    {
+        const auto written =
+            instrumentbanks::keyNamesIn ({ job.key.fromFirstOccurrenceOf ("|bank|", false, false), {} });
+        for (const auto& k : written)
+            outcome.named += k.job != InstrumentProfiles::Job::unknown ? 1 : 0;
+        outcome.changed += keyprobe::merge (profile.modes.front(), written);
+    }
 
     juce::String listenProblem;
     for (size_t m = 0; m < profile.modes.size(); ++m)

@@ -1,6 +1,7 @@
 #include "InstrumentBanks.h"
 
 #include "InstrumentPresets.h"
+#include "PluginKeyNames.h"
 #include "Session.h"
 #include "engine/EngineAdapter.h"
 #include "model/ModelJson.h"
@@ -313,6 +314,69 @@ InstrumentBank of (Session& session, const model::Channel& channel)
     if (instance->getNumPrograms() > 1)
         return fromProgram (instance->getProgramName (instance->getCurrentProgram()));
     return {};
+}
+
+std::array<InstrumentProfiles::Key, 128> keyNamesIn (const InstrumentBank& bank)
+{
+    std::array<InstrumentProfiles::Key, 128> keys {};
+    const auto name = [&] (int key, juce::String said)
+    {
+        said = said.replaceCharacters ("_", " ").trim();
+        if (key < 0 || key > 127 || said.isEmpty() || pluginkeys::isNoteName (said))
+            return;
+        auto& k = keys[(size_t)key];
+        if (k.job == InstrumentProfiles::Job::unknown) // the first file that names a key wins
+            k = { InstrumentProfiles::Job::plays, said, InstrumentProfiles::Source::manual };
+    };
+    const auto numberIn = [] (const juce::XmlElement& e) -> int
+    {
+        for (const auto* attribute : { "note", "key", "pitch", "midinote" })
+            if (e.hasAttribute (attribute))
+            {
+                const auto text = e.getStringAttribute (attribute).trim();
+                if (text.isNotEmpty() && text.containsOnly ("0123456789"))
+                    return text.getIntValue();
+            }
+        return -1;
+    };
+    const std::function<void (const juce::XmlElement&)> walk = [&] (const juce::XmlElement& e)
+    {
+        if (const auto key = numberIn (e); key >= 0)
+            for (const auto* attribute : { "name", "instr", "instrument", "label" })
+                if (e.hasAttribute (attribute))
+                {
+                    name (key, e.getStringAttribute (attribute));
+                    break;
+                }
+        for (const auto* child : e.getChildIterator())
+            walk (*child);
+    };
+    for (const auto& path : juce::StringArray::fromLines (bank.id))
+    {
+        if (! juce::File::isAbsolutePath (path))
+            continue; // a bank the user named, or a program's name: no files
+        const juce::File file (path);
+        if (! file.existsAsFile() || file.getSize() > 4 * 1024 * 1024)
+            continue;
+        const auto text = file.loadFileAsString();
+        if (text.trimStart().startsWithChar ('<'))
+            if (const auto xml = juce::parseXML (text))
+            {
+                walk (*xml);
+                continue;
+            }
+        for (const auto& line : juce::StringArray::fromLines (text))
+        {
+            const auto at = line.indexOfIgnoreCase ("label_key");
+            if (at < 0)
+                continue;
+            const auto rest = line.substring (at + 9);
+            const auto number = rest.upToFirstOccurrenceOf ("=", false, false).trim();
+            if (number.isNotEmpty() && number.containsOnly ("0123456789") && rest.containsChar ('='))
+                name (number.getIntValue(), rest.fromFirstOccurrenceOf ("=", false, false));
+        }
+    }
+    return keys;
 }
 
 juce::var keysForAgents (const InstrumentProfiles& profiles, const juce::String& instrument, const InstrumentBank& bank)

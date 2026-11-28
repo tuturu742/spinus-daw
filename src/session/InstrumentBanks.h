@@ -4,6 +4,8 @@
 
 #include <juce_core/juce_core.h>
 
+#include <array>
+
 namespace spinus::model
 {
 struct Channel;
@@ -42,6 +44,14 @@ InstrumentBank fromProgram (const juce::String& programName);
     instruments and plugins that say nothing of a bank. */
 InstrumentBank of (Session&, const model::Channel&);
 
+/** The names a bank's own files give its keys (a drum kit's key map: which key is the kick), as a profile's keys:
+    each named key plays, with the name as what it does, Source::manual (a person wrote the file down, so it
+    counts above the plugin's names and listening: keyprobe::rankOf). Read from the files in the bank's id, with no
+    plugin's name in it: in an XML file, every element with a key number (an attribute `note`, `key`, `pitch` or
+    `midinote`, 0 to 127) and a name (`name`, `instr`, `instrument` or `label`); in a text file, lines
+    `label_key<number>=<name>`. A name that is only a note's name says nothing and is left out; files over 4 MB
+    are not read. All unknown when the files name nothing. */
+std::array<InstrumentProfiles::Key, 128> keyNamesIn (const InstrumentBank&);
 /** What agents are told of an instrument's keys when it plays `bank` (InstrumentProfiles::describeForAgents of
     InstrumentProfiles::get), or, when the loaded bank decides its keys and this bank isn't learned yet (or isn't
     known), {bank, learned: false, note} saying so, so an agent doesn't take another bank's keys for these. Void

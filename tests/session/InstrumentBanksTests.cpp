@@ -4,6 +4,7 @@
 #include "commands/CommandRegistry.h"
 #include "model/ModelJson.h"
 #include "session/InstrumentBanks.h"
+#include "session/KeyProbe.h"
 
 using namespace spinus;
 using Job = InstrumentProfiles::Job;
@@ -265,5 +266,59 @@ TEST_CASE ("A learned bank's sound is kept beside the profiles, and goes when th
     profiles.set (key, std::nullopt);
     REQUIRE (profiles.save());
     CHECK (! profiles.bankSoundFile (key).existsAsFile());
+    root.deleteRecursively();
+}
+
+TEST_CASE ("A bank's own files name its keys: a kit's key map, an sfz file's key labels", "[banks]")
+{
+    const auto root = juce::File::createTempFile ("bank-names");
+    REQUIRE (root.createDirectory().wasOk());
+    const auto kit = root.getChildFile ("Kit.xml"), map = root.getChildFile ("Midimap.xml");
+    REQUIRE (kit.replaceWithText ("<drumkit name=\"Kit\"><instrument name=\"kick\" file=\"kick.xml\"/></drumkit>"));
+    REQUIRE (map.replaceWithText ("<?xml version=\"1.0\"?>\n<midimap>\n <map note=\"36\" instr=\"kick\"/>\n"
+                                  " <map note=\"38\" instr=\"snare_Dyn-LH\"/>\n <map note=\"40\" instr=\"C3\"/>\n"
+                                  " <map note=\"200\" instr=\"too high\"/>\n <map note=\"x\" instr=\"no key\"/>\n"
+                                  "</midimap>\n"));
+    const InstrumentBank bank { kit.getFullPathName() + "\n" + map.getFullPathName(), "Kit" };
+    const auto keys = instrumentbanks::keyNamesIn (bank);
+    CHECK (keys[36].job == InstrumentProfiles::Job::plays);
+    CHECK (keys[36].what == "kick");
+    CHECK (keys[36].source == InstrumentProfiles::Source::manual); // a person wrote it down
+    CHECK (keys[38].what == "snare Dyn-LH");
+    CHECK (keys[40].job == InstrumentProfiles::Job::unknown); // only a note's name: says nothing
+    CHECK (keys[37].job == InstrumentProfiles::Job::unknown);
+
+    // Listening called the kick "a sound, not a note": the key map's name wins, and listening again doesn't undo it.
+    InstrumentProfiles::Mode mode;
+    mode.setKeys (36, 36,
+                  { InstrumentProfiles::Job::special, "a sound, not a note", InstrumentProfiles::Source::probing });
+    CHECK (keyprobe::merge (mode, keys) >= 1);
+    CHECK (mode.keys[36].what == "kick");
+    std::array<InstrumentProfiles::Key, 128> heard {};
+    heard[36] = { InstrumentProfiles::Job::special, "a sound, not a note", InstrumentProfiles::Source::probing };
+    keyprobe::merge (mode, heard);
+    CHECK (mode.keys[36].what == "kick");
+    // Agents are told the named keys.
+    const auto told = InstrumentProfiles::describeForAgents (InstrumentProfiles::Profile { { mode }, {} });
+    CHECK ((int)told["modes"][0]["named"][0]["key"] == 36);
+    CHECK (told["modes"][0]["named"][0]["what"].toString() == "kick");
+    // A kit of named drums has no octave to speak of, whatever listening measured.
+    mode.octaves = 2;
+    CHECK (
+        ! InstrumentProfiles::describeForAgents (InstrumentProfiles::Profile { { mode }, {} })["modes"][0].hasProperty (
+            "soundsOctaves"));
+
+    // A text bank file with key labels.
+    const auto sfz = root.getChildFile ("Kit.sfz");
+    REQUIRE (
+        sfz.replaceWithText ("<control>\nlabel_key36=Kick\n label_key42 = Closed Hat\n<region> key=36 sample=k.wav\n"));
+    const auto labelled = instrumentbanks::keyNamesIn ({ sfz.getFullPathName(), "Kit" });
+    CHECK (labelled[36].what == "Kick");
+    CHECK (labelled[42].what == "Closed Hat");
+
+    // A bank with no files (named by the user) names nothing.
+    const auto none = instrumentbanks::keyNamesIn (instrumentbanks::named ("Strings"));
+    CHECK (std::none_of (none.begin(), none.end(),
+                         [] (const auto& k) { return k.job != InstrumentProfiles::Job::unknown; }));
     root.deleteRecursively();
 }
