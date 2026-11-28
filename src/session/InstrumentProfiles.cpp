@@ -3,8 +3,10 @@
 #include "SpinusProfiles.h"
 
 #include <juce_audio_basics/juce_audio_basics.h>
+#include <juce_cryptography/juce_cryptography.h>
 
 #include <algorithm>
+#include <set>
 
 namespace spinus
 {
@@ -166,7 +168,12 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
             m->setProperty ("plays", runs);
             m->setProperty ("playsInWords", keys->describe());
         }
-        if (mode.octaves != 0)
+        // A kit whose playing keys all have names plays drums, not pitches: the octave they sound in says nothing.
+        const auto drums =
+            std::any_of (mode.keys.begin(), mode.keys.end(), [] (const Key& k) { return k.job == Job::plays; }) &&
+            std::all_of (mode.keys.begin(), mode.keys.end(),
+                         [] (const Key& k) { return k.job != Job::plays || k.what.isNotEmpty(); });
+        if (mode.octaves != 0 && ! drums)
         {
             m->setProperty ("soundsOctaves", mode.octaves);
             const auto apart = std::abs (mode.octaves) == 1 ? juce::String ("an octave")
@@ -218,6 +225,19 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
             if (! list.isEmpty())
                 m->setProperty (job == Job::switches ? "switches" : "special", list);
         }
+        // The keys that play and have a name: a drum kit's drums (from the plugin, or the bank's key map).
+        juce::Array<juce::var> named;
+        for (int n = 0; n < 128; ++n)
+            if (const auto& key = mode.keys[(size_t)n]; key.job == Job::plays && key.what.isNotEmpty())
+            {
+                auto* k = new juce::DynamicObject();
+                k->setProperty ("key", n);
+                k->setProperty ("note", keyName (n));
+                k->setProperty ("what", key.what);
+                named.add (juce::var (k));
+            }
+        if (! named.isEmpty())
+            m->setProperty ("named", named);
         modes.add (juce::var (m));
     }
     auto* o = new juce::DynamicObject();
@@ -359,6 +379,14 @@ bool InstrumentProfiles::save() const
     if (! file.replaceWithText (juce::JSON::toString (juce::var (root)) + "\n"))
         return false;
     oldNotes.deleteFile(); // read into the profiles, which are saved now
+    // The sounds of banks that were forgotten go too.
+    std::set<juce::String> kept;
+    for (const auto& [key, profile] : profiles)
+        kept.insert (bankSoundFile (key).getFileName());
+    for (const auto& sound :
+         bankSoundFile ({}).getParentDirectory().findChildFiles (juce::File::findFiles, false, "*.state"))
+        if (! kept.contains (sound.getFileName()))
+            sound.deleteFile();
     return true;
 }
 
@@ -473,6 +501,20 @@ std::optional<InstrumentProfiles::Profile> InstrumentProfiles::get (const juce::
     if (const auto found = profiles.find (keyForBank (instrument, bank)); found != profiles.end())
         return found->second;
     return std::nullopt;
+}
+
+juce::File InstrumentProfiles::bankSoundFile (const juce::String& bankKey) const
+{
+    return file.getSiblingFile ("bank-sounds")
+        .getChildFile (juce::SHA256 (bankKey.toUTF8()).toHexString().substring (0, 24) + ".state");
+}
+
+bool InstrumentProfiles::keepBankSound (const juce::String& bankKey, const juce::File& state) const
+{
+    if (! state.existsAsFile() || state.getSize() == 0)
+        return false;
+    const auto kept = bankSoundFile (bankKey);
+    return kept.getParentDirectory().createDirectory().wasOk() && state.copyFileTo (kept);
 }
 
 bool InstrumentProfiles::byBank (const juce::String& instrument) const

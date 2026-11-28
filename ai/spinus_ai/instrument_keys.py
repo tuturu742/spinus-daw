@@ -90,5 +90,13 @@ def in_words(keys: dict[str, Any], note_name: Callable[[int], str]) -> list[str]
             ]
             if named:
                 line += f"; {kind}: {', '.join(named)}"
+        # The playing keys that have a name: a kit's drums, each on its key.
+        drums = [
+            f"{k.get('what')} ({note_name(int(k.get('key', 0)))})"
+            for k in mode.get("named") or []
+            if isinstance(k, dict) and k.get("what")
+        ]
+        if drums:
+            line += f"; named keys: {', '.join(drums)}"
         out.append(line)
     return out
