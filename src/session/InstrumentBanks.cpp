@@ -356,7 +356,7 @@ std::array<InstrumentProfiles::Key, 128> keyNamesIn (const InstrumentBank& bank)
         if (! juce::File::isAbsolutePath (path))
             continue; // a bank the user named, or a program's name: no files
         const juce::File file (path);
-        if (! file.existsAsFile() || file.getSize() > 4 * 1024 * 1024)
+        if (! file.existsAsFile() || file.getSize() > (juce::int64)4 * 1024 * 1024)
             continue;
         const auto text = file.loadFileAsString();
         if (text.trimStart().startsWithChar ('<'))
@@ -444,7 +444,7 @@ juce::var learnedForAgents (const InstrumentProfiles& profiles, Session& session
             continue;
         const auto instrumentFits = hasWords (entry.name + " " + entry.maker, words);
 
-        auto* o = new juce::DynamicObject();
+        juce::DynamicObject::Ptr o = new juce::DynamicObject(); // freed when left out below
         o->setProperty ("instrument", entry.name);
         auto device = model::deviceToJson (entry.device);
         if (auto* d = device.getDynamicObject())
@@ -461,7 +461,7 @@ juce::var learnedForAgents (const InstrumentProfiles& profiles, Session& session
             if (withKeys)
                 if (auto keys = InstrumentProfiles::describeForAgents (*profile); ! keys.isVoid())
                     o->setProperty ("keys", keys);
-            learned.add (juce::var (o));
+            learned.add (juce::var (o.get()));
             continue;
         }
 
@@ -498,7 +498,7 @@ juce::var learnedForAgents (const InstrumentProfiles& profiles, Session& session
         if (list.isEmpty())
             continue;
         o->setProperty ("banks", list);
-        learned.add (juce::var (o));
+        learned.add (juce::var (o.get()));
     }
     return learned;
 }
@@ -510,7 +510,7 @@ juce::var learnedInShort (const InstrumentProfiles& profiles, Session& session)
     if (const auto* list = all.getArray())
         for (const auto& one : *list)
         {
-            auto* o = new juce::DynamicObject();
+            juce::DynamicObject::Ptr o = new juce::DynamicObject(); // freed when left out below
             o->setProperty ("instrument", one["instrument"]);
             if (const auto* banks = one["banks"].getArray())
             {
@@ -522,7 +522,7 @@ juce::var learnedInShort (const InstrumentProfiles& profiles, Session& session)
                     continue; // a sample player none of whose banks loads by name: nothing to choose
                 o->setProperty ("banks", names);
             }
-            learned.add (juce::var (o));
+            learned.add (juce::var (o.get()));
         }
     return learned;
 }
