@@ -362,6 +362,9 @@ void ExportJob::startRender()
     params.usePlugins = true;
     params.useMasterPlugins = true;
     params.canRenderInMono = false;
+    // Stereo, always: without this the file gets as many channels as the widest plugin has outputs (a drum
+    // plugin with 16 outputs: a 16-channel file, the song on its first two).
+    params.channelConfig = te::ChannelConfiguration::stereo();
     params.checkNodesForAudio = false; // a silent stem is still a file
 
     // The callback runs on the render thread once the render is over: close and encode the files there, then
