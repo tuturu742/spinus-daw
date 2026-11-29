@@ -5,6 +5,9 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Fix: an exported song is always stereo.** With a plugin that has many outputs in the song (a drum plugin with
+  16), the exported file had as many channels as that plugin: a 16-channel WAV many times too large, the song on
+  its first two channels. FLAC, Opus, MP3 and AAC exports were made from that file too.
 - **Agents know the instruments you taught Spinus, and can load a learned sample bank.** A connected agent's
   first look at the song (`song_summary`, `song_overview`) now names every learned instrument and, for a sample
   player (sfizz, DrumGizmo), the banks learned for it; the new `learned_instruments` tool tells how to add each,

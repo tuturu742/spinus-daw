@@ -147,6 +147,7 @@ struct Song
         juce::AudioBuffer<float> audio;
         double sampleRate = 0;
         unsigned int bits = 0;
+        unsigned int fileChannels = 0; // the channels in the file (`audio` has its first two)
         double seconds() const { return audio.getNumSamples() / sampleRate; }
         /** RMS of both channels between two times. */
         float rms (double from, double to) const
@@ -205,6 +206,7 @@ struct Song
         Rendered r;
         r.sampleRate = reader->sampleRate;
         r.bits = reader->bitsPerSample;
+        r.fileChannels = reader->numChannels;
         r.audio.setSize (2, (int)reader->lengthInSamples);
         reader->read (&r.audio, 0, r.audio.getNumSamples(), 0, true, true);
         return r;
@@ -1431,6 +1433,7 @@ TEST_CASE ("Mono, stereo and many-output sources reach the mixer at the right le
                                otherChannel == channel ? std::vector { note (0, bar - beat, 57) }
                                                        : std::vector<Note> {});
             const auto r = song.render ({}, name.removeCharacters (" "));
+            CHECK (r.fileChannels == 2); // the song is stereo, however many outputs a plugin has
             const auto l = channelRms (r, 0, 0.2, 1.2), rr = channelRms (r, 1, 0.2, 1.2);
             INFO ("L " << l << " R " << rr);
             CHECK (l > 0.01f);
