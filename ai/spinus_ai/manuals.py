@@ -235,7 +235,10 @@ SYSTEM = (
     "have another job (chord keys, strum or pattern keys, mutes, noises) and which do nothing. List every key the "
     "manual gives a job, strum keys and pattern keys included: its name in a few words ('what') and, apart, its "
     "whole rule ('how': when to press it, what its velocity does, which notes it works on). When the manual "
-    "names one key in two ways, take the way its keyboard chart or table uses. Give keys as the "
+    "names one key in two ways, take the way its keyboard chart or table uses. Keys that play notes get no name "
+    "(only a key that is a sound of its own does, as a drum), and a job the playing keys take only after some "
+    "switch is pressed (picking a position or a string) is said in that switch's rule, not as a zone. Give keys as "
+    "the "
     "manual names them (note names such as C#6, in the manual's own octave numbering), and say which note the "
     "manual calls middle C (MIDI note 60) when it says so. Leave out what the manuals don't say. Answer with the "
     "read_manual tool."
@@ -344,15 +347,20 @@ def checked_reading(answer: dict[str, Any]) -> dict[str, Any] | None:
             high = midi_of(str(zone.get("to") or zone.get("from", "")), middle_c)
             if low is None or high is None:
                 continue
+            # A run of keys that play has no name (only a key that is its own sound has: a drum).
+            named = zone["job"] != "plays" or low == high
             checked = {
                 "from": min(low, high),
                 "to": max(low, high),
                 "job": zone["job"],
-                "what": words(zone.get("what"), 60),
+                "what": words(zone.get("what"), 60) if named else "",
             }
-            if how := words(zone.get("how"), 300):
+            if named and (how := words(zone.get("how"), 300)):
                 checked["how"] = how
             zones.append(checked)
+        # A key the manual says plays stays a playing key, whatever else it can do after some switch (a position
+        # key, a string key): Spinus takes the zones in order, so those that play come last.
+        zones.sort(key=lambda z: z["job"] == "plays")
         enter_key = midi_of(str(mode.get("enterKey") or ""), middle_c)
         modes.append(
             {

@@ -130,6 +130,8 @@ def test_the_ais_answer_is_checked_and_turned_into_midi_notes() -> None:
                             "what": "palm mute",
                             "how": " before the notes;  a low velocity mutes more ",
                         },
+                        {"from": "C4", "to": "C6", "job": "plays", "what": "sustain notes", "how": "x"},  # no name
+                        {"from": "C4", "to": "D4", "job": "switches", "what": "position keys"},  # they play: after
                         {"from": "C2", "to": "nonsense", "job": "plays"},  # dropped
                         {"from": "C2", "to": "C3", "job": "explodes"},  # dropped
                     ],
@@ -154,6 +156,8 @@ def test_the_ais_answer_is_checked_and_turned_into_midi_notes() -> None:
             "what": "palm mute",
             "how": "before the notes; a low velocity mutes more",
         },
+        {"from": 72, "to": 74, "job": "switches", "what": "position keys"},
+        {"from": 72, "to": 96, "job": "plays", "what": ""},
     ]
     # A manual that doesn't say its middle C: C3 is taken, and Spinus is told it was not said.
     guessed = checked_reading({"middleC": "unknown", "modes": [{"name": "Normal", "zones": []}]})
