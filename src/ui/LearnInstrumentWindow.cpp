@@ -712,6 +712,7 @@ juce::String LearnInstrumentPanel::describeKey (int note) const
     const auto& key = profile.modes[(size_t)juce::jlimit (0, (int)profile.modes.size() - 1, mode)].keys[(size_t)note];
     return keyName (note) + " (MIDI " + juce::String (note) + "): " + jobWords (key.job) +
            (key.what.isNotEmpty() ? ", " + key.what : juce::String()) +
+           (key.how.isNotEmpty() ? ": " + key.how : juce::String()) +
            (key.job != Job::unknown ? " (" + sourceWords (key.source) + ")" : juce::String());
 }
 

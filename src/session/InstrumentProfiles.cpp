@@ -220,6 +220,8 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
                     k->setProperty ("note", keyName (n));
                     if (key.what.isNotEmpty())
                         k->setProperty ("what", key.what);
+                    if (key.how.isNotEmpty())
+                        k->setProperty ("how", key.how);
                     list.add (juce::var (k));
                 }
             if (! list.isEmpty())
@@ -278,6 +280,8 @@ juce::var InstrumentProfiles::toVar (const Profile& profile)
                 r->setProperty ("job", jobName (key.job));
                 if (key.what.isNotEmpty())
                     r->setProperty ("what", key.what);
+                if (key.how.isNotEmpty())
+                    r->setProperty ("how", key.how);
                 r->setProperty ("source", sourceName (key.source));
                 runs.add (juce::var (r));
             }
@@ -329,7 +333,7 @@ std::optional<InstrumentProfiles::Profile> InstrumentProfiles::fromVar (const ju
                     if (r.hasProperty ("from") && r.hasProperty ("to"))
                         mode.setKeys ((int)r["from"], (int)r["to"],
                                       { fromName (jobNames, r["job"], Job::unknown), r["what"].toString(),
-                                        fromName (sourceNames, r["source"], Source::user) });
+                                        fromName (sourceNames, r["source"], Source::user), r["how"].toString() });
             profile.modes.push_back (std::move (mode));
         }
     if (const auto* manuals = v["manuals"].getArray())

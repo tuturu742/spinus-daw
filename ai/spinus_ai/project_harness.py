@@ -158,7 +158,10 @@ NOTES = {
     "description": "'step pitch length [velocity]; ...' with steps of a sixteenth from the first bar's start "
     "(16 a bar in 4/4), pitch as a MIDI number or a name (C5 = 60), length in steps, velocity 1-127 "
     "(100 if left out). Drums: the drum's name for pitch (kick, snare, clap, hat, open hat, low/mid/high tom, rim, "
-    "crash, ride, shaker, perc).",
+    "crash, ride, shaker, perc). A learned instrument's switch key (learned_instruments): its name with hyphens for "
+    "pitch ('palm-mute', or a mode's name to enter it: 'strummer'), as a short note just before the notes it "
+    "changes; any other key that doesn't play is written on purpose with '!' after it ('C1!'), else the note "
+    "moves by octaves onto a key that plays.",
 }
 SETTINGS = {
     "type": "object",
@@ -718,8 +721,17 @@ class ProjectHarness:
         return instrument_keys.plays(self.keys_of(channel))
 
     def switch_keys(self, channel: dict[str, Any]) -> dict[str, int]:
-        """The first mode's switch and special keys by name ("palm-mute": 12), to write one on purpose."""
+        """The switch and special keys by name ("palm-mute": 26, a mode entered by a key under its own name), to
+        write one on purpose."""
         return instrument_keys.switch_keys(self.keys_of(channel))
+
+    def entered_keys(self, channel: dict[str, Any], pressed: set[int]) -> set[int]:
+        """The keys the part may use besides those its first mode plays: those of the modes it enters, by the
+        keys it presses (`pressed`, and the notes it has in the song already)."""
+        keys = self.keys_of(channel)
+        if len(instrument_keys.modes_of(keys)) < 2:
+            return set()
+        return instrument_keys.entered_keys(keys, pressed | {n.pitch for n in self.placed(channel.get("id"))})
 
     def drum_map(self, channel: dict[str, Any]) -> dict[str, int]:
         return PADS if (channel.get("instrument") or {}).get("stockType") == "spinus.drum-machine" else GM
@@ -743,12 +755,19 @@ class ProjectHarness:
         drums = self.role(channel) == "drums"
         mapping = self.drum_map(channel)
         # A learned instrument: a note on a key that doesn't play moves by octaves onto one that does, unless it
-        # names a switch key ("palm-mute"), which is written on purpose.
+        # is written on purpose: a switch key by its name ("palm-mute"), a key marked with "!" ("C#8!"), or a key
+        # of a mode the part enters (a Strummer's chord and pattern keys once its entering key is pressed).
         plays = set() if drums else self.plays(channel)
         switches = {} if drums else self.switch_keys(channel)
         self.moved = 0
         loop: list[dict[str, Any]] = []
         bad: list[str] = []
+        lines = [raw.replace(",", " ").split() for raw in re.split(r"[;\n]+", text or "")]
+        pressed = {switches[f[1].lower()] for f in lines if len(f) in (3, 4) and f[1].lower() in switches}
+        pressed |= {
+            p for f in lines if len(f) in (3, 4) and f[1].endswith("!") for p in [pitch_of(f[1][:-1])] if p is not None
+        }
+        entered = self.entered_keys(channel, pressed) if plays else set()
         for raw in re.split(r"[;\n]+", text or ""):
             fields = raw.replace(",", " ").split()
             if not fields:
@@ -767,8 +786,12 @@ class ProjectHarness:
                 continue
             word = fields[1].lower()
             named_switch = word in switches
-            pitch = switches[word] if named_switch else mapping.get(word) if word in mapping else pitch_of(fields[1])
-            if pitch is not None and plays and not named_switch and pitch not in plays:
+            if not named_switch and not drums and word.endswith("!"):
+                named_switch, fields[1] = True, fields[1][:-1]
+            pitch = (
+                switches[word] if word in switches else mapping.get(word) if word in mapping else pitch_of(fields[1])
+            )
+            if pitch is not None and plays and not named_switch and pitch not in plays and pitch not in entered:
                 pitch = fit_key(int(pitch), plays)
                 self.moved += 1
             if pitch is None or not all(math.isfinite(v) for v in (step, length, velocity)) or step < 0 or length <= 0:
@@ -1100,7 +1123,7 @@ class ProjectHarness:
             moved = (
                 f" {self.moved} notes were on keys {self.device_name(channel.get('instrument'))} doesn't play as notes "
                 f"and moved by octaves onto ones it does ({note_name(min(plays))} to {note_name(max(plays))}); "
-                "name a switch key to write one on purpose"
+                "to write a switch key on purpose use its name ('palm-mute') or mark the key ('C1!')"
             )
         return (
             f"{channel.get('name')}: {len(parsed)} notes in bars {first}-{last}"
@@ -1628,7 +1651,7 @@ class ProjectHarness:
                 if not notes:
                     continue
                 if plays := self.plays(c):
-                    named = set(self.switch_keys(c).values())
+                    named = set(self.switch_keys(c).values()) | self.entered_keys(c, set())
                     off = [n for n in notes if n.pitch not in plays and n.pitch not in named]
                     if off:
                         out.append(

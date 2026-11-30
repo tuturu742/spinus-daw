@@ -405,7 +405,9 @@ and drums": those three), or empty. Then:
 
   **Read the manual** has the AI read the instrument's manuals and propose what they say: its modes (a guitar's
   normal and strummer modes), how to enter each (a button, or the key that switches to it), what each suits,
-  whether it plays chords, and what the keys of each mode do. Add manuals on the **Manuals** row: type or paste
+  whether it plays chords, and what the keys of each mode do: each switch key gets a short name ("palm mute")
+  and, where the manual gives one, its rule (when to press it, what its velocity does), which you see when you
+  point at the key and which agents read before they use it. Add manuals on the **Manuals** row: type or paste
   a web page's address and press **Add**, or **Choose file...** for a PDF (or a page saved as a file) on this
   computer. Add as many as you have, official or not, one per mode if that is how they come; a manual behind a
   login or a paywall can be downloaded and added as a file. Then press **Read the manual**. What it says is a

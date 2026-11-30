@@ -1171,12 +1171,16 @@ juce::var AgentInterface::nativeTools() const
     tools.add (tool (
         "learned_instruments",
         "The instruments the user taught Spinus (Learn this instrument) that you can add: each with its name, the "
-        "'device' to give channel.add (or its name to add_part), its playing modes with what each suits and the "
-        "keys that play, and, for a sample player whose loaded bank decides its sound and keys (an .sfz player, a "
+        "'device' to give channel.add (or its name to add_part), its playing modes with what each suits, the "
+        "keys that play, how the mode is entered and its named switch keys (articulations such as palm mute: write "
+        "one in write_part by its name, as a short note just before the notes it changes), and, for a sample player "
+        "whose loaded bank decides its sound and keys (an .sfz player, a "
         "drum kit player), the banks learned for it. A bank with a 'preset' loads by that name: device.loadPreset "
         "on the instrument (or add_part's 'preset'), after which the channel's 'keys' are that bank's. These are "
         "the instruments Spinus knows best: look here before choosing sounds. 'keys': true adds every mode's and "
-        "bank's keys in full (switch keys, drum names); narrow it with 'find' then. Works with Spinus's AI off.",
+        "bank's keys in full (every switch key with its rule, chord and pattern keys, drum names); narrow it with "
+        "'find' "
+        "then. Works with Spinus's AI off.",
         schema ({ { "find", property ("string", "Words the instrument's or the bank's name must all have") },
                   { "keys", property ("boolean", "Every mode's and bank's keys in full too") } },
                 {}),

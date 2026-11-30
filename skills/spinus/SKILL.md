@@ -77,10 +77,16 @@ off or making a new token. Several agents can be connected at once, each in its 
   devices other than 3x Osc have none: change their settings with `device.setParameters`.
 - `learned_instruments`: the instruments the user taught Spinus, which `song_summary` names under
   `learnedInstruments`. Each comes with the device object to add, its modes (what each suits, the keys that
-  play) and, for a sample player (an .sfz player, a drum kit player), the banks learned for it. A bank with a
+  play, how the mode is entered, its named switch keys) and, for a sample player (an .sfz player, a drum kit player), the banks learned for it. A bank with a
   `preset` loads with `device.loadPreset` (`{"device": 6, "preset": "Learned banks/Growlybass"}`). Look here
   before choosing sounds: these are real instruments whose keys Spinus knows. `{"keys": true, "find": "bass"}`
-  adds the switch keys and drum names. A channel's `keys` list a drum kit's drums under `named` (each drum's
+  adds every switch key with its rule (`how`), a strummer's chord and pattern keys, and drum names. A switch
+  key changes how the notes after it play (palm mute, slide, harmonics) or enters a mode. In `write_part`,
+  write one by its name with hyphens in place of a pitch, as a short note just before the notes it changes
+  (`"0 palm-mute 1; 0.25 E3 2; ..."`, and `sustain` or the instrument's normal articulation to go back; a
+  mode's own name enters it: `strummer`). Any other key that doesn't play is written on purpose with `!`
+  (`C1!`); without it a note on such a key moves by octaves onto a key that plays. With `pattern.setNotes`,
+  write the switch's key number. A channel's `keys` list a drum kit's drums under `named` (each drum's
   name with its key): write drum notes on those keys, not on General MIDI numbers.
 - `learn_instrument`: learns an instrument's keys by ear (`{"device": 6}`), as Learn this instrument does:
   which keys play, which switch, and `soundsOctaves` when its keys sound in another octave. It takes a minute

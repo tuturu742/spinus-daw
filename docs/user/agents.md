@@ -222,8 +222,12 @@ When an agent first looks at the song (`song_summary`, or `song_overview` with A
 instruments you learned with **Learn this instrument** under `learnedInstruments`, and for a sample player the
 banks learned for it. They are the instruments Spinus knows best, so an agent is told to choose among them
 first. `learned_instruments` tells more: the device to add for each, its playing modes with what each suits and
-the keys that play, and with `keys` every switch key and drum name; `find` narrows it by the instrument's or a
-bank's name. It works with AI off.
+the keys that play, how each mode is entered and its named switch keys (palm mute, slide), and with `keys`
+every switch key with its rule and every drum name; `find` narrows it by the instrument's or a bank's name. It
+works with AI off. An agent writes a switch key in `write_part` by its name in place of a pitch (`palm-mute`,
+or a mode's name to enter it), as a short note just before the notes it changes; the names come from **Read
+the manual** in Learn this instrument, so read an instrument's manuals for agents to play it as a player
+would.
 
 A learned bank loads by name. When a bank is learned, Spinus keeps the plugin's sound as it was then, and lists
 the bank among that plugin's presets as **Learned banks/<name>**. An agent adds the player and loads the bank

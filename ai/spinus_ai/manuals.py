@@ -233,7 +233,9 @@ SYSTEM = (
     "to enter each, what each suits, whether it plays chords, and what the keys of each mode do: which play "
     "notes, which are key switches (articulation or mode changes such as palm mute, slide, harmonics), which "
     "have another job (chord keys, strum or pattern keys, mutes, noises) and which do nothing. List every key the "
-    "manual gives a job, strum keys and pattern keys included, each with its whole rule. Give keys as the "
+    "manual gives a job, strum keys and pattern keys included: its name in a few words ('what') and, apart, its "
+    "whole rule ('how': when to press it, what its velocity does, which notes it works on). When the manual "
+    "names one key in two ways, take the way its keyboard chart or table uses. Give keys as the "
     "manual names them (note names such as C#6, in the manual's own octave numbering), and say which note the "
     "manual calls middle C (MIDI note 60) when it says so. Leave out what the manuals don't say. Answer with the "
     "read_manual tool."
@@ -247,9 +249,15 @@ ZONE = {
         "job": {"type": "string", "enum": list(JOBS)},
         "what": {
             "type": "string",
-            "description": "What the keys do, in a few words ('palm mute'); empty to play. Chord keys start with "
-            "'chord keys' (and say whether they recognise the chord played on them or pick a stored one); keys that "
-            "play a strum or pattern of the chord held say 'pattern' or 'strum'",
+            "description": "The name of what the keys do, in one to four words ('palm mute', 'slide in and out', "
+            "'strum mode on/off'); empty to play. Chord keys are 'chord keys'; keys that play a strum or pattern "
+            "of the chord held say 'pattern' or 'strum' and its number ('pattern 1')",
+        },
+        "how": {
+            "type": "string",
+            "description": "The key's rule in a sentence, when the manual gives one: when to press it (before the "
+            "notes, held with them), what its velocity does, which notes it works on, whether chord keys recognise "
+            "the chord played on them or pick a stored one; empty when there is no more to say",
         },
     },
     "required": ["from", "to", "job"],
@@ -336,14 +344,15 @@ def checked_reading(answer: dict[str, Any]) -> dict[str, Any] | None:
             high = midi_of(str(zone.get("to") or zone.get("from", "")), middle_c)
             if low is None or high is None:
                 continue
-            zones.append(
-                {
-                    "from": min(low, high),
-                    "to": max(low, high),
-                    "job": zone["job"],
-                    "what": words(zone.get("what"), 300),
-                }
-            )
+            checked = {
+                "from": min(low, high),
+                "to": max(low, high),
+                "job": zone["job"],
+                "what": words(zone.get("what"), 60),
+            }
+            if how := words(zone.get("how"), 300):
+                checked["how"] = how
+            zones.append(checked)
         enter_key = midi_of(str(mode.get("enterKey") or ""), middle_c)
         modes.append(
             {
