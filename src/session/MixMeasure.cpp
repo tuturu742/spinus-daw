@@ -98,8 +98,8 @@ Measure measure (const std::vector<juce::File>& files)
     meter.prepare (sampleRate);
     const int block = juce::jmax (1, (int)std::round (sampleRate / 10.0));
     juce::AudioBuffer<float> buffer (2, block), one (2, block);
-    const int fftSize = 1 << fftOrder;
     juce::dsp::FFT fft (fftOrder);
+    const int fftSize = fft.getSize();
     juce::dsp::WindowingFunction<float> window ((size_t)fftSize, juce::dsp::WindowingFunction<float>::hann);
     std::vector<float> gathered[2], work ((size_t)fftSize * 2);
     std::array<double, numBands> bandPower {};
@@ -237,7 +237,7 @@ juce::var referenceProfile (AnalysisLibrary library, const juce::String& key)
     if (! library.isAvailable())
         return {};
     const auto entry = library.read (key);
-    if (const auto kept = entry["mixProfile"]; (int)kept["version"] == profileVersion && kept.hasProperty ("mix"))
+    if (const auto& kept = entry["mixProfile"]; (int)kept["version"] == profileVersion && kept.hasProperty ("mix"))
         return kept;
     // The separation whose stems are the parts a mix is compared by (drums, bass, vocals, guitar, piano, other):
     // the one with the most of them (a finer separation names its stems otherwise).
@@ -259,6 +259,7 @@ juce::var referenceProfile (AnalysisLibrary library, const juce::String& key)
     if (stems.empty())
         return {};
     std::vector<juce::File> all;
+    all.reserve (stems.size());
     for (const auto& [name, file] : stems)
         all.push_back (file);
     const auto mix = measure (all);
@@ -281,7 +282,7 @@ juce::var referenceProfile (AnalysisLibrary library, const juce::String& key)
 juce::StringArray compare (const Measure& mix, const std::vector<Part>& parts, const juce::var& reference)
 {
     std::vector<std::pair<double, juce::String>> found; // how far apart, and the words
-    const auto ref = reference["mix"];
+    const auto& ref = reference["mix"];
     if (! mix.ok || ! ref.isObject())
         return {};
     if (const auto d = mix.lufs - (double)ref["lufs"]; std::abs (d) >= 2.0)
@@ -295,7 +296,7 @@ juce::StringArray compare (const Measure& mix, const std::vector<Part>& parts, c
                                 " (a loudness range of " + juce::String (mix.rangeLu, 1) + " LU against " +
                                 juce::String ((double)ref["rangeLu"], 1) +
                                 (d < 0 ? "): let the verses and breaks drop further under the choruses" : ")"));
-    if (const auto tone = ref["tone"]; tone.isObject())
+    if (const auto& tone = ref["tone"]; tone.isObject())
         for (int b = 0; b < numBands; ++b)
             if (const auto d = mix.bands[(size_t)b] - (double)tone[juce::Identifier (bandNames()[b])];
                 std::abs (d) >= 3.0 &&
@@ -313,7 +314,7 @@ juce::StringArray compare (const Measure& mix, const std::vector<Part>& parts, c
                 (d < 0 ? ": pan parts apart, or widen pads and doubled guitars" : ""));
 
     // Each family of parts against the reference's part it stands for, by its level under the mix.
-    const auto refParts = reference["parts"];
+    const auto& refParts = reference["parts"];
     std::map<juce::String, std::vector<double>> levels;
     std::map<juce::String, juce::StringArray> names;
     for (const auto& p : parts)
