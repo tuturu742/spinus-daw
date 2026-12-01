@@ -29,7 +29,9 @@ tools:
 
 - **Spinus's own:** `song_summary`, `run_commands` (the same commands, with `"$1.channel"` references), `command_help`,
   `list_devices`, `list_presets`, `learned_instruments` (the instruments the user taught Spinus and the sample
-  banks that load by name: choose among these first), `render` (loudness of the mix, each section and each part), `undo_last`.
+  banks that load by name: choose among these first), `find_sounds` (search the presets and samples Spinus
+  indexed, by words and role), `audio_file_info`, `render` (the mix, each section and each part by numbers),
+  `undo_last`.
 - **With AI on in Spinus,** the music tools: `song_overview`, `read_part`, `write_part`, `motif`, `place_motif`,
   `add_part`, `insert_bars`, `copy_bars`, `automate`, `add_effect`, `send`, `duck`, `bus`, `set_sound`,
   `shape_sound`, `check`.
@@ -156,6 +158,51 @@ up while it's small:
    - stems are taken before the master, so a stem's true peak can be above 0 dBTP. Only the mix's peak
      matters.
 
+## 3a. Choose every sound: search, compare, then commit
+
+The sounds decide whether a song reads as its genre before a note is heard, and the first preset that comes
+to mind is rarely the right one. For every part:
+
+- **Search before you add.** Look in `learned_instruments` first (real guitars, basses and kits), then run
+  `find_sounds` two or three times with different words and the part's `role` ("dark analog bass" with role
+  bass, "warm pad", "choir", "supersaw"), and `list_presets` on an instrument you like. A song's ten parts
+  take twenty searches or more; that is normal.
+- **Shortlist at least three candidates** for each part that carries the song (bass, lead, the main pad or
+  guitar, drums) and pick by the genre, the reference's style (`reference_style`) and the other parts: two
+  parts should not share a register and a character.
+- **Check the pick by numbers,** since you cannot hear it: after writing a few bars, `render` with stems and
+  read the part's `tone` and `level`. A bass with little under 200 Hz, a pad with most of its energy under
+  200 Hz, or a lead with nothing from 2 to 6 kHz is the wrong sound: swap it with `set_sound` (its notes
+  stay) and render again.
+- **A lead that stands in for the vocal** is a sustained, voice-like sound (a soft lead, a choir or voice
+  preset), in the range a singer would have, named "Vocal" so the user knows. Not a bell or a pluck.
+- **One preset, one role.** Don't use the same preset for two parts, and don't leave an instrument on the
+  sound it opens with.
+- **Samples and textures:** `audio_file_info` gives a sample's length. A short texture (rain, vinyl noise)
+  under a long section needs overlapping copies with fades, or it drops out between them.
+
+## 3b. Movement: let the devices move, not only the notes
+
+A part whose every note is written by hand at the same level, with nothing changing in its sound, reads as a
+machine. Players and producers get movement from the instrument and from effects:
+
+- **Arpeggios and sequences:** write the chords and turn them into running notes with `pattern.editNotes`
+  (`"tool": "arpeggiate"`, with a `step`), or hold chords on a preset that plays its own pattern
+  (`find_sounds` "arp" or "seq").
+- **Gated and pulsing pads:** hold the chord and put a gate in time with the song on the insert: GATE-12
+  (`bundled.gate12`, when the user has it) draws the volume as a shape per beat or bar; a Sidechain Ducker
+  keyed from the kick pumps the pad instead.
+- **Sweeps and wobbles:** Spinus's Filter (`spinus.filter`) has an LFO in time with the song and an
+  envelope follower; or `automate` a cutoff over a build.
+- **Width and shimmer:** Surge XT Effects by its `"FX Type"` (Chorus, Phaser, Flanger) on pads, clean
+  guitars and keys.
+- **Strummed and picked chords:** a learned guitar's strummer mode, or `pattern.editNotes` with
+  `"tool": "strum"`, instead of every chord note starting on the same tick.
+- **Velocity:** `pattern.editNotes` with `"tool": "humanize"` on played instruments (guitar, keys, drums),
+  on top of the accents you wrote. Leave sequenced synths exact.
+- **Change over the song:** `automate` a filter, a send or a volume in at least the builds and the last
+  chorus, so a section that comes back is not the same recording again.
+
 ## 4. Musical craft that separates a song from a loop
 
 - **Repetition with change:** repeat a section, but change something every time it comes back: a new
@@ -198,6 +245,12 @@ After every big piece:
     LUFS ignores silence, so a part that plays for a few seconds (a riser, a crash) reads loud: look at
     its `soundingSeconds` and true peak too.
   - For Opus or MP3, `unencodedTruePeakDb` is the mix's peak before encoding.
+  - **Tone, width and range:** every file also reports `tone` (each band's level against the whole, in dB:
+    `sub` under 60 Hz, `bass` to 200, `lowMid` to 500, `mid` to 2 kHz, `presence` to 6 kHz, `air` above),
+    `width` (the share of its energy at the sides: 0 is mono, a wide mix is 0.2 to 0.4) and `rangeLu` (how
+    far its loud passages are above its quiet ones: a song whose sections all read the same has no shape).
+    A mix with far more `sub` and `bass` than `presence` and `air` is dull or boomy; a stem's `tone` shows
+    where to cut it to make room for another.
   - **Energy:** the energy per section (render sections, or measure the stems over time) follows your
     curve.
 - With `--stems`, one render writes the mix and a file per mixer insert, `NN <insert>.<ext>`, into the
@@ -209,7 +262,21 @@ After every big piece:
   - the low end: the kick and bass together and nothing else below about 120 Hz;
   - clipping;
   - long silences you didn't intend.
-- Fix, re-render, compare. Two or three rounds are normal.
+- Mixing is most of what separates a demo from a record, and you cannot hear, so mix by the numbers the
+  connected `render` tool gives (`{"stems": true, "reference": "<an analyzed song>"}`):
+  - `clashes` names the parts that are strong in the same band. Give each band one owner: cut the other
+    there with an EQ, move it an octave, or duck it.
+  - each stem's `level` is how far it sits under the mix. Drums and bass carry a rock or electronic mix,
+    the lead sits above the pads, and a part more than 20 dB under the mix is not heard.
+  - `againstReference` says where your mix differs from the reference in loudness, range, tone, width and
+    each family's level, the largest difference first. Work down that list (it compares with a finished,
+    mastered record, so treat a difference of 3 dB or more as worth fixing and smaller ones as taste).
+  - Without a reference of the user's, pick an analyzed song of the same genre from
+    `list_analyzed_songs` when there is one.
+  - Use the whole mixer, not only faders: an EQ on most inserts (cut what a part doesn't need), a
+    compressor on drums, bass and the lead, sends to one or two shared reverbs and a delay, buses for the
+    drums and for stacked guitars or synths, panning for width, and automation so sections differ.
+- Fix, re-render, compare. Three to five rounds are normal for the mix alone.
 
 ## 6. Hand it over
 

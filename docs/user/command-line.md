@@ -199,6 +199,11 @@ It prints, for the mix and each stem:
 - `truePeakDb`: its true peak. For Opus and MP3 it's the encoded file's peak, and `unencodedTruePeakDb` is
   the render's before encoding: encoding can raise peaks by about 1 dB, so for Opus a limiter ceiling of
   -2 dB is safer than -1 dB.
+- `rangeLu`: its loudness range, how far its loud passages are above its quiet ones.
+- `width`: the share of its energy at the sides (0 is mono; a wide mix is about 0.2 to 0.4).
+- `tone`: where its energy is, as each band's level against the whole in dB: `sub` (under 60 Hz), `bass`
+  (60 to 200 Hz), `lowMid` (200 to 500 Hz), `mid` (500 Hz to 2 kHz), `presence` (2 to 6 kHz) and `air`
+  (above 6 kHz).
 
 That is how a script can tell that a part is silent, too quiet, or clipping: see
 [Loudness Meter](loudness-meter.md) for the numbers streaming services aim for.
