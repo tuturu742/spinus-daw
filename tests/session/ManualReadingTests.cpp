@@ -18,7 +18,8 @@ juce::var guitarAnswer (bool middleCSaid = true)
         "modes": [
             {"name": "Normal", "enter": "", "enterKey": -1, "goodFor": "picked lines", "voices": "one",
              "zones": [{"from": 40, "to": 84, "job": "plays", "what": ""},
-                       {"from": 24, "to": 26, "job": "switches", "what": "palm mute"}]},
+                       {"from": 24, "to": 26, "job": "switches", "what": "palm mute",
+                        "how": "before the notes"}]},
             {"name": "Strummer", "enter": "the C#6 key", "enterKey": 97, "goodFor": "strummed rhythm",
              "voices": "chords",
              "zones": [{"from": 60, "to": 71, "job": "special", "what": "chord keys"}]}
@@ -42,6 +43,8 @@ TEST_CASE ("Manual reading: the AI's answer as a proposal", "[instruments][manua
     CHECK (reading.modes[0].keys[40].job == Job::plays);
     CHECK (reading.modes[0].keys[40].source == Source::manual);
     CHECK (reading.modes[0].keys[25].what == "palm mute");
+    CHECK (reading.modes[0].keys[25].how == "before the notes");
+    CHECK (reading.modes[0].keys[40].how.isEmpty());
     CHECK (reading.modes[0].keys[30].job == Job::unknown);
     CHECK (reading.modes[1].enterKey == 97);
     CHECK (reading.modes[1].voices == InstrumentProfiles::Voices::chords);

@@ -1622,7 +1622,14 @@ TEST_CASE ("Agents are told the learned instruments and their banks, and a learn
     mode.name = "Strummer";
     mode.goodFor = "strummed rhythm";
     mode.setKeys (40, 88, { InstrumentProfiles::Job::plays, {}, InstrumentProfiles::Source::user });
-    mode.setKeys (24, 24, { InstrumentProfiles::Job::switches, "palm mute", InstrumentProfiles::Source::user });
+    mode.setKeys (24, 24,
+                  { InstrumentProfiles::Job::switches, "palm mute", InstrumentProfiles::Source::manual,
+                    "before the notes; a low velocity mutes more" });
+    // A key only heard to change something has no name worth listing in short.
+    mode.setKeys (26, 26,
+                  { InstrumentProfiles::Job::switches, "changes how it plays", InstrumentProfiles::Source::probing });
+    mode.enter = "the Strum Mode toggle";
+    mode.enterKey = 97;
     profiles.set (synth, InstrumentProfiles::Profile { { mode }, {} });
     InstrumentProfiles::Profile whole;
     whole.byBank = true;
@@ -1657,7 +1664,10 @@ TEST_CASE ("Agents are told the learned instruments and their banks, and a learn
     CHECK (plain["modes"][0]["name"].toString() == "Strummer");
     CHECK (plain["modes"][0]["goodFor"].toString() == "strummed rhythm");
     CHECK (plain["modes"][0]["plays"].toString().isNotEmpty());
-    CHECK (! plain.hasProperty ("keys")); // in full only when asked
+    CHECK (plain["modes"][0]["enter"].toString() == "the Strum Mode toggle");
+    CHECK (plain["modes"][0]["enterKey"].toString() == "C#8");
+    CHECK (plain["modes"][0]["switches"].toString() == "palm mute (C2)"); // the named ones, with their keys
+    CHECK (! plain.hasProperty ("keys"));                                 // in full only when asked
     const auto banks = find (instruments[1].name)["banks"];
     REQUIRE (banks.size() == 2);
     CHECK (banks[0]["bank"].toString() == "Growlybass"); // the one that loads by name first
@@ -1675,6 +1685,8 @@ TEST_CASE ("Agents are told the learned instruments and their banks, and a learn
     const auto full = answer ("learned_instruments", object ({ { "find", instruments[0].name }, { "keys", true } }));
     REQUIRE (full.size() == 1);
     CHECK (full[0]["keys"]["modes"][0]["switches"][0]["what"].toString() == "palm mute");
+    CHECK (full[0]["keys"]["modes"][0]["switches"][0]["how"].toString() ==
+           "before the notes; a low velocity mutes more"); // and survived the profile's file
 
     // The summary an agent starts with names them: the banks that load by name only.
     const auto summary = answer ("song_summary", object ({}))["learnedInstruments"];

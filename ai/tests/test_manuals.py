@@ -123,6 +123,15 @@ def test_the_ais_answer_is_checked_and_turned_into_midi_notes() -> None:
                     "zones": [
                         {"from": "C3", "to": "B3", "job": "special", "what": "chord keys"},
                         {"from": "B1", "to": "A1", "job": "switches", "what": "strum patterns"},  # either order
+                        {
+                            "from": "D0",
+                            "to": "D0",
+                            "job": "switches",
+                            "what": "palm mute",
+                            "how": " before the notes;  a low velocity mutes more ",
+                        },
+                        {"from": "C4", "to": "C6", "job": "plays", "what": "sustain notes", "how": "x"},  # no name
+                        {"from": "C4", "to": "D4", "job": "switches", "what": "position keys"},  # they play: after
                         {"from": "C2", "to": "nonsense", "job": "plays"},  # dropped
                         {"from": "C2", "to": "C3", "job": "explodes"},  # dropped
                     ],
@@ -140,6 +149,15 @@ def test_the_ais_answer_is_checked_and_turned_into_midi_notes() -> None:
     assert mode["zones"] == [
         {"from": 60, "to": 71, "job": "special", "what": "chord keys"},
         {"from": 45, "to": 47, "job": "switches", "what": "strum patterns"},
+        {
+            "from": 26,
+            "to": 26,
+            "job": "switches",
+            "what": "palm mute",
+            "how": "before the notes; a low velocity mutes more",
+        },
+        {"from": 72, "to": 74, "job": "switches", "what": "position keys"},
+        {"from": 72, "to": 96, "job": "plays", "what": ""},
     ]
     # A manual that doesn't say its middle C: C3 is taken, and Spinus is told it was not said.
     guessed = checked_reading({"middleC": "unknown", "modes": [{"name": "Normal", "zones": []}]})

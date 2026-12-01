@@ -663,3 +663,58 @@ def test_a_kits_named_keys_are_told_with_its_keys() -> None:
     overview = json.loads(harness(instrumentKeys={"31": kit}).call("song_overview", {})[0])
     keys = {p["name"]: p for p in overview["parts"]}["Bass"]["keys"]
     assert keys == ["Normal: plays C3 to D3; named keys: kick (C3)"]
+
+
+STRUM_KEYS = {
+    "modes": [
+        {
+            "name": "Normal",
+            "plays": [[40, 91]],
+            "switches": [
+                {"key": 26, "note": "D2", "what": "palm mute", "how": "before the notes; a low velocity mutes more"},
+                {"key": 24, "note": "C2", "what": "changes how it plays"},
+            ],
+        },
+        {
+            "name": "Strummer",
+            "enter": "the Strum Mode toggle",
+            "enterKey": 97,
+            "chordKeys": [36, 59],
+            "patterns": [
+                {"key": 60, "note": "C5", "what": "pattern 1"},
+                {"key": 61, "note": "C#5", "what": "pattern 2"},
+            ],
+            "switches": [{"key": 86, "note": "D7", "what": "chord detect on/off"}],
+        },
+    ]
+}
+
+
+def test_a_part_enters_a_mode_by_its_name_and_plays_that_modes_keys() -> None:
+    h = harness(instrumentKeys={"31": STRUM_KEYS})
+    # Without entering the Strummer, its chord keys below the playing range move up as any stray note does; a key
+    # marked with "!" is written on purpose.
+    text, failed = h.call("write_part", {"part": "Bass", "bars": "1", "notes": "0 36 4; 4 C2! 1; 8 palm-mute 1"})
+    assert not failed and "1 notes were on keys" in text, text
+    written = [s for s in h.steps if s["command"] == "pattern.setNotes"][-1]["parameters"]["notes"]
+    assert sorted(n["pitch"] for n in written) == [24, 26, 48]
+
+    # The mode's name is its entering key; with it, the mode's chord and pattern keys stay where they are.
+    text, failed = h.call(
+        "write_part",
+        {
+            "part": "Bass",
+            "bars": "2",
+            "notes": "0 strummer 1; 1 36 14; 1 43 14; 1 pattern-2 14; 15 chord-detect-on/off 1",
+        },
+    )
+    assert not failed and "moved" not in text, text
+    written = [s for s in h.steps if s["command"] == "pattern.setNotes"][-1]["parameters"]["notes"]
+    assert sorted(n["pitch"] for n in written) == [36, 43, 61, 86, 97]
+
+    # It is in the Strummer from then on (the entering key is in the song): later bars need not enter it again,
+    # and check does not call its chord keys stray notes.
+    text, failed = h.call("write_part", {"part": "Bass", "bars": "3", "notes": "0 38 16; 0 60 16"})
+    assert not failed and "moved" not in text, text
+    stray = [line for line in h.call("check", {})[0].splitlines() if "doesn't play as notes" in line]
+    assert stray and not any(f"at bar {bar} " in line for line in stray for bar in (1, 2, 3)), stray

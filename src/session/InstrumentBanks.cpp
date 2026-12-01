@@ -411,6 +411,20 @@ juce::Array<juce::var> modesInShort (const InstrumentProfiles::Profile& profile)
             m->setProperty ("goodFor", mode.goodFor);
         if (const auto keys = mode.playable())
             m->setProperty ("plays", keys->describe());
+        if (mode.enter.isNotEmpty())
+            m->setProperty ("enter", mode.enter);
+        if (mode.enterKey >= 0)
+            m->setProperty ("enterKey", keyName (mode.enterKey));
+        // The switch keys that have a name of their own (from the manual, the plugin or the user): what an agent
+        // can ask for by name. Those only heard to change something say nothing worth listing here.
+        juce::StringArray switches;
+        for (int n = 0; n < 128; ++n)
+            if (const auto& key = mode.keys[(size_t)n];
+                key.job == InstrumentProfiles::Job::switches && key.what.isNotEmpty() &&
+                key.source != InstrumentProfiles::Source::probing && n != mode.enterKey)
+                switches.addIfNotAlreadyThere (key.what + " (" + keyName (n) + ")");
+        if (! switches.isEmpty())
+            m->setProperty ("switches", switches.joinIntoString (", "));
         modes.add (juce::var (m));
     }
     return modes;

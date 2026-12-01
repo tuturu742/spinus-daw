@@ -68,8 +68,9 @@ std::optional<Reading> fromVar (const juce::var& v)
             if (const auto* zones = m["zones"].getArray())
                 for (const auto& z : *zones)
                     if (const auto job = jobOf (z["job"].toString()); job != Job::unknown)
-                        mode.setKeys (juce::jlimit (0, 127, (int)z["from"]), juce::jlimit (0, 127, (int)z["to"]),
-                                      { job, z["what"].toString(), InstrumentProfiles::Source::manual });
+                        mode.setKeys (
+                            juce::jlimit (0, 127, (int)z["from"]), juce::jlimit (0, 127, (int)z["to"]),
+                            { job, z["what"].toString(), InstrumentProfiles::Source::manual, z["how"].toString() });
             reading.modes.push_back (std::move (mode));
         }
     if (reading.modes.empty())

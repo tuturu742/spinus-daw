@@ -44,13 +44,48 @@ def plays(keys: dict[str, Any] | None) -> set[int]:
     return out
 
 
+def modes_of(keys: dict[str, Any] | None) -> list[dict[str, Any]]:
+    return [m for m in (keys or {}).get("modes") or [] if isinstance(m, dict)]
+
+
 def switch_keys(keys: dict[str, Any] | None) -> dict[str, int]:
-    """The first mode's switch and special keys by name ("palm-mute": 12), to write one on purpose."""
-    mode = first_mode(keys)
+    """The switch and special keys by name ("palm-mute": 26), to write one on purpose: the first mode's, then the
+    other modes' (a name two modes share is the earlier mode's), and each mode entered by a key under the mode's
+    own name ("strummer": 97)."""
     out: dict[str, int] = {}
-    for k in [*(mode.get("switches") or []), *(mode.get("special") or [])]:
-        if isinstance(k, dict) and k.get("what"):
-            out.setdefault(switch_word(str(k["what"])), int(k.get("key", 0)))
+    modes = modes_of(keys)
+    for mode in modes:
+        for k in [*(mode.get("switches") or []), *(mode.get("patterns") or []), *(mode.get("special") or [])]:
+            if isinstance(k, dict) and k.get("what"):
+                out.setdefault(switch_word(str(k["what"])), int(k.get("key", 0)))
+    for mode in modes[1:]:
+        if isinstance(mode.get("enterKey"), int) and mode["enterKey"] >= 0 and mode.get("name"):
+            out.setdefault(switch_word(str(mode["name"])), int(mode["enterKey"]))
+    return out
+
+
+def used_keys(mode: dict[str, Any]) -> set[int]:
+    """Every key the mode gives a job: those that play, its switch and special keys, its chord and pattern keys."""
+    out: set[int] = set()
+    for run in mode.get("plays") or []:
+        if isinstance(run, list) and len(run) == 2:
+            out.update(range(int(run[0]), int(run[1]) + 1))
+    chord_keys = mode.get("chordKeys")
+    if isinstance(chord_keys, list) and len(chord_keys) == 2:
+        out.update(range(int(chord_keys[0]), int(chord_keys[1]) + 1))
+    for kind in ("switches", "special", "patterns", "named"):
+        out.update(int(k["key"]) for k in mode.get(kind) or [] if isinstance(k, dict) and "key" in k)
+    return out
+
+
+def entered_keys(keys: dict[str, Any] | None, pressed: set[int]) -> set[int]:
+    """The keys a part may use besides those the first mode plays, given the keys it presses: every key with a job
+    in a mode whose entering key is among them (a part that enters the Strummer holds chords on its chord keys)."""
+    out: set[int] = set()
+    for mode in modes_of(keys)[1:]:
+        enter = mode.get("enterKey")
+        if isinstance(enter, int) and enter in pressed:
+            out |= used_keys(mode) | {enter}
     return out
 
 

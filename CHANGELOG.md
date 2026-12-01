@@ -5,6 +5,16 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Agents can play a learned instrument's articulations and modes.** Read the manual now gives every switch key
+  a short name ("palm mute", "slide in and out") and keeps its rule apart (when to press it, what its velocity
+  does); read an instrument's manuals again to get them. `learned_instruments` shows each mode's named switch
+  keys and how the mode is entered at first sight, and the rules with `keys: true`. In `write_part` an agent
+  writes a switch by its name in place of a pitch, in any mode ("palm-mute"; a mode's own name enters it:
+  "strummer"), or marks any other key with "!" ("C1!") to write it on purpose. Once a part enters a mode, that
+  mode's keys (a strummer's chord and pattern keys) stay where they are written. Before, a note on a key that
+  doesn't play was always moved by octaves onto one that does unless the key had a name, and a key Spinus had
+  only heard was named "changes how it plays", so agents could not use palm mutes or a strummer at all.
+
 - **Fix: an exported song is always stereo.** With a plugin that has many outputs in the song (a drum plugin with
   16), the exported file had as many channels as that plugin: a 16-channel WAV many times too large, the song on
   its first two channels. FLAC, Opus, MP3 and AAC exports were made from that file too.

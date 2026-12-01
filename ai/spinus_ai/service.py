@@ -1269,8 +1269,8 @@ class Service:
 
     async def instrument_read_manual(self, params: dict[str, Any], notify: Notify) -> Any:
         """Learn this instrument's Read the manual (spinus_ai.manuals): {instrument (its name), manuals: [{file} or
-        {url}]} -> {modes: [{name, enter, enterKey, goodFor, voices, zones: [{from, to, job, what}]}] (keys as MIDI
-        notes), middleC, middleCSaid, notes, read: [{source, title, pages, chars} or {source, problem}], by}. A
+        {url}]} -> {modes: [{name, enter, enterKey, goodFor, voices, zones: [{from, to, job, what, how?}]}] (keys as
+        MIDI notes), middleC, middleCSaid, notes, read: [{source, title, pages, chars} or {source, problem}], by}. A
         proposal: Spinus shows it for the user to Apply."""
         from . import manuals
         from .assistant import NoConnection

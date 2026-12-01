@@ -80,6 +80,7 @@ public:
         Job job = Job::unknown;
         juce::String what; // what it does, in a few words ("palm mute"); for switch and special keys
         Source source = Source::user;
+        juce::String how; // its rule, when there is more to say ("press before the notes; a low velocity mutes more")
         bool operator== (const Key&) const = default;
     };
     /** Whether the mode plays chords or one note at a time. */
@@ -191,9 +192,9 @@ public:
 
     /** What the assistant and outside agents are told of an instrument's keys: per mode its name, how to enter it,
         what it suits, chords or one note, the keys that play (as runs, and in words: "E2 to G6") and its switch
-        and special keys by number, name and job, the playing keys that have a name (`named`: a kit's drums), and
-        the bank they are for (a bank's own profile). Void when it plays
-        every key in one mode (nothing to tell). */
+        and special keys by number, name, job and rule (`how`), the playing keys that have a name (`named`: a kit's
+       drums), and the bank they are for (a bank's own profile). Void when it plays every key in one mode (nothing to
+       tell). */
     static juce::var describeForAgents (const Profile&);
 
     static juce::String jobName (Job);
