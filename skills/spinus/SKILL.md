@@ -95,6 +95,9 @@ off or making a new token. Several agents can be connected at once, each in its 
   which keys play, which switch, and `soundsOctaves` when its keys sound in another octave. It takes a minute
   or two; afterwards `song_summary` shows the channel's `keys`. Learn an instrument whose `keys` are missing
   before writing notes for it.
+- `find_sounds`: searches the sound index (the presets of the user's instruments and the samples in their
+  folders) by words and `role`; each result names the instrument to add and the preset to load, or the file
+  for `load_sounds`. Search several times with different words before choosing a sound.
 - `undo_last`: undoes your last change, if nothing newer came after it.
 - `what_changed`: what the user (or another agent) changed or undid since you last looked, and whether they
   opened another project.
@@ -179,6 +182,12 @@ A script is a JSON list of steps:
   - `{"action": "loadSamples", "params": {"device": ..., "files": [...], "pad": 1}}`.
 - Audio files are copied into the project's `audio` folder when it's saved. Give absolute paths, or names
   beside the script.
+- `pattern.editNotes` changes some of a pattern's notes with one of the Piano roll's tools, the rest staying
+  as they are: `{"pattern": 12, "channel": 5, "tool": "arpeggiate", "step": 240}` turns its chords into
+  running notes (240 ticks is a sixteenth). The tools: `quantize`, `strum` (`spacing`, `direction`),
+  `arpeggiate` (`step`), `chop` (`step`), `legato`, `humanize` (velocities, by up to `amount`), `transpose`,
+  `move`, `length`, `velocity`, `chord` and `remove`; `from`/`to` (ticks), `lowPitch`/`highPitch` and
+  `lowVelocity`/`highVelocity` choose the notes. `command_help` has the details.
 
 ## Laying out a song
 

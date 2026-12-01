@@ -5,6 +5,11 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **The agent skills teach choosing sounds and movement.** The songwriter skill now tells an agent to search
+  and compare several sounds for every part (`find_sounds`, which it never mentioned), to check each pick by
+  the render's numbers, and to get movement from devices: arpeggiate, strum and humanize note tools
+  (`pattern.editNotes`), a gate or ducker in time with the song, the Filter's LFO, chorus and automation.
+
 - **Agents get better ears for mixing.** `render` (and `spinus --render`) now also reports each file's tone
   (its level in six bands, sub to air), width and loudness range. With stems, the connected `render` tool adds
   how far each part sits under the mix and which parts are strong in the same band (`clashes`). With
