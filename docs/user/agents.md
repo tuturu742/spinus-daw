@@ -13,7 +13,12 @@ Spinus, while you watch and play it here:
   a reference. This works with Spinus's AI off. The exact notes and drum hits only when you allow it (see
   [Your analyzed songs](#your-analyzed-songs)).
 - **Listening by numbers:** rendering it to measure the mix's loudness and peaks, each section's loudness and
-  each part's.
+  each part's. An agent cannot hear, so the render also tells it the mix's tone (how much of it is in each of
+  six bands, from the sub bass to the air), how wide it is, how much its loudness changes over the song, how
+  far each part sits under the mix, and which parts are strong in the same band. Given one of your analyzed
+  songs as a reference, it measures that song's kept stems the same way and says where the mix differs: "5 dB
+  more under 60 Hz than the reference", "Drums together are 6 dB quieter in the mix than the reference's
+  drums". Ask it to "mix this against <a song you analyzed>".
 
 It uses the same music tools as Spinus's [assistant](assistant.md), plus Spinus's commands, through
 **Spinus's live interface**. It's off until you turn it on.

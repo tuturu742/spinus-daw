@@ -249,6 +249,8 @@ add_library (spinus_core STATIC
     session/StemAutomation.h
     session/SongPreparation.cpp
     session/AnalysisForAgents.cpp
+    session/MixMeasure.cpp
+    session/MixMeasure.h
     session/AnalysisForAgents.h
     session/AnalysisLibrary.cpp
     session/AnalysisLibrary.h

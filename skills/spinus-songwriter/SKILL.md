@@ -198,6 +198,12 @@ After every big piece:
     LUFS ignores silence, so a part that plays for a few seconds (a riser, a crash) reads loud: look at
     its `soundingSeconds` and true peak too.
   - For Opus or MP3, `unencodedTruePeakDb` is the mix's peak before encoding.
+  - **Tone, width and range:** every file also reports `tone` (each band's level against the whole, in dB:
+    `sub` under 60 Hz, `bass` to 200, `lowMid` to 500, `mid` to 2 kHz, `presence` to 6 kHz, `air` above),
+    `width` (the share of its energy at the sides: 0 is mono, a wide mix is 0.2 to 0.4) and `rangeLu` (how
+    far its loud passages are above its quiet ones: a song whose sections all read the same has no shape).
+    A mix with far more `sub` and `bass` than `presence` and `air` is dull or boomy; a stem's `tone` shows
+    where to cut it to make room for another.
   - **Energy:** the energy per section (render sections, or measure the stems over time) follows your
     curve.
 - With `--stems`, one render writes the mix and a file per mixer insert, `NN <insert>.<ext>`, into the
@@ -209,7 +215,21 @@ After every big piece:
   - the low end: the kick and bass together and nothing else below about 120 Hz;
   - clipping;
   - long silences you didn't intend.
-- Fix, re-render, compare. Two or three rounds are normal.
+- Mixing is most of what separates a demo from a record, and you cannot hear, so mix by the numbers the
+  connected `render` tool gives (`{"stems": true, "reference": "<an analyzed song>"}`):
+  - `clashes` names the parts that are strong in the same band. Give each band one owner: cut the other
+    there with an EQ, move it an octave, or duck it.
+  - each stem's `level` is how far it sits under the mix. Drums and bass carry a rock or electronic mix,
+    the lead sits above the pads, and a part more than 20 dB under the mix is not heard.
+  - `againstReference` says where your mix differs from the reference in loudness, range, tone, width and
+    each family's level, the largest difference first. Work down that list (it compares with a finished,
+    mastered record, so treat a difference of 3 dB or more as worth fixing and smaller ones as taste).
+  - Without a reference of the user's, pick an analyzed song of the same genre from
+    `list_analyzed_songs` when there is one.
+  - Use the whole mixer, not only faders: an EQ on most inserts (cut what a part doesn't need), a
+    compressor on drums, bass and the lead, sends to one or two shared reverbs and a delay, buses for the
+    drums and for stacked guitars or synths, panning for width, and automation so sections differ.
+- Fix, re-render, compare. Three to five rounds are normal for the mix alone.
 
 ## 6. Hand it over
 

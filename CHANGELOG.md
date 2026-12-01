@@ -5,6 +5,13 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Agents get better ears for mixing.** `render` (and `spinus --render`) now also reports each file's tone
+  (its level in six bands, sub to air), width and loudness range. With stems, the connected `render` tool adds
+  how far each part sits under the mix and which parts are strong in the same band (`clashes`). With
+  `reference` (one of your analyzed songs) it measures that song's kept stems the same way, once, and lists
+  where the mix differs in loudness, range, tone, width and the balance of drums, bass, guitars, keys and
+  lead, the largest difference first. The songwriter skill tells agents to mix by these numbers.
+
 - **Agents can play a learned instrument's articulations and modes.** Read the manual now gives every switch key
   a short name ("palm mute", "slide in and out") and keeps its rule apart (when to press it, what its velocity
   does); read an instrument's manuals again to get them. `learned_instruments` shows each mode's named switch

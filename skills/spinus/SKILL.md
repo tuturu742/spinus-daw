@@ -71,8 +71,11 @@ off or making a new token. Several agents can be connected at once, each in its 
 - `command_help`: one command's parameters, or the list of commands.
 - `list_devices`: instruments and effects that can be added, found by words. Each comes with the device object
   that `channel.add` and `insert.addEffect` take.
-- `render`: an offline render that measures the mix's LUFS and true peak, each section's LUFS (between
-  markers), and with `stems: true` each insert's LUFS and how long it sounds. It takes as long as the song.
+- `render`: an offline render that measures the mix's LUFS, true peak, loudness range (`rangeLu`), width and
+  `tone` (six bands against the whole, in dB), each section's LUFS (between markers), and with `stems: true`
+  the same for each insert, its `level` against the mix, and `clashes` (parts strong in the same band). With
+  `reference` (an analyzed song's name) it measures that song's kept stems the same way and lists where your
+  mix differs under `againstReference`. It takes as long as the song.
 - `list_presets`: the presets `device.loadPreset` can load on a device of the song, plugins too. Spinus's own
   devices other than 3x Osc have none: change their settings with `device.setParameters`.
 - `learned_instruments`: the instruments the user taught Spinus, which `song_summary` names under

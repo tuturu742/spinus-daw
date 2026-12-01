@@ -1,5 +1,7 @@
 #include "AgentCommandLine.h"
 
+#include "MixMeasure.h"
+
 #include "commands/CommandRegistry.h"
 #include "dsp/drums/DrumMachineProcessor.h"
 #include "dsp/drums/StarterPack.h"
@@ -871,36 +873,15 @@ juce::var presets (Session& session, int device, const juce::String& find)
 //==============================================================================
 juce::var measureFile (const juce::File& file)
 {
-    juce::AudioFormatManager formats;
-    formats.registerBasicFormats();
-    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
-    if (reader == nullptr)
+    const auto measured = mixmeasure::measure ({ file });
+    if (! measured.ok)
         return object ({ { "file", file.getFullPathName() } });
-
-    // In 100 ms steps: the integrated loudness (gated: only where it sounds), and how long it sounds
-    // (momentary loudness above -60 LUFS), so a short hit doesn't read as a loud part.
-    dsp::LoudnessEngine meter;
-    meter.prepare (reader->sampleRate);
-    const int block = juce::jmax (1, (int)std::round (reader->sampleRate / 10.0));
-    juce::AudioBuffer<float> buffer ((int)juce::jmin (2u, reader->numChannels), block);
-    int steps = 0, sounding = 0;
-    for (juce::int64 at = 0; at < reader->lengthInSamples; at += block)
-    {
-        const auto n = (int)juce::jmin ((juce::int64)block, reader->lengthInSamples - at);
-        buffer.setSize (buffer.getNumChannels(), n, false, false, true);
-        reader->read (&buffer, 0, n, at, true, true);
-        meter.process (buffer);
-        ++steps;
-        if (meter.getMomentary() > -60.0f)
-            ++sounding;
-    }
-    const auto round1 = [] (double v) { return std::isfinite (v) ? std::round (v * 10.0) / 10.0 : -100.0; };
-    const auto seconds = (double)reader->lengthInSamples / reader->sampleRate;
-    return object ({ { "file", file.getFullPathName() },
-                     { "seconds", std::round (seconds * 100.0) / 100.0 },
-                     { "lufs", round1 (meter.getIntegrated()) },
-                     { "truePeakDb", round1 (meter.getTruePeakDb()) },
-                     { "soundingSeconds", round1 (seconds * (double)sounding / (double)juce::jmax (1, steps)) } });
+    // The file first, as it always was; then its loudness, how long it sounds, its range, width and tone.
+    auto out = object ({ { "file", file.getFullPathName() } });
+    const auto told = mixmeasure::toVar (measured);
+    for (const auto& p : told.getDynamicObject()->getProperties())
+        out.getDynamicObject()->setProperty (p.name, p.value);
+    return out;
 }
 
 int render (Session& session, const juce::File& audioFolder, const juce::File& out, const juce::File& stems,

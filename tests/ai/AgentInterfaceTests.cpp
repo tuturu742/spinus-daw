@@ -821,6 +821,24 @@ TEST_CASE ("render measures each section, the part before the first marker too, 
     CHECK (numbers["sections"][1]["name"] == "Verse");
     CHECK_FALSE (said (rendered).contains ("9999"));
     CHECK_FALSE (said (rendered).contains ("0000"));
+    // What an agent cannot hear: the mix's tone, width and range.
+    CHECK (numbers["mix"]["tone"].hasProperty ("sub"));
+    CHECK (numbers["mix"].hasProperty ("width"));
+    CHECK (numbers["mix"].hasProperty ("rangeLu"));
+
+    // With stems: each part's level against the mix and its own tone.
+    const auto withStems = f.call (id, "render", object ({ { "stems", true } }));
+    INFO (said (withStems));
+    REQUIRE_FALSE ((bool)withStems["isError"]);
+    const auto stems = juce::JSON::parse (said (withStems))["stems"];
+    REQUIRE (stems.size() >= 1);
+    CHECK (stems[0].hasProperty ("level"));
+    CHECK (stems[0]["tone"].hasProperty ("mid"));
+
+    // A reference that isn't an analyzed song is said before anything is rendered.
+    const auto unknown = f.call (id, "render", object ({ { "reference", "No Such Song" } }));
+    CHECK ((bool)unknown["isError"]);
+    CHECK (said (unknown).contains ("No analyzed song is called"));
 }
 
 TEST_CASE ("list_presets on Spinus's own devices says why there are none", "[ai][agents]")

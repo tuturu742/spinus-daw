@@ -1,4 +1,5 @@
 #include "AgentInterface.h"
+#include "session/MixMeasure.h"
 #include "session/SongPreparation.h"
 #include "session/AnalysisForAgents.h"
 
@@ -1134,11 +1135,18 @@ juce::var AgentInterface::nativeTools() const
         Does::reads));
     tools.add (
         tool ("render",
-              "Render the song offline and measure it: the mix's loudness (LUFS) and true peak, each "
-              "section's loudness (between the Playlist's markers, and before the first), and with stems "
-              "each mixer insert's loudness and how long it sounds. Takes as long as the song does to "
-              "render.",
-              schema ({ { "stems", property ("boolean", "Also measure each mixer insert on its own (slower)") } }),
+              "Render the song offline and measure it, since you cannot hear it: the mix's loudness (LUFS), true "
+              "peak, loudness range ('rangeLu': how far its loud passages are above its quiet ones), width (the "
+              "share of its energy at the sides: 0 is mono) and tone (each band's level against the whole, in dB: "
+              "sub under 60 Hz, bass to 200, lowMid to 500, mid to 2 kHz, presence to 6 kHz, air above), and each "
+              "section's loudness (between the Playlist's markers, and before the first). With stems: the same "
+              "for each mixer insert, its 'level' against the mix, and 'clashes' (parts strong in the same band). "
+              "With a reference (an analyzed song): its mix and parts measured the same way, and "
+              "'againstReference', where yours differs, in words, the largest differences first. Mix by these "
+              "numbers: render, change, render again. Takes as long as the song does to render.",
+              schema ({ { "stems", property ("boolean", "Also measure each mixer insert on its own (slower)") },
+                        { "reference", property ("string", "An analyzed song to compare the mix with: its name (or "
+                                                           "part of it) or its key from list_analyzed_songs") } }),
               Does::reads));
     tools.add (tool (
         "export_audio",
@@ -2161,7 +2169,7 @@ void AgentInterface::callTool (const juce::String& sessionId, const juce::String
         return reply (text ("Undone: " + steps[steps.size() - 1].fromFirstOccurrenceOf ("Agent: ", false, false)));
     }
     if (name == "render")
-        return render ((bool)arguments["stems"], reply);
+        return render ((bool)arguments["stems"], arguments["reference"].toString().trim(), reply);
     if (name == "export_audio")
         return exportAudio (arguments, reply);
 
@@ -2485,8 +2493,18 @@ juce::String AgentInterface::play (const juce::String& bars, bool loop)
     return {};
 }
 
-void AgentInterface::render (bool stems, const ToolReply& reply)
+void AgentInterface::render (bool stems, const juce::String& reference, const ToolReply& reply)
 {
+    // The reference to compare the mix with: an analyzed song, whose kept stems are measured the same way.
+    const auto library = AnalysisLibrary::inAiFolder (settingsFile.getParentDirectory().getChildFile ("ai"));
+    juce::String referenceKey;
+    if (reference.isNotEmpty())
+    {
+        juce::String error;
+        referenceKey = agents::describeSong (library, reference, false, {}, -1.0, -1.0, error)["song"].toString();
+        if (error.isNotEmpty())
+            return reply (text ("Not rendered: " + error, true));
+    }
     const auto scratch = juce::File::getSpecialLocation (juce::File::tempDirectory)
                              .getChildFile ("spinus-agent-render-" + juce::Uuid().toString());
     scratch.createDirectory();
@@ -2504,13 +2522,32 @@ void AgentInterface::render (bool stems, const ToolReply& reply)
     for (auto& s : sectionsOf (project))
         marks.emplace_back (s.name, (double)s.start * secondsPerTick);
 
+    // Each stem's family (that of the channels playing into its insert), and the stems that are buses (other
+    // inserts play into them: their sound is their parts' again).
+    std::map<juce::String, juce::String> families;
+    std::set<juce::String> buses;
+    const auto stemNameOf = [&project] (model::InsertId id) -> juce::String
+    {
+        for (const auto& i : project.mixer.inserts)
+            if (i.id == id)
+                return juce::File::createLegalFileName (i.name);
+        return {};
+    };
+    for (const auto& c : project.channels)
+        if (const auto stem = stemNameOf (c.targetInsert); stem.isNotEmpty() && c.group.isNotEmpty())
+            families.try_emplace (stem, c.group);
+    for (const auto& i : project.mixer.inserts)
+        if (const auto bus = stemNameOf (i.output); bus.isNotEmpty())
+            buses.insert (bus);
+
     // The job is ours (freed with us if a render is still running); its callback only points back weakly.
     auto job = std::make_shared<std::unique_ptr<engine::ExportJob>>();
     std::weak_ptr<std::unique_ptr<engine::ExportJob>> weakJob = job;
     auto stillAlive = alive;
     *job = session.createExportJob (
         scratch.getChildFile ("Mix.wav"), settings,
-        [this, reply, scratch, marks, weakJob, stillAlive] (const engine::ExportJob::Result& result)
+        [this, reply, scratch, marks, weakJob, stillAlive, families, buses, library,
+         referenceKey] (const engine::ExportJob::Result& result)
         {
             struct Cleanup
             {
@@ -2528,7 +2565,8 @@ void AgentInterface::render (bool stems, const ToolReply& reply)
                 });
             if (! result.ok || result.files.empty())
                 return reply (text ("The render failed: " + result.error, true));
-            auto mix = cli::measureFile (result.files[0]);
+            const auto mixMeasure = mixmeasure::measure ({ result.files[0] });
+            auto mix = mixmeasure::toVar (mixMeasure);
             juce::Array<juce::var> sections;
             juce::AudioFormatManager formats;
             formats.registerBasicFormats();
@@ -2544,22 +2582,47 @@ void AgentInterface::render (bool stems, const ToolReply& reply)
                 }
             }
             juce::Array<juce::var> stemList, silent;
+            std::vector<mixmeasure::Part> parts; // the stems that are not buses, for what is said of the mix
             for (size_t i = 1; i < result.files.size(); ++i)
             {
-                auto measured = cli::measureFile (result.files[i]);
+                const auto stemMeasure = mixmeasure::measure ({ result.files[i] });
+                auto measured = mixmeasure::toVar (stemMeasure);
                 auto* o = measured.getDynamicObject();
                 const auto stemName =
                     result.files[i].getFileNameWithoutExtension().fromFirstOccurrenceOf (" ", false, false);
-                o->removeProperty ("file");
                 o->setProperty ("name", stemName);
                 if ((double)measured["soundingSeconds"] <= 0.0)
                     silent.add (stemName);
+                else if (mixMeasure.ok) // how far under the mix it sits
+                    o->setProperty ("level", std::round ((stemMeasure.lufs - mixMeasure.lufs) * 10.0) / 10.0);
+                if (! buses.contains (stemName))
+                    parts.push_back ({ stemName, families.contains (stemName) ? families.at (stemName) : juce::String(),
+                                       stemMeasure });
                 stemList.add (measured);
             }
-            if (auto* o = mix.getDynamicObject())
-                o->removeProperty ("file");
             lastRender = object ({ { "mix", mix }, { "sections", sections }, { "silentParts", silent } });
             auto out = lastRender.clone();
+            if (const auto clashing = mixmeasure::clashes (mixMeasure, parts); ! clashing.isEmpty())
+                out.getDynamicObject()->setProperty ("clashes", juce::var (clashing));
+            if (referenceKey.isNotEmpty())
+            {
+                if (const auto profile = mixmeasure::referenceProfile (library, referenceKey); profile.isObject())
+                {
+                    out.getDynamicObject()->setProperty ("reference", object ({ { "song", profile["song"] },
+                                                                                { "mix", profile["mix"] },
+                                                                                { "parts", profile["parts"] } }));
+                    const auto differs = mixmeasure::compare (mixMeasure, parts, profile);
+                    out.getDynamicObject()->setProperty (
+                        "againstReference",
+                        differs.isEmpty() ? juce::var ("close to the reference in loudness, range, tone, width and "
+                                                       "balance")
+                                          : juce::var (differs));
+                }
+                else
+                    out.getDynamicObject()->setProperty ("againstReference",
+                                                         "Spinus keeps no stems for that song, so there is nothing to "
+                                                         "compare with (they are kept when a song is analyzed).");
+            }
             if (result.warning.isNotEmpty()) // a plugin crashed: the numbers are without it
                 out.getDynamicObject()->setProperty ("warning", result.warning);
             if (! stemList.isEmpty())
