@@ -7,6 +7,7 @@
 #include "plugins/windows/WindowsPlugins.h"
 #include "ui/About.h"
 #include "ui/AiSettingsDialog.h"
+#include "ui/CheckpointCompare.h"
 #include "ui/ExportDialog.h"
 #include "ui/MainView.h"
 #include "ui/Manual.h"
@@ -258,11 +259,21 @@ TEST_CASE ("Menus: every item works, or is greyed out when it can't (no project 
     // Redo with nothing to undo; automating with nothing moved; layouts not saved yet; finding missing audio files
     // with none missing.
     const auto disabled = disabledItems (*f.view);
-    std::set<juce::String> expected { "File > New",         "File > Open...",
-                                      "File > Open recent", "File > Save",
-                                      "File > Save as...",  "Edit > Undo",
-                                      "Edit > Redo",        "Options > Get free plugins...",
-                                      "Options > AI...",    "File > Find missing audio files..." };
+    std::set<juce::String> expected { "File > New",
+                                      "File > Open...",
+                                      "File > Open recent",
+                                      "File > Save",
+                                      "File > Save as...",
+                                      "Edit > Undo",
+                                      "Edit > Redo",
+                                      "Options > Get free plugins...",
+                                      "Options > AI...",
+                                      "File > Find missing audio files...",
+                                      "Edit > Checkpoints > Create new checkpoint...",
+                                      "Edit > Checkpoints > Rename this checkpoint...",
+                                      "Edit > Checkpoints > Remove this checkpoint...",
+                                      "Edit > Checkpoints > Compare checkpoints...",
+                                      "Edit > Checkpoints > Switch back" };
 #if JUCE_LINUX || JUCE_BSD
     expected.insert ("Options > Windows plugins...");
 #endif
@@ -308,9 +319,14 @@ TEST_CASE ("Menus: with a project, AI and plugins set up, every item works; undo
     for (auto& path : disabled)
     {
         INFO (path);
+        // No checkpoints yet: only Create new checkpoint is there.
         CHECK ((path.startsWith ("Edit > Create automation clip") || path.startsWith ("View > Layouts > Layout ") ||
+                path == "Edit > Checkpoints > Rename this checkpoint..." ||
+                path == "Edit > Checkpoints > Remove this checkpoint..." ||
+                path == "Edit > Checkpoints > Compare checkpoints..." || path == "Edit > Checkpoints > Switch back" ||
                 path == "File > Find missing audio files...")); // none missing
     }
+    CHECK (! disabled.contains ("Edit > Checkpoints > Create new checkpoint..."));
     bool recentListed = false;
     for (auto& item : allItems (*f.view))
         recentListed = recentListed || item.path.startsWith ("File > Open recent > Song");
@@ -330,4 +346,104 @@ TEST_CASE ("Menus: with a project, AI and plugins set up, every item works; undo
     // Everything enabled does something. Quit is answered with Cancel when there are unsaved changes; the
     // demo's recent project is opened last (it replaces the project).
     f.invokeEveryEnabledItem();
+}
+
+TEST_CASE ("Edit > Checkpoints: the list, switching asks about changes in no checkpoint, comparing, switching back",
+           "[ui][menus][checkpoints]")
+{
+    Fixture f (true, false);
+    auto setVolume = [&] (double dB)
+    {
+        REQUIRE (f.session.getHistory()
+                     .perform (make ("insert.set", "{\"insert\": 1, \"volumeDb\": " + juce::String (dB) + "}"))
+                     .wasOk());
+    };
+    auto volume = [&]
+    { return juce::roundToInt (f.session.getProject().mixer.master.volumeDb * 10.0f); }; // tenths of a dB
+    auto listed = [&]
+    {
+        juce::StringArray names;
+        for (auto& item : allItems (*f.view))
+            if (item.path.startsWith ("Edit > Checkpoints > ") && ! item.isCommand)
+                names.add (
+                    (item.enabled ? "" : "(off) ") +
+                    item.path.fromLastOccurrenceOf (" > ", false, false).upToFirstOccurrenceOf ("   (", false, false));
+        return names;
+    };
+
+    // Untitled: creating one says to save first.
+    CHECK (! f.view->createCheckpointNamed ("Mix A"));
+    CHECK (f.titles.contains ("Could not create the checkpoint"));
+
+    REQUIRE (f.view->saveProjectTo (f.root.getChildFile ("Song")));
+    setVolume (-3.0);
+    REQUIRE (f.view->createCheckpointNamed ("Mix A"));
+    setVolume (-6.0);
+    REQUIRE (f.view->createCheckpointNamed ("Mix B"));
+    CHECK (listed() == juce::StringArray { "Mix B", "Mix A" }); // newest first
+    CHECK (f.view->getHintBar().getText().startsWith ("Checkpoint Mix B created"));
+
+    const auto all = f.document->getCheckpoints();
+    REQUIRE (all.size() == 2);
+
+    // Nothing changed since Mix B: switching to Mix A asks nothing.
+    const auto asked = f.questions;
+    f.view->switchToCheckpoint (all[0]);
+    CHECK (f.questions == asked);
+    CHECK (volume() == -30);
+    CHECK (
+        f.view->getHintBar().getText().startsWith ("Now at the checkpoint Mix A. Ctrl+Alt+B switches back to Mix B"));
+    CHECK (f.view->getWindowTitle().contains ("*"));
+
+    // With a change that is in no checkpoint, it asks; Cancel (the test's answer) leaves everything.
+    setVolume (-12.0);
+    f.view->switchToCheckpoint (all[1]);
+    CHECK (f.questions == asked + 1);
+    CHECK (f.titles[f.titles.size() - 1] == "Keep your changes in a checkpoint?");
+    CHECK (volume() == -120);
+
+    // "Switch without keeping" switches.
+    f.view->setMessageBoxHandler (
+        [] (const juce::MessageBoxOptions& options, const std::function<void (int)>& done)
+        {
+            REQUIRE (options.getNumButtons() == 3);
+            CHECK (options.getButtonText (0) == "Create a checkpoint first");
+            done (1);
+        });
+    f.view->switchToCheckpoint (all[1]);
+    CHECK (volume() == -60);
+
+    // Switch back (Ctrl+Alt+B) goes to the one before, and again returns.
+    REQUIRE (f.view->getCommandManager().invokeDirectly (MainView::switchBackCheckpoint, false));
+    CHECK (volume() == -30);
+    REQUIRE (f.view->getCommandManager().invokeDirectly (MainView::switchBackCheckpoint, false));
+    CHECK (volume() == -60);
+
+    // Compare: the last two to start with; then one against the project as it is now.
+    const auto before = windowsNow();
+    REQUIRE (f.view->getCommandManager().invokeDirectly (MainView::compareCheckpoints, false));
+    auto* compare = dynamic_cast<CheckpointCompare*> (f.view->getCheckpointCompare());
+    REQUIRE (compare != nullptr);
+    CHECK (compare->getChoices().size() == 3);
+    CHECK (compare->getShownText().contains ("Mixer: Master"));
+    CHECK (compare->getShownText().contains ("volume -3.0 dB -> -6.0 dB"));
+    setVolume (-7.5);
+    compare->choose ("Mix B", {});
+    CHECK (compare->getShownText().contains ("volume -6.0 dB -> -7.5 dB"));
+    compare->choose ("Mix B", "Mix B");
+    CHECK (compare->getShownText() == "Choose two different versions to compare.");
+    closeWindows (before);
+    CHECK (f.view->getCheckpointCompare() == nullptr);
+
+    // Removing the checkpoint the project is at: asked first, and the project stays as it is.
+    f.view->setMessageBoxHandler (
+        [] (const juce::MessageBoxOptions& options, const std::function<void (int)>& done)
+        {
+            CHECK (options.getTitle() == "Remove the checkpoint?");
+            done (0);
+        });
+    REQUIRE (f.view->getCommandManager().invokeDirectly (MainView::removeCheckpoint, false));
+    CHECK (listed() == juce::StringArray { "Mix A" });
+    CHECK (volume() == -75);
+    CHECK (! f.view->getCommandManager().invokeDirectly (MainView::removeCheckpoint, false)); // at none now
 }

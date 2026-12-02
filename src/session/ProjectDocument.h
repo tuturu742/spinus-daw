@@ -93,6 +93,42 @@ public:
     static void discard (const Recovery&);
 
     //==============================================================================
+    /** Checkpoints: named copies of the whole project, kept in its folder until the user removes them (Edit >
+        Checkpoints). An untitled project has none: it must be saved first. Oldest first. */
+    std::vector<project::Checkpoint> getCheckpoints() const;
+    /** Reads the checkpoints folder again (getCheckpoints remembers what it read: menus ask often). For when
+        the folder may have been changed outside Spinus. */
+    void refreshCheckpoints() { checkpointList.reset(); }
+
+    /** The checkpoint the project was last at: the one created or switched to last, or the one the saved
+        project was equal to when it was opened. None when there is no such checkpoint (any more). */
+    std::optional<project::Checkpoint> getCurrentCheckpoint() const;
+
+    /** The checkpoint that was current before the last switch (Edit > Checkpoints > Switch back). */
+    std::optional<project::Checkpoint> getPreviousCheckpoint() const;
+
+    /** True if the project has changes that are in no checkpoint: edits since the current checkpoint, or no
+        current checkpoint at all. Like hasUnsavedChanges, asks the plugins whose windows were opened. */
+    bool hasChangesSinceCheckpoint() const;
+
+    /** "Checkpoint 3": a name no checkpoint has yet. */
+    juce::String suggestCheckpointName() const;
+
+    /** Keeps the project as it is now (saved or not) as a new checkpoint, which becomes the current one. */
+    juce::Result createCheckpoint (const juce::String& name);
+
+    /** Replaces the open project with the checkpoint's, as unsaved changes: the saved project file changes only
+        when the user saves. Discards what is in no checkpoint (ask first) and the undo history. Playback
+        carries on from where it was, so two checkpoints can be compared by ear. */
+    juce::Result switchToCheckpoint (const project::Checkpoint&);
+
+    juce::Result removeCheckpoint (const project::Checkpoint&);
+    juce::Result renameCheckpoint (const project::Checkpoint&, const juce::String& newName);
+
+    /** A checkpoint's project, without opening it (for comparing). */
+    static juce::Result loadCheckpoint (const project::Checkpoint&, project::ProjectData& result);
+
+    //==============================================================================
     juce::Array<juce::File> getRecentProjects() const;
     void clearRecentProjects();
 
@@ -102,6 +138,7 @@ private:
     void addToRecent (const juce::File&);
     void closeCurrent(); // releases the lock and drops an untitled project's autosaves
     void markSaved();
+    void markAtCheckpoint (const juce::String& id);
     juce::Result openFolder (const juce::File&);
     juce::Result saveHere();
     juce::Result saveIntoNewFolder (juce::File);
@@ -120,6 +157,11 @@ private:
     uint64_t savedStateId = 0, autosavedStateId = 0;
     std::map<model::DeviceId, juce::MemoryBlock> savedStates, autosavedStates;
     bool lastNotifiedUnsaved = false;
+
+    mutable std::optional<std::vector<project::Checkpoint>> checkpointList; // as last read from the folder
+    juce::String currentCheckpoint, previousCheckpoint;                     // ids; empty for none
+    uint64_t checkpointStateId = 0;
+    std::map<model::DeviceId, juce::MemoryBlock> checkpointStates;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProjectDocument)
 };

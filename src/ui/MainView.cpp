@@ -1,6 +1,7 @@
 #include "MainView.h"
 
 #include "AskForName.h"
+#include "CheckpointCompare.h"
 #include "ColourMenu.h"
 
 #include "Analyzer.h"
@@ -1868,6 +1869,157 @@ void MainView::askToRecover (const ProjectDocument::Recovery& recovery, const st
 }
 
 //==============================================================================
+void MainView::addCheckpointsMenu (juce::PopupMenu& menu)
+{
+    juce::PopupMenu sub;
+    sub.addCommandItem (&commandManager, createCheckpoint);
+    sub.addCommandItem (&commandManager, renameCheckpoint);
+    sub.addCommandItem (&commandManager, removeCheckpoint);
+    sub.addSeparator();
+    sub.addCommandItem (&commandManager, compareCheckpoints);
+    sub.addCommandItem (&commandManager, switchBackCheckpoint);
+
+    if (document != nullptr)
+    {
+        document->refreshCheckpoints(); // the menu shows the folder as it is now
+        const auto all = document->getCheckpoints();
+        const auto current = document->getCurrentCheckpoint();
+        if (! all.empty())
+            sub.addSeparator();
+        // Newest first: the one made last is the one wanted most.
+        for (auto it = all.rbegin(); it != all.rend(); ++it)
+        {
+            juce::PopupMenu::Item item (it->name + "   (" + it->created.toString (true, true, false, true) + ")");
+            item.setID (-1);
+            item.setTicked (current.has_value() && *current == *it);
+            item.setAction (
+                [safe = juce::Component::SafePointer<MainView> (this), checkpoint = *it]
+                {
+                    if (safe != nullptr)
+                        safe->switchToCheckpoint (checkpoint);
+                });
+            sub.addItem (std::move (item));
+        }
+    }
+    menu.addSubMenu ("Checkpoints", sub);
+}
+
+bool MainView::createCheckpointNamed (const juce::String& name)
+{
+    if (document == nullptr)
+        return false;
+    if (auto r = document->createCheckpoint (name); r.failed())
+    {
+        showProblem ("Could not create the checkpoint", r.getErrorMessage());
+        return false;
+    }
+    hintBar.showMessage ("Checkpoint " + name.trim() +
+                         " created: Edit > Checkpoints lists it, to come back to or compare with");
+    return true;
+}
+
+void MainView::askForCheckpointName (const std::function<void()>& then)
+{
+    if (document == nullptr)
+        return;
+    askForName ("Create a checkpoint", document->suggestCheckpointName(),
+                [safe = juce::Component::SafePointer<MainView> (this), then] (const juce::String& name)
+                {
+                    if (safe != nullptr && safe->createCheckpointNamed (name) && then)
+                        then();
+                });
+}
+
+void MainView::switchToCheckpoint (const project::Checkpoint& checkpoint)
+{
+    if (document == nullptr)
+        return;
+
+    const auto current = document->getCurrentCheckpoint();
+    if (current && *current == checkpoint && ! document->hasChangesSinceCheckpoint())
+    {
+        hintBar.showMessage ("The project is at the checkpoint " + checkpoint.name + " already");
+        return;
+    }
+    if (! document->hasChangesSinceCheckpoint())
+    {
+        doSwitchToCheckpoint (checkpoint);
+        return;
+    }
+
+    messageBox (juce::MessageBoxOptions()
+                    .withIconType (juce::MessageBoxIconType::QuestionIcon)
+                    .withTitle ("Keep your changes in a checkpoint?")
+                    .withMessage ((current ? "The project has changes since the checkpoint " + current->name
+                                           : juce::String ("The project as it is now is in no checkpoint")) +
+                                  ". Switching to " + checkpoint.name +
+                                  " replaces what is open: create a checkpoint first to be able to come back.")
+                    .withButton ("Create a checkpoint first")
+                    .withButton ("Switch without keeping")
+                    .withButton ("Cancel"),
+                [safe = juce::Component::SafePointer<MainView> (this), checkpoint] (int button)
+                {
+                    if (safe == nullptr)
+                        return;
+                    if (button == 0)
+                        safe->askForCheckpointName (
+                            [safe, checkpoint]
+                            {
+                                if (safe != nullptr)
+                                    safe->doSwitchToCheckpoint (checkpoint);
+                            });
+                    else if (button == 1)
+                        safe->doSwitchToCheckpoint (checkpoint);
+                });
+}
+
+void MainView::doSwitchToCheckpoint (const project::Checkpoint& checkpoint)
+{
+    loadingOverlay.start (checkpoint.name);
+    const auto switched = document->switchToCheckpoint (checkpoint);
+    loadingOverlay.finish();
+    if (switched.failed())
+    {
+        showProblem ("Could not switch to the checkpoint", switched.getErrorMessage());
+        return;
+    }
+    const auto previous = document->getPreviousCheckpoint();
+    hintBar.showMessage ("Now at the checkpoint " + checkpoint.name +
+                         (previous ? ". Ctrl+Alt+B switches back to " + previous->name : juce::String()) +
+                         ". Save to make it the saved project.");
+}
+
+void MainView::showCheckpointCompare()
+{
+    if (document == nullptr)
+        return;
+    if (checkpointCompare != nullptr)
+    {
+        if (auto* window = checkpointCompare->getTopLevelComponent())
+            window->toFront (true);
+        return;
+    }
+    auto content = std::make_unique<CheckpointCompare> (
+        *document,
+        [safe = juce::Component::SafePointer<MainView> (this)] (const project::Checkpoint& checkpoint)
+        {
+            if (safe != nullptr)
+                safe->switchToCheckpoint (checkpoint);
+        });
+    content->setSize (620, 520);
+    content->setLookAndFeel (&getLookAndFeel());
+    checkpointCompare = content.get();
+    juce::DialogWindow::LaunchOptions options;
+    options.content.setOwned (content.release());
+    options.dialogTitle = "Compare checkpoints";
+    options.componentToCentreAround = this;
+    options.useNativeTitleBar = true;
+    options.resizable = true;
+    options.dialogBackgroundColour = findColour (juce::ResizableWindow::backgroundColourId);
+    options.launchAsync();
+}
+
+//==============================================================================
 juce::StringArray MainView::getMenuBarNames() { return { "File", "Edit", "View", "Options", "Help" }; }
 
 juce::PopupMenu MainView::getMenuForIndex (int index, const juce::String&)
@@ -1911,6 +2063,8 @@ juce::PopupMenu MainView::getMenuForIndex (int index, const juce::String&)
         menu.addCommandItem (cm, undo);
         menu.addCommandItem (cm, redo);
         menu.addCommandItem (cm, showHistory);
+        menu.addSeparator();
+        addCheckpointsMenu (menu);
         menu.addSeparator();
         menu.addCommandItem (cm, automateLastMoved);
         break;
@@ -2120,6 +2274,11 @@ void MainView::getAllCommands (juce::Array<juce::CommandID>& ids)
                     toggleMetronome,
                     toggleTypingKeyboard,
                     automateLastMoved,
+                    createCheckpoint,
+                    removeCheckpoint,
+                    renameCheckpoint,
+                    compareCheckpoints,
+                    switchBackCheckpoint,
                     showAudioSettings,
                     exportAudio,
                     findMissingAudio,
@@ -2264,6 +2423,47 @@ void MainView::getCommandInfo (juce::CommandID id, juce::ApplicationCommandInfo&
             "Create an automation clip for the plugin knob or fader you moved last", "Edit", 0);
         info.addDefaultKeypress ('l', ctrl | shift);
         info.setActive (what.isNotEmpty());
+        break;
+    }
+    case createCheckpoint:
+        info.setInfo ("Create new checkpoint...",
+                      document != nullptr && document->isUntitled()
+                          ? "Save the project first: checkpoints are kept in the project's folder"
+                          : "Keep the project as it is now under a name, to come back to or compare with later",
+                      "Edit", 0);
+        info.addDefaultKeypress ('s', ctrl | juce::ModifierKeys::altModifier);
+        info.setActive (document != nullptr && ! document->isUntitled());
+        break;
+    case removeCheckpoint:
+    case renameCheckpoint:
+    {
+        const auto current = document != nullptr ? document->getCurrentCheckpoint() : std::nullopt;
+        const bool removes = info.commandID == removeCheckpoint;
+        info.setInfo (juce::String (removes ? "Remove this checkpoint" : "Rename this checkpoint") +
+                          (current ? ": " + current->name : juce::String()) + "...",
+                      current ? juce::String (removes ? "Delete the checkpoint the project is at (the project itself "
+                                                        "stays as it is)"
+                                                      : "Give the checkpoint the project is at another name")
+                              : juce::String ("The project is at no checkpoint: create one, or switch to one"),
+                      "Edit", 0);
+        info.setActive (current.has_value());
+        break;
+    }
+    case compareCheckpoints:
+        info.setInfo ("Compare checkpoints...",
+                      "What differs between two checkpoints, or a checkpoint and the project as it is now", "Edit", 0);
+        info.setActive (document != nullptr && ! document->getCheckpoints().empty());
+        break;
+    case switchBackCheckpoint:
+    {
+        const auto previous = document != nullptr ? document->getPreviousCheckpoint() : std::nullopt;
+        info.setInfo ("Switch back" + (previous ? " to " + previous->name : juce::String()),
+                      previous ? juce::String ("Back to the checkpoint you were at before: press again to return, to "
+                                               "hear one against the other")
+                               : juce::String ("Switch to a checkpoint first: this goes back to the one before"),
+                      "Edit", 0);
+        info.addDefaultKeypress ('b', ctrl | juce::ModifierKeys::altModifier);
+        info.setActive (previous.has_value());
         break;
     }
     case toggleTypingKeyboard:
@@ -2549,6 +2749,53 @@ bool MainView::perform (const InvocationInfo& info)
                                      " added as a flat line: shape it in the Automation editor (click to add points, "
                                      "drag them), and play in song mode");
             }
+        return true;
+
+    case createCheckpoint:
+        askForCheckpointName ({});
+        return true;
+
+    case removeCheckpoint:
+        if (const auto current = document != nullptr ? document->getCurrentCheckpoint() : std::nullopt)
+            messageBox (juce::MessageBoxOptions::makeOptionsOkCancel (
+                            juce::MessageBoxIconType::QuestionIcon, "Remove the checkpoint?",
+                            "Remove the checkpoint " + current->name +
+                                "? The project stays as it is now; only the kept copy is deleted. This can't be "
+                                "undone.",
+                            "Remove", "Cancel"),
+                        [safe = juce::Component::SafePointer<MainView> (this), checkpoint = *current] (int button)
+                        {
+                            if (safe == nullptr || button != 0)
+                                return;
+                            if (auto r = safe->document->removeCheckpoint (checkpoint); r.failed())
+                                safe->showProblem ("Could not remove the checkpoint", r.getErrorMessage());
+                            else
+                                safe->hintBar.showMessage ("Removed the checkpoint " + checkpoint.name);
+                        });
+        return true;
+
+    case renameCheckpoint:
+        if (const auto current = document != nullptr ? document->getCurrentCheckpoint() : std::nullopt)
+            askForName (
+                "Rename the checkpoint", current->name,
+                [safe = juce::Component::SafePointer<MainView> (this), checkpoint = *current] (const juce::String& name)
+                {
+                    if (safe == nullptr)
+                        return;
+                    if (auto r = safe->document->renameCheckpoint (checkpoint, name); r.failed())
+                        safe->showProblem ("Could not rename the checkpoint", r.getErrorMessage());
+                    else
+                        safe->hintBar.showMessage ("The checkpoint " + checkpoint.name + " is now " + name);
+                });
+        return true;
+
+    case compareCheckpoints:
+        showCheckpointCompare();
+        return true;
+
+    case switchBackCheckpoint:
+        if (const auto previous = document != nullptr ? document->getPreviousCheckpoint() : std::nullopt)
+            switchToCheckpoint (*previous);
         return true;
 
     case toggleTypingKeyboard:

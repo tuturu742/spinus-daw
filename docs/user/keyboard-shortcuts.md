@@ -52,6 +52,8 @@ Keyboard shortcuts...**) only while **Show experimental features** is ticked in 
 | **Ctrl+Q** | Quit |
 | **Ctrl+Z** | Undo |
 | **Ctrl+Shift+Z**, **Ctrl+Y** | Redo |
+| **Ctrl+Alt+S** | [Create a checkpoint](projects.md#checkpoints): keep the project as it is under a name |
+| **Ctrl+Alt+B** | Switch back to the checkpoint you were at before (press again to return) |
 | **Ctrl+Shift+L** | [Create automation clip for the last moved control](playlist.md#automation-clips): the knob or fader you moved last |
 
 ## Tools (Piano Roll and Playlist)

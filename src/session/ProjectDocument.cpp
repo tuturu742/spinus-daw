@@ -85,6 +85,9 @@ void ProjectDocument::closeCurrent()
     if (untitledFolder != juce::File())
         untitledFolder.deleteRecursively();
     untitledFolder = juce::File();
+    currentCheckpoint.clear();
+    previousCheckpoint.clear();
+    checkpointList.reset();
 }
 
 //==============================================================================
@@ -124,12 +127,18 @@ juce::Result ProjectDocument::openFolder (const juce::File& projectFolder)
     // A crash left the lock: drop it, the caller has already offered the autosave (findRecoveries).
     project::SessionLock::clearCrashedLock (projectFolder);
 
+    // The saved project may be exactly one of its checkpoints: that one is where the project is at.
+    const auto atCheckpoint =
+        report.isDamaged() ? std::nullopt : project::Checkpoints (projectFolder).findSameAs (data.project);
+
     closeCurrent();
     folder = projectFolder;
     lock = std::make_unique<project::SessionLock> (folder);
     session.setProjectFolder (folder);
     session.loadProject (std::move (data));
     markSaved();
+    if (atCheckpoint)
+        markAtCheckpoint (atCheckpoint->getId());
     addToRecent (folder);
 
     damage = std::move (report);
@@ -267,7 +276,22 @@ juce::Result ProjectDocument::saveIntoNewFolder (juce::File newFolder)
     if (auto r = project::saveProject (newFolder, session.captureProjectData()); r.failed())
         return r;
 
+    // The checkpoints are part of the project: they come along too (those of a project saved over are replaced).
+    const auto current = currentCheckpoint, previous = previousCheckpoint;
+    const auto checkpointId = checkpointStateId;
+    auto states = std::move (checkpointStates);
+    const auto newCheckpoints = project::Checkpoints (newFolder).getFolder();
+    newCheckpoints.deleteRecursively();
+    if (! isUntitled())
+        if (const auto old = project::Checkpoints (folder).getFolder(); old.isDirectory())
+            if (! old.copyDirectoryTo (newCheckpoints))
+                core::Logs::warning ("project", "Could not copy the checkpoints to " + newFolder.getFullPathName());
+
     closeCurrent();
+    currentCheckpoint = current;
+    previousCheckpoint = previous;
+    checkpointStateId = checkpointId;
+    checkpointStates = std::move (states);
     damage = {}; // the damaged file stays as it was, in the old folder
     folder = std::move (newFolder);
     session.setProjectFolder (folder);
@@ -437,6 +461,152 @@ void ProjectDocument::discard (const Recovery& recovery)
         recovery.projectFolder.deleteRecursively();
     else
         project::SessionLock::clearCrashedLock (recovery.projectFolder);
+}
+
+//==============================================================================
+std::vector<project::Checkpoint> ProjectDocument::getCheckpoints() const
+{
+    if (isUntitled())
+        return {};
+    if (! checkpointList.has_value())
+        checkpointList = project::Checkpoints (folder).list();
+    return checkpointList.value_or (std::vector<project::Checkpoint>());
+}
+
+namespace
+{
+std::optional<project::Checkpoint> withId (const std::vector<project::Checkpoint>& all, const juce::String& id)
+{
+    for (auto& c : all)
+        if (id.isNotEmpty() && c.getId() == id)
+            return c;
+    return std::nullopt;
+}
+} // namespace
+
+std::optional<project::Checkpoint> ProjectDocument::getCurrentCheckpoint() const
+{
+    return withId (getCheckpoints(), currentCheckpoint);
+}
+
+std::optional<project::Checkpoint> ProjectDocument::getPreviousCheckpoint() const
+{
+    return withId (getCheckpoints(), previousCheckpoint);
+}
+
+void ProjectDocument::markAtCheckpoint (const juce::String& id)
+{
+    if (id != currentCheckpoint && currentCheckpoint.isNotEmpty())
+        previousCheckpoint = currentCheckpoint;
+    currentCheckpoint = id;
+    checkpointStateId = session.getHistory().getStateId();
+    checkpointStates = session.getAdapter().captureDeviceStates();
+    sendChangeMessage();
+}
+
+bool ProjectDocument::hasChangesSinceCheckpoint() const
+{
+    if (! getCurrentCheckpoint().has_value() || session.getHistory().getStateId() != checkpointStateId)
+        return true;
+    const auto now = session.getAdapter().captureDeviceStates();
+    for (const auto& device : session.getDevicesShown())
+    {
+        const auto current = now.find (device);
+        const auto kept = checkpointStates.find (device);
+        if (current != now.end() && (kept == checkpointStates.end() || kept->second != current->second))
+            return true;
+    }
+    return false;
+}
+
+juce::String ProjectDocument::suggestCheckpointName() const
+{
+    const auto all = getCheckpoints();
+    for (int n = (int)all.size() + 1;; ++n)
+    {
+        const auto name = "Checkpoint " + juce::String (n);
+        if (std::none_of (all.begin(), all.end(), [&] (const auto& c) { return c.name.equalsIgnoreCase (name); }))
+            return name;
+    }
+}
+
+juce::Result ProjectDocument::createCheckpoint (const juce::String& name)
+{
+    if (isUntitled())
+        return juce::Result::fail ("Save the project first: checkpoints are kept in the project's folder");
+    const auto started = now();
+    project::Checkpoint made;
+    if (auto r = project::Checkpoints (folder).create (name, session.captureProjectData(), &made); r.failed())
+        return noted ("Made a checkpoint in", "make a checkpoint in", folder, started, r);
+    checkpointList.reset();
+    markAtCheckpoint (made.getId());
+    return noted ("Made the checkpoint " + made.name + " in", "make a checkpoint in", folder, started,
+                  juce::Result::ok());
+}
+
+juce::Result ProjectDocument::loadCheckpoint (const project::Checkpoint& checkpoint, project::ProjectData& result)
+{
+    return project::Checkpoints::load (checkpoint, result);
+}
+
+juce::Result ProjectDocument::switchToCheckpoint (const project::Checkpoint& checkpoint)
+{
+    if (isUntitled() || checkpoint.folder.getParentDirectory() != project::Checkpoints (folder).getFolder())
+        return juce::Result::fail (checkpoint.name + " is not a checkpoint of this project");
+    const auto started = now();
+    project::ProjectData data;
+    if (auto r = loadCheckpoint (checkpoint, data); r.failed())
+        return noted ("Switched to the checkpoint", "switch to the checkpoint", checkpoint.folder, started, r);
+
+    // Heard one after the other: playback carries on where it was.
+    auto& transport = session.getEdit().getTransport();
+    const auto position = transport.getPosition();
+    const bool wasPlaying = session.isPlaying();
+
+    session.loadProject (std::move (data));
+    autosavedStateId = session.getHistory().getStateId();
+    autosavedStates = session.getAdapter().captureDeviceStates();
+    markAtCheckpoint (checkpoint.getId());
+
+    // What is open is not what the project file holds, until the user saves.
+    savedStateId = 0;
+    savedStates.clear();
+    lastNotifiedUnsaved = true;
+    sendChangeMessage();
+
+    transport.setPosition (position);
+    if (wasPlaying)
+        session.play();
+    return noted ("Switched to the checkpoint", "switch to the checkpoint", checkpoint.folder, started,
+                  juce::Result::ok());
+}
+
+juce::Result ProjectDocument::removeCheckpoint (const project::Checkpoint& checkpoint)
+{
+    if (isUntitled() || checkpoint.folder.getParentDirectory() != project::Checkpoints (folder).getFolder())
+        return juce::Result::fail (checkpoint.name + " is not a checkpoint of this project");
+    auto removed = project::Checkpoints::remove (checkpoint);
+    checkpointList.reset();
+    if (removed.failed())
+        return removed;
+    core::Logs::info ("project", "Removed the checkpoint " + checkpoint.name + " of " + folder.getFullPathName());
+    if (currentCheckpoint == checkpoint.getId())
+        currentCheckpoint.clear();
+    if (previousCheckpoint == checkpoint.getId())
+        previousCheckpoint.clear();
+    sendChangeMessage();
+    return juce::Result::ok();
+}
+
+juce::Result ProjectDocument::renameCheckpoint (const project::Checkpoint& checkpoint, const juce::String& newName)
+{
+    if (isUntitled())
+        return juce::Result::fail (checkpoint.name + " is not a checkpoint of this project");
+    auto r = project::Checkpoints (folder).rename (checkpoint, newName);
+    checkpointList.reset();
+    if (r.wasOk())
+        sendChangeMessage();
+    return r;
 }
 
 //==============================================================================

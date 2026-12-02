@@ -89,6 +89,11 @@ public:
         showTrackCreator, // View › Track creator (experimental)
         soundIndex,       // Options › Sound index
         findMissingAudio, // File › Find missing audio files
+        createCheckpoint, // Edit › Checkpoints: named copies of the project kept in its folder
+        removeCheckpoint,
+        renameCheckpoint,
+        compareCheckpoints,
+        switchBackCheckpoint, // to the checkpoint that was current before the last switch (A/B by ear)
     };
 
     /** Which layout a layout command opens: 0 for Compose (layout1) to 8 (layout9); -1 for other commands. */
@@ -146,6 +151,14 @@ public:
 
     /** Asks to save unsaved changes (Save / Don't save / Cancel), then calls `then` unless cancelled. */
     void askToSaveChanges (const std::function<void()>& then);
+
+    /** Edit › Checkpoints. Keeps the project as it is now under this name; false (and a message) if it can't. */
+    bool createCheckpointNamed (const juce::String& name);
+    /** Opens a checkpoint in the project. Changes that are in no checkpoint are asked about first: create a
+        checkpoint for them, switch without keeping them, or cancel. */
+    void switchToCheckpoint (const project::Checkpoint&);
+    /** The compare window's content while it is open (for tests). */
+    juce::Component* getCheckpointCompare() const { return checkpointCompare.getComponent(); }
 
     /** Asks to save changes, then closes the app (the window's close button, Ctrl+Q). */
     void quitApp();
@@ -316,6 +329,11 @@ private:
     void listOpenProject();
 
     MessageBoxHandler messageBox;
+    void addCheckpointsMenu (juce::PopupMenu&);
+    void askForCheckpointName (const std::function<void()>& then);
+    void doSwitchToCheckpoint (const project::Checkpoint&);
+    void showCheckpointCompare();
+    juce::Component::SafePointer<juce::Component> checkpointCompare;
     std::unique_ptr<juce::TimedCallback> pluginWatch; // plugins in their own process that stopped working
     std::set<model::DeviceId> warnedInvalidAudio;     // devices whose invalid output the hint bar has told of
     /** Keeps the windows' layout for the next start while Spinus runs, not only when it closes: a Spinus that

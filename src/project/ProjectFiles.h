@@ -21,6 +21,7 @@ struct ProjectData
         audio/                  audio files the project uses
         cache/                  AI results, waveform peaks: never required, safe to delete
         .autosave/<time>/       the last 10 autosaves (project.spn + plugin-states/)
+        checkpoints/<time>/     the user's checkpoints (project.spn + plugin-states/ + checkpoint.json)
         .session.lock           present while a Spinus session has the project open
 
     Saving is crash-safe and all or nothing: every file is written to a temporary file first, and only when
@@ -95,6 +96,52 @@ public:
 
     /** The newest autosave, if it is newer than the saved project file (worth offering to recover). */
     std::optional<juce::File> findNewerThanSaved() const;
+
+private:
+    juce::File folder;
+};
+
+//==============================================================================
+/** A checkpoint: a named copy of the whole project (the model and every device's state) that the user made and
+    that stays until they remove it. */
+struct Checkpoint
+{
+    juce::File folder; // checkpoints/<time>/
+    juce::String name;
+    juce::Time created;
+
+    /** What names it for good, whatever it is renamed to: its folder's name. */
+    juce::String getId() const { return folder.getFileName(); }
+    bool operator== (const Checkpoint& other) const { return folder == other.folder; }
+};
+
+/** The checkpoints of a project, in its checkpoints/ folder. The audio files a checkpoint plays are the
+    project's own, in audio/. A device state that is the same in several checkpoints is kept on disk once
+    (hard links, where the file system has them). */
+class Checkpoints
+{
+public:
+    explicit Checkpoints (juce::File projectFolder);
+
+    /** Keeps `data` as a new checkpoint. Names are unique in a project (letter case aside). */
+    juce::Result create (const juce::String& name, const ProjectData& data, Checkpoint* made = nullptr);
+
+    /** Oldest first. */
+    std::vector<Checkpoint> list() const;
+
+    /** By name (letter case aside) or by id. */
+    std::optional<Checkpoint> find (const juce::String& nameOrId) const;
+
+    /** The checkpoint that holds exactly this project (the newest, if several do); device states are not
+        compared. */
+    std::optional<Checkpoint> findSameAs (const model::Project&) const;
+
+    juce::Result rename (const Checkpoint&, const juce::String& newName) const;
+
+    static juce::Result load (const Checkpoint&, ProjectData& result);
+    static juce::Result remove (const Checkpoint&);
+
+    juce::File getFolder() const;
 
 private:
     juce::File folder;
