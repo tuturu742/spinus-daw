@@ -112,6 +112,10 @@ off or making a new token. Several agents can be connected at once, each in its 
 - `save_project`: saves the open project. An untitled one needs `name`: it's saved as a new project of that name
   in the first of the user's folders of projects, or in `folder`: one of those folders or a folder inside one,
   made if it isn't there (`"Album/Act 1"` is inside the first). Keep an album's songs together that way.
+  On a project that is saved already, another `name` (or a `folder`) saves it as a new project, as File > Save
+  as does: a copy beside the old one (or in `folder`) with its audio files and checkpoints, which becomes the
+  open project, while the old one stays as it was last saved. Use it before taking a finished song somewhere
+  new; for versions of one song, checkpoints are lighter.
 - `list_projects` (`find` words): `projects` in the Browser, with their folders and which is open, and the
   `folders` of projects (where `save_project` can save).
 - `open_project` (`project`: a name or folder from `list_projects`) and `new_project`: replace the open project.

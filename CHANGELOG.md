@@ -5,6 +5,10 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Agents can save a project under a new name.** `save_project` with another name (or a folder) on a
+  project that is already saved now does what **File › Save as** does: it saves a copy beside the old one,
+  with its audio files and checkpoints, and carries on in the copy. Before, the name was ignored and the
+  agent overwrote the project it was asked to leave alone.
 - **Export music that repeats.** **Export audio** has a new choice, **At the end**: let reverbs and echoes
   ring out (as before), **stop exactly at the end**, or **Loop**, which makes the file exactly as long as the
   song and mixes what rings out after the end into its start, so it repeats without a gap or a cut-off

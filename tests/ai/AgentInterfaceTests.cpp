@@ -702,7 +702,28 @@ TEST_CASE ("An agent saves the project, starts a new one, and opens one the Brow
     // Saved where it is, then the other project opens; the agent's next change isn't refused as news.
     CHECK (said (f.call (id, "save_project", none())).startsWith ("Saved"));
     CHECK (f.savedTo == juce::File());
-    CHECK ((bool)f.call (id, "save_project", object ({ { "folder", "Album" } }))["isError"]); // it has one
+
+    // Under another name it is saved as a new project (File > Save as), which is then the open one: in the
+    // Browser's first folder of projects, since this one is in none of them. Under its own name it is a plain
+    // save; a name that is taken is refused.
+    const auto projects = f.folder.root.getChildFile ("Projects");
+    const auto copy = f.call (id, "save_project", object ({ { "name", "Song v2" } }));
+    CHECK (said (copy).startsWith ("Saved as a new project"));
+    CHECK (said (copy).contains ("stays as it was last saved"));
+    CHECK (f.savedTo == projects.getChildFile ("Song v2"));
+    CHECK (f.openFolder == projects.getChildFile ("Song v2"));
+    CHECK_FALSE (
+        said (f.call (id, "save_project", object ({ { "name", "Song v2" } }))).startsWith ("Saved as a new project"));
+    CHECK (f.savedTo == juce::File());
+    REQUIRE (projects.getChildFile ("Song v3").createDirectory());
+    CHECK ((bool)f.call (id, "save_project", object ({ { "name", "Song v3" } }))["isError"]);
+    CHECK (f.openFolder == projects.getChildFile ("Song v2"));
+    // A folder alone: the same name, there. Another name then: beside it, in that folder.
+    CHECK_FALSE ((bool)f.call (id, "save_project", object ({ { "folder", "Album" } }))["isError"]);
+    CHECK (f.savedTo == projects.getChildFile ("Album/Song v2"));
+    CHECK_FALSE ((bool)f.call (id, "save_project", object ({ { "name", "Song v4" } }))["isError"]);
+    CHECK (f.savedTo == projects.getChildFile ("Album/Song v4"));
+    CHECK ((bool)f.call (id, "save_project", object ({ { "name", "x" }, { "folder", "/tmp" } }))["isError"]);
     CHECK ((bool)f.call (id, "open_project", object ({ { "project", "Missing" } }))["isError"]);
     CHECK (said (f.call (id, "open_project", object ({ { "project", "other" } }))).startsWith ("Opened Other"));
     CHECK (f.openFolder == other);
