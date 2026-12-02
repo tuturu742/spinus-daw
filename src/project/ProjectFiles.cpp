@@ -431,7 +431,7 @@ juce::Result Checkpoints::create (const juce::String& wanted, const ProjectData&
 
     shareSameStates (c, others);
     if (made != nullptr)
-        *made = c;
+        *made = std::move (c);
     return juce::Result::ok();
 }
 
