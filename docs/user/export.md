@@ -70,6 +70,10 @@ at the join. **At the end** has two choices for this:
   start as if the song had been playing all along. Played once, it starts with that ring-out, so use this
   only for music that repeats.
 
+If the song is already loud at its start, the added ring-out can push it over full scale there. Spinus says so
+after the export, with how far over: lower the Master by that much and export again (WAV 32-bit float never
+clips).
+
 The stems get the same ending as the main file. For a loop without any gap, export **WAV** or **FLAC**: MP3,
 Opus and AAC files add a few milliseconds of silence of their own that some players don't skip. **Loop** can't
 be combined with **Play while exporting**.

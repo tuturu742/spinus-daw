@@ -586,7 +586,7 @@ namespace
 {
 /** Rewrites a WAV as its first `length` samples with everything after them mixed in from the start again (as
     often as it takes, when more follows than `length`). */
-juce::String wrapWav (const juce::File& file, juce::int64 length)
+juce::String wrapWav (const juce::File& file, juce::int64 length, float* peak = nullptr)
 {
     const auto wrapped = file.getSiblingFile ("." + file.getFileName() + ".part");
     {
@@ -639,6 +639,8 @@ juce::String wrapWav (const juce::File& file, juce::int64 length)
                 const auto run = (int)std::min<juce::int64> (count, tail.getNumSamples() - done);
                 for (int c = 0; c < channels; ++c)
                     buffer.addFrom (c, 0, tail, c, (int)done, run);
+                if (peak != nullptr) // the loudest sample where the two meet
+                    *peak = std::max (*peak, buffer.getMagnitude (0, run));
             }
             ok = writer->writeFromAudioSampleBuffer (buffer, 0, count);
             done += count;
@@ -662,8 +664,12 @@ juce::String wrapWav (const juce::File& file, juce::int64 length)
 juce::String ExportJob::wrapTail (Step& step)
 {
     if (step.file != juce::File())
-        if (const auto error = wrapWav (step.renderTo, step.songSamples); error.isNotEmpty())
+    {
+        float peak = 0.0f;
+        if (const auto error = wrapWav (step.renderTo, step.songSamples, &peak); error.isNotEmpty())
             return error;
+        loopPeak.store (peak);
+    }
     for (auto& stem : step.stems)
         if (const auto error = wrapWav (stem.wav, step.songSamples); error.isNotEmpty())
             return error;
@@ -731,11 +737,18 @@ void ExportJob::stepFinished (const juce::String& error)
         return renderStep();
 
     juce::String warning;
+    // A loop whose ring-out, mixed into a start that is loud already, goes over full scale: clipped in every
+    // format but 32-bit float.
+    if (const auto over = juce::Decibels::gainToDecibels (loopPeak.load());
+        over > 0.05f && settings.format != ExportSettings::Format::wav32Float)
+        warning = "Exported, but the loop's start is " + juce::String (over, 1) +
+                  " dB over full scale where the ring-out is mixed into it, and is clipped there. Lower the "
+                  "Master by that much and export again, or export as WAV 32-bit float.";
     if (! leftOut.isEmpty())
         warning = "Exported, but " + leftOut.joinIntoString (" and ") +
                   (leftOut.size() == 1 ? " crashed during the export and is missing from the file. Reload it"
                                        : " crashed during the export and are missing from the file. Reload them") +
-                  " and export again.";
+                  " and export again." + (warning.isEmpty() ? juce::String() : " " + warning);
     finish ({ true, false, {}, plannedFiles, warning });
 }
 
