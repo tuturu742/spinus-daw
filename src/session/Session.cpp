@@ -590,6 +590,27 @@ Session::createExportJob (const juce::File& destination, engine::ExportSettings 
                                                 destination, settings, std::move (onFinished));
 }
 
+std::unique_ptr<engine::ExportJob>
+Session::createExportJobFor (const project::ProjectData& version, const juce::File& destination,
+                             engine::ExportSettings settings,
+                             std::function<void (const engine::ExportJob::Result&)> onFinished)
+{
+    settings.audioFolder = projectFolder == juce::File() ? juce::File() : projectFolder.getChildFile ("audio");
+    // Spinus Tune's renderings are the open project's: right for a clip the version tunes the same way.
+    for (const auto& [id, file] : tuner->getRenderedFiles())
+    {
+        const auto* here = getProject().findClip (id);
+        const auto* there = version.project.findClip (id);
+        const auto* audioHere = here != nullptr ? std::get_if<model::AudioClip> (&here->content) : nullptr;
+        const auto* audioThere = there != nullptr ? std::get_if<model::AudioClip> (&there->content) : nullptr;
+        if (audioHere != nullptr && audioThere != nullptr && audioHere->file == audioThere->file &&
+            audioHere->tune == audioThere->tune)
+            settings.tunedAudio[id] = file;
+    }
+    return std::make_unique<engine::ExportJob> (edit->engine, *devices, version.project, version.deviceStates,
+                                                destination, settings, std::move (onFinished));
+}
+
 model::ProjectSettings Session::getSongInfo() const
 {
     auto song = getProject().settings;

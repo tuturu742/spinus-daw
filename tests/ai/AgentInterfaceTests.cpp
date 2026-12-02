@@ -1,6 +1,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "session/CheckpointAudio.h"
 #include "session/ProjectDocument.h"
 
 #include "ai/AgentInterface.h"
@@ -1958,6 +1959,81 @@ TEST_CASE ("export_audio writes the song to the project's folder, and replaces a
     }
     CHECK ((bool)f.call (id, "export_audio", object ({ { "format", "ogg" } }))["isError"]);
     CHECK ((bool)f.call (id, "export_audio", object ({ { "pattern", 9999 } }))["isError"]);
+}
+
+TEST_CASE ("Agent interface: a checkpoint is played without opening it, and two are compared by their sound",
+           "[ai][agents][checkpoints][audio]")
+{
+    Fixture f (false); // works with AI off
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    auto json = [&] (const char* tool, const juce::var& arguments)
+    { return juce::JSON::parse (said (f.call (id, tool, arguments))); };
+    f.document = std::make_unique<ProjectDocument> (f.session, f.folder.root.getChildFile ("settings"));
+
+    const auto made = f.call (
+        id, "run_commands",
+        stepsOf (
+            { command (
+                  "channel.add",
+                  object ({ { "name", "Bass" },
+                            { "instrument", object ({ { "kind", "stock" }, { "stockType", "spinus.3x-osc" } }) } }),
+                  "bass"),
+              command ("pattern.add", object ({ { "name", "Loop" }, { "length", 3840 } }), "loop"),
+              command (
+                  "pattern.setNotes",
+                  object ({ { "pattern", "$loop.pattern" },
+                            { "channel", "$bass.channel" },
+                            { "notes",
+                              juce::Array<juce::var> { object (
+                                  { { "start", 0 }, { "length", 3600 }, { "pitch", 45 }, { "velocity", 0.8 } }) } } })),
+              command ("lane.add", object ({ { "name", "Music" } }), "lane"),
+              command ("clip.addPattern",
+                       object ({ { "lane", "$lane.lane" }, { "pattern", "$loop.pattern" }, { "start", 0 } })) }));
+    INFO (said (made));
+    REQUIRE_FALSE ((bool)made["isError"]);
+    REQUIRE (f.document->saveAs (f.folder.root.getChildFile ("Heard")).wasOk());
+    REQUIRE_FALSE ((bool)f.call (id, "create_checkpoint", object ({ { "name", "Loud" } }))["isError"]);
+    REQUIRE_FALSE ((bool)f.call (
+        id, "run_commands",
+        stepsOf ({ command ("insert.set", object ({ { "insert", 1 }, { "volumeDb", -12.0 } })) }))["isError"]);
+    REQUIRE_FALSE ((bool)f.call (id, "create_checkpoint", object ({ { "name", "Quiet" } }))["isError"]);
+    CHECK_FALSE ((bool)json ("list_checkpoints", none())["checkpoints"][0]["rendered"]);
+
+    // By their sound: only two checkpoints (each rendered once, and kept), measured as render measures a mix.
+    CHECK ((bool)f.call (id, "compare_checkpoints", object ({ { "from", "Loud" }, { "sound", true } }))["isError"]);
+    const auto compared =
+        json ("compare_checkpoints", object ({ { "from", "Loud" }, { "to", "Quiet" }, { "sound", true } }));
+    INFO (juce::JSON::toString (compared));
+    REQUIRE (compared["differences"].size() == 1);
+    CHECK (compared["differences"][0].toString() == "Mixer: Master: volume 0.0 dB -> -12.0 dB");
+    const auto quieter = (double)compared["sound"]["from"]["lufs"] - (double)compared["sound"]["to"]["lufs"];
+    CHECK (quieter > 9.0);
+    CHECK (quieter < 15.0);
+    CHECK (compared["sound"]["heard"][0].toString().contains ("LU quieter"));
+    const auto listed = json ("list_checkpoints", none());
+    CHECK ((bool)listed["checkpoints"][0]["rendered"]);
+    CHECK ((bool)listed["checkpoints"][1]["rendered"]);
+
+    // Played for the user without opening it: the project stays at the quiet one.
+    auto& audio = f.document->getCheckpointAudio();
+    auto listening = [&] { return audio.getListening().value_or (project::Checkpoint {}).name; };
+    CHECK (said (f.call (id, "play_checkpoint", object ({ { "checkpoint", "Loud" } }))).startsWith ("Playing"));
+    CHECK (listening() == "Loud");
+    CHECK (juce::roundToInt (f.session.getProject().mixer.master.volumeDb) == -12);
+    CHECK_FALSE ((bool)f.call (id, "play_checkpoint", object ({ { "checkpoint", "quiet" } }))["isError"]);
+    CHECK (listening() == "Quiet");
+    CHECK (said (f.call (id, "stop", none())) == "Stopped.");
+    CHECK (listening().isEmpty());
+    CHECK ((bool)f.call (id, "play_checkpoint", object ({ { "checkpoint", "Mix Z" } }))["isError"]);
+
+    // One with no sound yet: rendered first, then it plays.
+    REQUIRE_FALSE ((bool)f.call (id, "create_checkpoint", object ({ { "name", "Again" } }))["isError"]);
+    CHECK (said (f.call (id, "play_checkpoint", object ({ { "checkpoint", "Again" } }))).startsWith ("Rendering"));
+    for (int i = 0; i < 1200 && listening() != "Again"; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    CHECK (listening() == "Again");
+    f.document = nullptr;
 }
 
 TEST_CASE ("An agent plays one pattern on its own, or launches a clip launcher scene", "[ai][agents]")

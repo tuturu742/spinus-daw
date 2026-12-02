@@ -150,6 +150,7 @@ add_library (spinus_core STATIC
     engine/ExpressiveMidi.h
     engine/PluginCrashGuard.cpp
     engine/PluginCrashGuard.h
+    engine/MixPlayer.cpp
     engine/SamplePreview.cpp
     engine/SamplePreview.h
     engine/LiveInstrument.cpp
@@ -236,6 +237,8 @@ add_library (spinus_core STATIC
     session/LauncherRecorder.h
     session/DemoSong.cpp
     session/DemoSong.h
+    session/CheckpointAudio.cpp
+    session/CheckpointAudio.h
     session/ProjectDocument.cpp
     session/ProjectDocument.h
     session/ProjectList.cpp

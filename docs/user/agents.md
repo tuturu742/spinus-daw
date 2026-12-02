@@ -183,6 +183,18 @@ Each change is one undo step, and Spinus renders the tuned vocal in the backgrou
   until the project is saved. Opening and starting aren't undo steps, like File › Open and
   File › New.
 
+## Checkpoints
+
+An agent can use [checkpoints](projects.md#checkpoints) as you do: "keep this as Mix A", "make a second mix
+and keep it as Mix B", "what did you change between them?", "go back to Mix A". It makes, lists, compares,
+renames and removes them, and switches the project to one (never over changes that are in no checkpoint,
+unless you told it to drop them).
+
+It can also play a checkpoint for you without opening it ("play Mix A, then Mix B"): the same instant
+flipping as the **Listen** buttons of **Compare checkpoints**. And since it can't hear, it can ask how two
+checkpoints sound: Spinus measures both (loudness, peaks, loudness range, stereo width, tone) and says what
+differs, such as "1.8 LU louder, 2.1 dB more air".
+
 ## Editing notes
 
 An agent changes some of a part's notes with the `pattern.editNotes` command, the Piano Roll's

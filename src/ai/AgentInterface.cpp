@@ -1,6 +1,7 @@
 #include "AgentInterface.h"
 
 #include "project/ProjectCompare.h"
+#include "session/CheckpointAudio.h"
 #include "session/ProjectDocument.h"
 #include "session/MixMeasure.h"
 #include "session/SongPreparation.h"
@@ -1341,12 +1342,24 @@ juce::var AgentInterface::nativeTools() const
         tools.add (tool ("compare_checkpoints",
                          "What differs between two checkpoints, or between a checkpoint and the project as it is "
                          "now, in plain words: tempo and key, channels, notes per pattern, Playlist clips, Mixer "
-                         "levels, panning, sends, effects and their settings.",
+                         "levels, panning, sends, effects and their settings. With sound, also how the two "
+                         "checkpoints sound, each measured as render measures a mix (loudness, peak, range, "
+                         "width, tone) and what differs by ear: your way to hear one mix against another. Each "
+                         "is rendered once and kept, so the first time takes as long as rendering both.",
                          schema ({ { "from", which },
                                    { "to", property ("string", "The other checkpoint's name; left out: the "
-                                                               "project as it is now") } },
+                                                               "project as it is now") },
+                                   { "sound", property ("boolean", "Also measure how both sound (needs two "
+                                                                   "checkpoints: 'to' can't be left out)") } },
                                  { "from" }),
                          Does::reads));
+        tools.add (tool ("play_checkpoint",
+                         "Play a checkpoint's sound for the user without opening it: the project stays as it is. "
+                         "Its song is rendered the first time (as long as an export) and kept; after that it "
+                         "plays at once, and play_checkpoint with another one switches at the same place in the "
+                         "song, so the user hears two versions against each other (the Listen buttons of Edit > "
+                         "Checkpoints > Compare checkpoints). stop stops it.",
+                         schema ({ { "checkpoint", which } }, { "checkpoint" }), Does::plays));
         tools.add (tool ("rename_checkpoint", "Give a checkpoint another name.",
                          schema ({ { "checkpoint", which }, { "name", property ("string", "The new name") } },
                                  { "checkpoint", "name" }),
@@ -1679,7 +1692,8 @@ juce::var AgentInterface::checkpointTool (AgentSession& agent, const juce::Strin
         for (auto& c : all)
             list.add (object ({ { "name", c.name },
                                 { "created", c.created.toISO8601 (true) },
-                                { "current", current.has_value() && *current == c } }));
+                                { "current", current.has_value() && *current == c },
+                                { "rendered", CheckpointAudio::isRendered (c) } }));
         return text (juce::JSON::toString (
             object ({ { "checkpoints", list },
                       { "changesInNoCheckpoint", document->hasChangesSinceCheckpoint() },
@@ -1751,6 +1765,20 @@ juce::var AgentInterface::checkpointTool (AgentSession& agent, const juce::Strin
     if (! checkpoint)
         return missing (wanted);
 
+    if (name == "play_checkpoint")
+    {
+        auto& audio = document->getCheckpointAudio();
+        const bool there = CheckpointAudio::isRendered (*checkpoint);
+        audio.listen (*checkpoint);
+        if (const auto said = audio.getStatus(); ! audio.isPlaying() && ! audio.getWaiting() && said.isNotEmpty())
+            return text ("Not playing: " + said, true);
+        return text (there ? "Playing the checkpoint " + checkpoint->name +
+                                 " for the user, without opening it: the project is as it was. play_checkpoint "
+                                 "with another one switches at the same place; stop stops it."
+                           : "Rendering the checkpoint " + checkpoint->name +
+                                 " first (as long as an export, once): it plays for the user when that is done. "
+                                 "The project is as it was. stop stops it.");
+    }
     if (name == "rename_checkpoint")
     {
         const auto newName = arguments["name"].toString().trim();
@@ -2004,8 +2032,12 @@ void AgentInterface::callTool (const juce::String& sessionId, const juce::String
     if (name == "stop")
     {
         session.stop();
+        if (auto* document = host.document ? host.document() : nullptr)
+            document->getCheckpointAudio().stop(); // a checkpoint being listened to (play_checkpoint)
         return reply (text ("Stopped."));
     }
+    if (name == "compare_checkpoints" && (bool)arguments["sound"])
+        return compareCheckpointSound (arguments, reply);
     if (name.endsWith ("_checkpoint") || name.endsWith ("_checkpoints"))
         return reply (checkpointTool (*agent, name, arguments));
     if (name == "list_projects" || name == "open_project" || name == "new_project" || name == "save_project")
@@ -2833,6 +2865,83 @@ void AgentInterface::render (bool stems, const juce::String& reference, const To
     }
     renders.push_back (job);
     (*job)->start();
+}
+
+void AgentInterface::compareCheckpointSound (const juce::var& arguments, const ToolReply& reply)
+{
+    auto* document = host.document ? host.document() : nullptr;
+    if (document == nullptr)
+        return reply (text ("Spinus has no checkpoints for agents here.", true));
+    const auto all = document->getCheckpoints();
+    auto find = [&] (const juce::String& wanted) -> std::optional<project::Checkpoint>
+    {
+        for (auto& c : all)
+            if (c.name.equalsIgnoreCase (wanted.trim()))
+                return c;
+        return std::nullopt;
+    };
+    const auto from = find (arguments["from"].toString()), to = find (arguments["to"].toString());
+    if (! from || ! to)
+        return reply (text ("Not compared: 'sound' needs two checkpoints, 'from' and 'to', by their names as "
+                            "list_checkpoints shows them (create_checkpoint keeps the project as it is now as "
+                            "one).",
+                            true));
+
+    // Both rendered (each once: kept in the checkpoint), then measured.
+    auto& audio = document->getCheckpointAudio();
+    auto stillAlive = alive;
+    auto measureBoth = [this, reply, stillAlive, from = *from, to = *to] (const juce::String& error)
+    {
+        if (! *stillAlive)
+            return;
+        if (error.isNotEmpty())
+            return reply (text ("Not compared: a checkpoint could not be rendered: " + error, true));
+        const auto a = mixmeasure::measure ({ CheckpointAudio::fileOf (from) });
+        const auto b = mixmeasure::measure ({ CheckpointAudio::fileOf (to) });
+        project::ProjectData dataA, dataB;
+        juce::Array<juce::var> lines;
+        if (ProjectDocument::loadCheckpoint (from, dataA).wasOk() &&
+            ProjectDocument::loadCheckpoint (to, dataB).wasOk())
+            for (auto& d : project::describeDifferences (dataA, dataB))
+                lines.add (d.toString());
+
+        // By ear, from the first to the second: only what a listener would notice.
+        juce::Array<juce::var> heard;
+        auto tenth = [] (double v) { return juce::String (std::abs (v), 1); };
+        if (a.ok && b.ok)
+        {
+            if (const auto d = b.lufs - a.lufs; std::abs (d) >= 0.5)
+                heard.add (tenth (d) + " LU " + (d > 0 ? "louder" : "quieter") +
+                           " (match their loudness before judging which sounds better: louder tends to win)");
+            if (const auto d = b.rangeLu - a.rangeLu; std::abs (d) >= 1.0)
+                heard.add (tenth (d) + " LU " + (d > 0 ? "more" : "less") + " loudness range (" +
+                           (d > 0 ? "more dynamic" : "more squeezed") + ")");
+            if (const auto d = b.width - a.width; std::abs (d) >= 0.03)
+                heard.add (d > 0 ? "wider" : "narrower");
+            for (size_t band = 0; band < a.bands.size(); ++band)
+                if (const auto d = b.bands[band] - a.bands[band]; std::abs (d) >= 1.0)
+                    heard.add (tenth (d) + " dB " + (d > 0 ? "more " : "less ") + mixmeasure::bandNames()[(int)band]);
+        }
+        auto sound = object ({ { "from", mixmeasure::toVar (a) }, { "to", mixmeasure::toVar (b) } });
+        sound.getDynamicObject()->setProperty (
+            "heard", heard.isEmpty() ? juce::var ("They measure the same within what a listener would notice.")
+                                     : juce::var (heard));
+        reply (text (juce::JSON::toString (object ({ { "from", from.name },
+                                                     { "to", to.name },
+                                                     { "differences", lines },
+                                                     { "sound", sound },
+                                                     { "note", "What changed from the first to the second." } }),
+                                           false, 2)));
+    };
+    audio.render (*from,
+                  [&audio, to = *to, measureBoth, stillAlive] (const juce::String& error)
+                  {
+                      if (! *stillAlive)
+                          return;
+                      if (error.isNotEmpty())
+                          return measureBoth (error);
+                      audio.render (to, measureBoth);
+                  });
 }
 
 void AgentInterface::exportAudio (const juce::var& arguments, const ToolReply& reply)

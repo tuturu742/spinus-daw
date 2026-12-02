@@ -6,6 +6,7 @@
 #include <atomic>
 
 #include "LiveInstrument.h"
+#include "MixPlayer.h"
 
 namespace spinus::engine
 {
@@ -46,6 +47,9 @@ public:
     void setLive (LiveInstrument* instrument);
     LiveInstrument* getLive() const noexcept { return live.load(); }
 
+    /** Whole renderings of the song played against each other (checkpoints): added to the output too. */
+    MixPlayer& getMixPlayer() noexcept { return mixPlayer; }
+
 private:
     struct Sound
     {
@@ -68,6 +72,7 @@ private:
     std::atomic<bool> playing { false };
     std::atomic<LiveInstrument*> live { nullptr };
     std::atomic<bool> mixingLive { false };
+    MixPlayer mixPlayer;
 
     // Audio thread only.
     Sound* current = nullptr;

@@ -128,8 +128,13 @@ off or making a new token. Several agents can be connected at once, each in its 
   the project as it is now) says what differs in plain words; `switch_checkpoint` opens one (refused while
   there are changes in no checkpoint: `create_checkpoint` first, or `discard: true`; it clears the undo
   history, so `undo_last` can't cross it); `rename_checkpoint` and `remove_checkpoint` (only your own, or when
-  asked). A switch leaves the project unsaved: `save_project` makes that version the saved one. The user flips
-  between the last two with Ctrl+Alt+B while the song plays.
+  asked). A switch leaves the project unsaved: `save_project` makes that version the saved one.
+  To judge two versions by their sound, `compare_checkpoints` with `sound: true` (needs `from` and `to`)
+  also measures both as `render` measures a mix and lists what a listener would notice under `sound.heard`
+  ("1.8 LU louder", "2.1 dB more air"); each checkpoint is rendered once and kept, so allow as long as two
+  renders the first time. When the two differ in loudness, say so: louder tends to win a comparison.
+  `play_checkpoint` plays one for the user without opening it, and again with the other switches at the same
+  place in the song (their instant A/B; `stop` stops it). Offer it when you've made two versions to choose from.
 
 **The user's edits come first.** If the user changed the song (or opened another project) since you last looked
 (connected, `song_summary`, `song_overview` or `what_changed`), your next change is refused once, with what they

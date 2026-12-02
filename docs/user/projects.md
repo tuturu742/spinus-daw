@@ -103,14 +103,33 @@ After a switch the title shows a \*: the saved project file is still what you la
 the checkpoint you are at the saved project. Switching clears the undo history. Autosave and crash recovery work
 as always.
 
-![The Compare checkpoints window: two checkpoints chosen, and the list of what changed between them](images/compare-checkpoints.png)
+![The Compare checkpoints window: two checkpoints chosen, the first one playing, and the list of what changed between them](images/compare-checkpoints.png)
 
 **Compare checkpoints** shows two boxes, **From** and **To**: pick two checkpoints, or a checkpoint and **The
 project as it is now**. The list below says what changed, grouped by where: the song's tempo and key, each
 channel (volume, pan, instrument), each pattern (notes added, removed or changed, per channel), the Playlist's
 clips, and each Mixer insert (volume, pan, sends, effects added or removed, effect settings). A setting changed
 inside a plugin's own window shows as "settings changed". **Switch to it** beside each box opens that
-checkpoint, to hear it.
+checkpoint in the project.
+
+### Hearing one against the other, at once
+
+**Listen** beside each box plays that checkpoint's sound without opening it. Click **Listen** on one, then on
+the other, and the sound flips to the other version at the same place in the song, with no pause: this is the
+way to judge two mixes by ear. The project you have open stays as it is the whole time.
+
+- The first time you listen to a checkpoint, Spinus renders its song in the background, which takes as long
+  as an export. The line under the buttons shows the progress, and you can keep working. What is playing
+  plays on until the other is ready. After that the checkpoint plays at once, also the next time you open the
+  project: the rendering is kept in the checkpoint.
+- Keys **1** and **2** play the first and the second, so you can flip without looking. **Space** stops, and so
+  does **Listen** on the one playing (it reads **Stop**).
+- The slider shows where in the song you are. Drag it to jump.
+- Pressing Play on the song stops the listening, and closing the window does too.
+- Louder tends to sound better. When two mixes differ in loudness, bring them to about the same level before
+  you decide which one you prefer.
+- A vocal corrected with Spinus Tune plays corrected only if the checkpoint has the same corrections as the
+  open project; otherwise it plays as recorded. Switch to the checkpoint to hear it exactly.
 
 Good to know:
 
@@ -120,6 +139,8 @@ Good to know:
   new project.
 - Plugin settings that are the same in several checkpoints are stored once, so ten mix versions of a song do
   not take ten times the space.
+- A checkpoint you listened to keeps its rendering (`mix.flac`, about 10 MB per minute of song) in its folder.
+  Removing the checkpoint removes it.
 - Two checkpoints of one project can't have the same name.
 
 ## A damaged project file

@@ -40,6 +40,7 @@ add_executable (spinus_tests
     engine/EdgeCaseTests.cpp
     engine/TuneRenderTests.cpp
     engine/LiveInstrumentTests.cpp
+    engine/MixPlayerTests.cpp
     engine/OutputMixTests.cpp
     engine/EngineHostTests.cpp
     golden/GoldenAudioTests.cpp
@@ -72,6 +73,7 @@ add_executable (spinus_tests
     session/MissingAudioTests.cpp
     session/StemAutomationTests.cpp
     session/ProblemReportTests.cpp
+    session/CheckpointAudioTests.cpp
     session/ProjectDocumentTests.cpp
     session/PluginStateTests.cpp
     session/UndoEveryCommandTests.cpp

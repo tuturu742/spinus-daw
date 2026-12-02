@@ -137,6 +137,7 @@ void SamplePreview::mix (float* const* outputs, int numChannels, int numSamples)
 {
     juce::ScopedNoDenormals noDenormals;
     mixFile (outputs, numChannels, numSamples);
+    mixPlayer.mix (outputs, numChannels, numSamples);
 
     mixingLive.store (true);
     if (auto* instrument = live.load())

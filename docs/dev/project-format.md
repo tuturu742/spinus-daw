@@ -15,7 +15,7 @@ the format cannot change by accident.
 | `cache/` | AI results and waveform peaks; never required, safe to delete |
 | `cache/freeze/<key>.wav` | audio of frozen channels and inserts, named by `model::freezeKey`; rebuilt when missing |
 | `.autosave/<YYYYMMDD-HHMMSS-mmm>/` | the newest 10 autosaves (`project.spn` + `plugin-states/`) |
-| `checkpoints/<YYYYMMDD-HHMMSS-mmm>/` | the user's checkpoints (Edit › Checkpoints): each a whole copy, `project.spn` + `plugin-states/`, plus `checkpoint.json` with its `name` and `created` (ISO 8601). A state file that is the same in several checkpoints is hard-linked. Audio files are not copied: checkpoints play the project's `audio/` |
+| `checkpoints/<YYYYMMDD-HHMMSS-mmm>/` | the user's checkpoints (Edit › Checkpoints): each a whole copy, `project.spn` + `plugin-states/`, plus `checkpoint.json` with its `name` and `created` (ISO 8601). A state file that is the same in several checkpoints is hard-linked. Audio files are not copied: checkpoints play the project's `audio/`. `mix.flac`, when there, is the checkpoint's song rendered for listening (Compare checkpoints › Listen): never required, made again when missing |
 | `.session.lock` | exists while Spinus has the project open; names the process (`pid N`). Left behind by a crash: the process is gone |
 
 Saving is crash-safe and all or nothing: every file is first written to a temporary file beside it; only
