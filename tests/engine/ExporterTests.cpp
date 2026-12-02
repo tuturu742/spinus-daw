@@ -1196,11 +1196,13 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
     juce::TemporaryFile scratch;
     const auto& folder = scratch.getFile();
     REQUIRE (folder.createDirectory());
+    juce::String warning; // of the last export
+    auto format = ExportSettings::Format::wav32Float;
     auto exportSong =
         [&] (const juce::String& name, bool stems, ExportSettings::Ending ending = ExportSettings::Ending::ringOut)
     {
         ExportSettings settings;
-        settings.format = ExportSettings::Format::wav32Float;
+        settings.format = format;
         settings.maxTailSeconds = ExportSettings::ringOutSeconds; // as the Export dialog asks
         settings.stems = stems;
         settings.ending = ending;
@@ -1213,6 +1215,7 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
         REQUIRE (result.has_value());
         INFO (result->error);
         REQUIRE (result->ok);
+        warning = result->warning;
         return result->files;
     };
     struct Sound
@@ -1266,10 +1269,30 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
     CHECK (loopStem.seconds == Catch::Approx (2.0).margin (0.0001));
     CHECK (loop.startRms > 0.01f);
     CHECK (loopStem.startRms > 0.01f);
+    CHECK (warning.isEmpty());
 
     // An echo that never dies away stops 15 s after the song.
     run ("device.setParameters", R"({"device": )" + delay.toString() + R"(, "values": {"feedback": 1.0, "mix": 0.5}})");
     CHECK (measure (exportSong ("Endless", false)[0]).seconds == Catch::Approx (2.0 + 15.0).margin (0.01));
+
+    // That endless echo as a loop: 15 s of it land on the song's two, well over full scale with the Master up.
+    // Said for a file that clips there, not for 32-bit float (which holds it).
+    run ("insert.set", R"({"insert": 1, "volumeDb": 6.0})");
+    run ("insert.set", R"({"insert": )" + made["insert"].toString() + R"(, "volumeDb": 6.0})");
+    setNotes (R"({"start": 3360, "length": 480, "pitch": 48, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 55, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 60, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 64, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 67, "velocity": 1.0})");
+    exportSong ("Loud loop", false, ExportSettings::Ending::loop);
+    CHECK (warning.isEmpty());
+    format = ExportSettings::Format::wav24;
+    exportSong ("Loud loop 24", false, ExportSettings::Ending::loop);
+    INFO (warning);
+    CHECK (warning.contains ("dB over full scale"));
+    format = ExportSettings::Format::wav32Float;
+    run ("insert.set", R"({"insert": 1, "volumeDb": 0.0})");
+    run ("insert.set", R"({"insert": )" + made["insert"].toString() + R"(, "volumeDb": 0.0})");
 
     // A song ending in silence keeps the two seconds after it.
     run ("insert.removeEffect", R"({"device": )" + delay.toString() + "}");
