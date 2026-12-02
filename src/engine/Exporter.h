@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <optional>
 #include <set>
 
@@ -202,7 +204,8 @@ private:
     std::vector<juce::File> plannedFiles;
     juce::StringArray leftOut; // plugins that crashed during a render, "Crash Test on 1 Tone"
     size_t current = 0;
-    juce::int64 firstStepSamples = 0; // the first render's length after trimTail: the later ones are as long
+    juce::int64 firstStepSamples = 0;     // the first render's length after trimTail: the later ones are as long
+    std::atomic<float> loopPeak { 0.0f }; // Ending::loop: the mix's loudest sample where the ring-out is mixed in
     bool running = false, cancelRequested = false;
     double startedMs = 0.0;
 
