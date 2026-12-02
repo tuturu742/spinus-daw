@@ -10,6 +10,7 @@ Read `DESIGN.md` before starting any task. It is the source of truth. If your ta
 4. **The DAW works without AI.** Spinus must start, play, save and export with the `spinus-ai` service missing or crashed.
 5. **Licenses.** The project is AGPL-3.0-or-later. Before adding any dependency or model, confirm its license is AGPLv3-compatible and add it to `THIRD_PARTY.md`. No non-commercial (NC) model weights as defaults.
 6. **Never commit** API keys, model weights, copyrighted audio, or generated build output.
+7. **Everything is reachable by agents.** Every feature of Spinus must also work through the live interface for outside agents (the MCP server, `src/ai/AgentInterface.cpp`, DESIGN.md §12.12): what a user can do, read or choose in the window, a connected agent can do, read or choose with a tool or a command. A pull request that adds or changes a feature adds or changes its tool in the same pull request, with tests, and documents it in `docs/user/agents.md` and `skills/spinus/SKILL.md`. Only the owner makes exceptions; so far: recording from a microphone or MIDI keyboard, and running the Analyzer (agents read saved analyses instead).
 
 ## Every pull request
 
@@ -17,6 +18,7 @@ Read `DESIGN.md` before starting any task. It is the source of truth. If your ta
 - Description sections: **What changed**, **Why**, **Tests**, **How to test** (steps the owner can follow on Arch Linux with no programming), and screenshots or a short recording for UI changes.
 - CI green: Release build, Debug + AddressSanitizer build, unit tests, `pluginval` for stock plugins, clang-tidy, `pytest`, docs check.
 - Docs: update `docs/user/` for anything a user can see, and `DESIGN.md` for any architectural change.
+- Agents: say in **What changed** which tool or command reaches the feature through MCP (rule 7).
 - Hardware-dependent checks (GPU, audio latency, Windows plugins) go in `tools/owner-checks/` as a script; ask the owner to run it and paste the output.
 
 ## Code style
