@@ -100,8 +100,9 @@ juce::var measureFile (const juce::File&);
 
 /** Renders the open project (the song, as File > Export does) to `out` (.wav, .flac, .opus or .mp3 by its
     extension), and one file per insert into `stems` when that is set; says a JSON line with what it measured.
-    0 on success. */
+    0 on success. With `loop` the files are exactly as long as the song, the ring-out (`tailSeconds` of it) mixed
+    into their start. */
 int render (Session&, const juce::File& audioFolder, const juce::File& out, const juce::File& stems, double tailSeconds,
-            const Say& say);
+            const Say& say, bool loop = false);
 
 } // namespace spinus::cli

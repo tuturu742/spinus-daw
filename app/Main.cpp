@@ -572,7 +572,7 @@ private:
                 return failed (opened.getErrorMessage());
             const auto tail = valueOf ("--tail");
             return cli::render (*session, scratchDocument.getFolder().getChildFile ("audio"), out, fileOf ("--stems"),
-                                tail.isEmpty() ? 2.0 : tail.getDoubleValue(), say);
+                                tail.isEmpty() ? 2.0 : tail.getDoubleValue(), say, args.contains ("--loop"));
         }
 
         // --run <script.json> [--open <project>] --save <folder>
