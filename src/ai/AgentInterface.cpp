@@ -1155,8 +1155,9 @@ juce::var AgentInterface::nativeTools() const
     tools.add (tool (
         "export_audio",
         "Export the song as File > Export does, to a file in the project's folder (the project must be saved): the "
-        "whole song, or one pattern, with reverbs and echoes ringing out; with stems, also a file per mixer insert "
-        "beside it. Answers with the files made, when the export is done (it takes as long as rendering the song). "
+        "whole song, or one pattern, with reverbs and echoes ringing out ('ending' says otherwise: 'loop' for music "
+        "that repeats, as in a game); with stems, also a file per mixer insert beside it. Answers with the files "
+        "made, when the export is done (it takes as long as rendering the song). "
         "An existing file is replaced only with 'replace'.",
         schema (
             { { "name", property ("string", "The file's name without folders (the song's title when left out); the "
@@ -1168,6 +1169,15 @@ juce::var AgentInterface::nativeTools() const
               { "stems", property ("boolean", "Also a file per mixer insert") },
               { "pattern", property ("integer", "Export only this pattern (its id, as song_summary shows it)") },
               { "sampleRate", property ("integer", "44100 or 48000 (the project's when left out)") },
+              { "ending",
+                object ({ { "type", "string" },
+                          { "enum", juce::Array<juce::var> { "ringOut", "cut", "loop" } },
+                          { "description",
+                            "What the file does where the song ends. ringOut (when left out): it goes on until "
+                            "reverbs and echoes have died away, 2 to 15 seconds. cut: it stops exactly at the "
+                            "song's end. loop: exactly as long as the song too, with what rings out after the "
+                            "end mixed into the start, so the file repeats without a gap or a cut-off reverb "
+                            "(wav and flac repeat exactly; mp3, opus and aac add a short silence of their own)" } }) },
               { "replace", property ("boolean", "Replace files already there (false when left out)") } }),
         Does::adds));
     tools.add (
@@ -1381,10 +1391,16 @@ juce::var AgentInterface::nativeTools() const
     tools.add (tool ("save_project",
                      "Save the open project, as File > Save does. An untitled project needs a name: it is saved "
                      "as a new project of that name in a folder of projects list_projects shows (the first, or "
-                     "folder), and the Browser lists it.",
-                     schema ({ { "name", property ("string", "The name for an untitled project (a folder of that "
-                                                             "name must not be there yet)") },
-                               { "folder", property ("string", "For an untitled project: where to put it, one of "
+                     "folder), and the Browser lists it. For a project that is saved already, another name (or a "
+                     "folder) saves it as a new project, as File > Save as does: a copy with its audio files "
+                     "and checkpoints, beside the old one unless folder says where (in list_projects' first "
+                     "folder when the old one is in none of them), which becomes the open project; the old one "
+                     "stays as it was last saved. Use it to keep a finished version before "
+                     "taking a song somewhere else (for small steps, create_checkpoint is lighter).",
+                     schema ({ { "name", property ("string", "The name for an untitled project, or for the new "
+                                                             "copy of a saved one (a folder of that name must "
+                                                             "not be there yet)") },
+                               { "folder", property ("string", "Where to put the new project: one of "
                                                                "list_projects' folders or a folder inside one, made "
                                                                "if it isn't there ('Album/Act 1' is inside the "
                                                                "first)") } }),
@@ -1822,16 +1838,27 @@ juce::var AgentInterface::projectTool (AgentSession& agent, const juce::String& 
     }
     if (name == "save_project")
     {
+        // A name or a folder says where: for an untitled project its first save, for a saved one a copy under
+        // another name or in another folder (File > Save as), unless they name where it already is.
         auto folder = juce::File();
-        if (open == juce::File())
+        auto wanted = arguments["name"].toString().trim();
+        const auto where = arguments["folder"].toString().trim();
+        if (open == juce::File() && wanted.isEmpty())
+            return text ("Not saved: the project is untitled, so it needs a name (save_project with name).", true);
+        if (wanted.isNotEmpty() || where.isNotEmpty())
         {
-            const auto wanted = arguments["name"].toString().trim();
             if (wanted.isEmpty())
-                return text ("Not saved: the project is untitled, so it needs a name (save_project with name).", true);
+                wanted = open.getFileName();
             if (! isFolderName (wanted))
                 return text ("Not saved: \"" + wanted + "\" can't be a folder's name (no / \\ : * ? \" < > |).", true);
+            // In the folder for new projects, or beside the open project when that is in one of the Browser's
+            // folders of projects (never anywhere else); or where `folder` says.
             auto parent = host.newProjectsFolder();
-            if (const auto where = arguments["folder"].toString().trim(); where.isNotEmpty())
+            if (open != juce::File())
+                if (const auto beside = folderToSaveIn (open.getParentDirectory().getFullPathName(), projectFolders());
+                    beside.error.isEmpty())
+                    parent = beside.folder;
+            if (where.isNotEmpty())
             {
                 const auto found = folderToSaveIn (where, projectFolders());
                 if (found.error.isNotEmpty())
@@ -1839,17 +1866,19 @@ juce::var AgentInterface::projectTool (AgentSession& agent, const juce::String& 
                 parent = found.folder;
             }
             folder = parent.getChildFile (wanted);
-            if (folder.exists())
+            if (folder == open)
+                folder = juce::File(); // where it is: a plain save
+            else if (folder.exists())
                 return text ("Not saved: " + folder.getFullPathName() + " is there already. Choose another name.",
                              true);
         }
-        else if (arguments["folder"].toString().isNotEmpty())
-            return text ("Not saved: folder is for an untitled project. This one is saved in " +
-                             open.getFullPathName() + " (save_project without folder saves it there).",
-                         true);
         if (const auto error = host.saveProject (folder); error.isNotEmpty())
             return text ("Not saved: " + error, true);
         const auto saved = host.projectFolder ? host.projectFolder() : folder;
+        if (folder != juce::File() && open != juce::File())
+            return text ("Saved as a new project, " + saved.getFullPathName() +
+                         ", which is the open project now (with its checkpoints). " + open.getFullPathName() +
+                         " stays as it was last saved.");
         return text ("Saved " + saved.getFullPathName() + ".");
     }
     // open_project and new_project: never over unsaved work.
@@ -2940,6 +2969,13 @@ void AgentInterface::exportAudio (const juce::var& arguments, const ToolReply& r
         return reply (text ("Not exported: 'sampleRate' is 44100 or 48000.", true));
     settings.sampleRate = (double)rate;
     settings.stems = (bool)arguments["stems"];
+    if (arguments.hasProperty ("ending"))
+    {
+        const auto ending = engine::ExportSettings::endingNamed (arguments["ending"].toString());
+        if (! ending)
+            return reply (text ("Not exported: 'ending' is one of ringOut, cut, loop.", true));
+        settings.ending = *ending;
+    }
     if (arguments.hasProperty ("pattern"))
     {
         const model::PatternId pattern { (uint32_t)(int)arguments["pattern"] };

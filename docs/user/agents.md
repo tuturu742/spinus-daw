@@ -175,7 +175,10 @@ Each change is one undo step, and Spinus renders the tuned vocal in the backgrou
   Summer Demo". It opens only projects listed in the Browser's **Projects** (the folders of projects you added).
   A new project it saves goes into the first of those folders, under the name it gives, and shows up there. It
   can also save into another of those folders, or into a new folder inside one ("save it as Cue 1 in Ashen
-  Vigil" makes the folder Ashen Vigil for an album's songs), but never anywhere else. It never throws away
+  Vigil" makes the folder Ashen Vigil for an album's songs), but never anywhere else. Asked to "save this as
+  Summer Demo v2", it does what **File › Save as** does: a copy of the project under the new name, beside the
+  old one, with its audio files and checkpoints. It carries on in the copy, and the old project stays as it
+  was last saved. It never throws away
   unsaved work: while the open project has unsaved changes, it can't open another project or start a new one
   until the project is saved. Opening and starting aren't undo steps, like File › Open and
   File › New.
@@ -259,7 +262,8 @@ A drum kit's keys come with their names when the kit's own key map gives them: a
 
 An agent exports the song with `export_audio`, as **File › Export** does: the whole song or one pattern, in
 WAV (16, 24 or 32-bit), FLAC, MP3, Opus or AAC, with reverbs and echoes ringing out, and with stems if asked
-(a file per mixer track). The file goes in the project's folder, so the project must be saved first; a file
+(a file per mixer track). It can also stop exactly at the song's end, or make a
+[loop](export.md#music-that-repeats-loops) for music that repeats (`ending`). The file goes in the project's folder, so the project must be saved first; a file
 already there is replaced only when the agent says so. This works with Spinus's AI off.
 
 ## What an agent can't do
