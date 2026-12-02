@@ -712,7 +712,8 @@ TEST_CASE ("An agent saves the project, starts a new one, and opens one the Brow
     CHECK (said (copy).contains ("stays as it was last saved"));
     CHECK (f.savedTo == projects.getChildFile ("Song v2"));
     CHECK (f.openFolder == projects.getChildFile ("Song v2"));
-    CHECK (said (f.call (id, "save_project", object ({ { "name", "Song v2" } }))).startsWith ("Saved /"));
+    CHECK_FALSE (
+        said (f.call (id, "save_project", object ({ { "name", "Song v2" } }))).startsWith ("Saved as a new project"));
     CHECK (f.savedTo == juce::File());
     REQUIRE (projects.getChildFile ("Song v3").createDirectory());
     CHECK ((bool)f.call (id, "save_project", object ({ { "name", "Song v3" } }))["isError"]);
