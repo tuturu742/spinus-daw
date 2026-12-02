@@ -691,7 +691,7 @@ can work on the open project while the user watches and listens.
     project needs a name: a new folder in the Browser's first folder of projects, or in `folder`: one of the
     Browser's folders of projects or a folder inside one, made if missing, at most 4 deep, never inside a
     project; `Host::projectFolders`), `list_projects` (the
-    Browser's `ProjectList`), `open_project` (only a project listed there) and `new_project`. Opening and
+    Browser's `ProjectList`), `open_project` (only a project listed there) and `new_project`. Checkpoints (§7.3), when the host gives the document (`Host::document`): `list_checkpoints`, `create_checkpoint`, `switch_checkpoint` (refused while the project has changes that are in no checkpoint, unless `discard`), `compare_checkpoints` (`project::describeDifferences`), `rename_checkpoint` and `remove_checkpoint`. Opening and
     starting are refused while the project has unsaved changes (`ProjectDocument::hasUnsavedChanges`), so an
     agent never discards the user's work; they aren't undo steps, and the agent that did it has seen the new
     project (`markSeen`), while the others are told as for File › Open.

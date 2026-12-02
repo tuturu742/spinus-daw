@@ -5,6 +5,10 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Agents can use checkpoints.** A connected coding agent can now make a checkpoint before a big change or
+  for each version of a mix (`create_checkpoint`), list them, say what differs between two
+  (`compare_checkpoints`), switch to one, and rename or remove one. A switch is refused while the project has
+  changes that are in no checkpoint, unless the agent says to discard them.
 - **Checkpoints: versions of a song inside one project.** **Edit › Checkpoints › Create new checkpoint...**
   (Ctrl+Alt+S) keeps the project as it is under a name, such as "Mix A". The menu lists every checkpoint:
   click one to switch to it, and **Switch back** (Ctrl+Alt+B) flips between the last two while the song keeps

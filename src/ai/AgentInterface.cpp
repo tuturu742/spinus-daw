@@ -1,4 +1,7 @@
 #include "AgentInterface.h"
+
+#include "project/ProjectCompare.h"
+#include "session/ProjectDocument.h"
 #include "session/MixMeasure.h"
 #include "session/SongPreparation.h"
 #include "session/AnalysisForAgents.h"
@@ -1297,6 +1300,52 @@ juce::var AgentInterface::nativeTools() const
         "sample folders and Spinus's starter pack. Works with Spinus's AI off.",
         schema ({ { "file", property ("string", "A full path, or a path in the project's folder") } }, { "file" }),
         Does::reads));
+    if (host.document)
+    {
+        const auto which = property ("string", "The checkpoint's name, as list_checkpoints shows it");
+        tools.add (tool ("list_checkpoints",
+                         "The open project's checkpoints (Edit > Checkpoints): named copies of the whole project "
+                         "kept in its folder, for versions of a song (two mixes, another chorus). Each with its "
+                         "name, when it was made and whether the project is at it; and whether the project has "
+                         "changes that are in no checkpoint.",
+                         noInput, Does::reads));
+        tools.add (tool ("create_checkpoint",
+                         "Keep the project as it is now as a new checkpoint (it need not be saved, but an untitled "
+                         "project must be saved once first). Make one before a big change, or for each version "
+                         "the user should compare. Not an undo step.",
+                         schema ({ { "name", property ("string", "A short name no other checkpoint of the project "
+                                                                 "has, such as 'Mix A' or 'Before the new bridge'") } },
+                                 { "name" }),
+                         Does::adds));
+        tools.add (tool ("switch_checkpoint",
+                         "Open a checkpoint in place of what is open. Playback carries on where it was. The "
+                         "project then has unsaved changes: save_project makes this version the saved one. "
+                         "Refused while the project has changes that are in no checkpoint: create_checkpoint "
+                         "first, or pass discard to lose them (ask the user if those changes aren't yours). "
+                         "Clears the undo history.",
+                         schema ({ { "checkpoint", which },
+                                   { "discard", property ("boolean", "True to lose the changes that are in no "
+                                                                     "checkpoint") } },
+                                 { "checkpoint" }),
+                         Does::replaces));
+        tools.add (tool ("compare_checkpoints",
+                         "What differs between two checkpoints, or between a checkpoint and the project as it is "
+                         "now, in plain words: tempo and key, channels, notes per pattern, Playlist clips, Mixer "
+                         "levels, panning, sends, effects and their settings.",
+                         schema ({ { "from", which },
+                                   { "to", property ("string", "The other checkpoint's name; left out: the "
+                                                               "project as it is now") } },
+                                 { "from" }),
+                         Does::reads));
+        tools.add (tool ("rename_checkpoint", "Give a checkpoint another name.",
+                         schema ({ { "checkpoint", which }, { "name", property ("string", "The new name") } },
+                                 { "checkpoint", "name" }),
+                         Does::adds));
+        tools.add (tool ("remove_checkpoint",
+                         "Delete a checkpoint for good (the open project stays as it is). Only your own, or when "
+                         "the user asked: this can't be undone.",
+                         schema ({ { "checkpoint", which } }, { "checkpoint" }), Does::replaces));
+    }
     if (! host.projects || ! host.openProject || ! host.newProject || ! host.saveProject)
         return tools;
     tools.add (tool ("list_projects",
@@ -1600,6 +1649,122 @@ juce::Array<juce::File> AgentInterface::projectFolders() const
     return {};
 }
 
+juce::var AgentInterface::checkpointTool (AgentSession& agent, const juce::String& name, const juce::var& arguments)
+{
+    auto* document = host.document ? host.document() : nullptr;
+    if (document == nullptr)
+        return text ("Spinus has no checkpoints for agents here.", true);
+
+    const auto all = document->getCheckpoints();
+    const auto current = document->getCurrentCheckpoint();
+    if (name == "list_checkpoints")
+    {
+        juce::Array<juce::var> list;
+        for (auto& c : all)
+            list.add (object ({ { "name", c.name },
+                                { "created", c.created.toISO8601 (true) },
+                                { "current", current.has_value() && *current == c } }));
+        return text (juce::JSON::toString (
+            object ({ { "checkpoints", list },
+                      { "changesInNoCheckpoint", document->hasChangesSinceCheckpoint() },
+                      { "note", document->isUntitled()
+                                    ? "The project is untitled: save_project with a name first, then "
+                                      "create_checkpoint."
+                                    : (list.isEmpty() ? "None yet: create_checkpoint keeps the project as it is now."
+                                                      : "switch_checkpoint opens one; compare_checkpoints says "
+                                                        "what differs.") } })));
+    }
+    if (name == "create_checkpoint")
+    {
+        const auto wanted = arguments["name"].toString().trim();
+        if (auto r = document->createCheckpoint (wanted); r.failed())
+            return text ("No checkpoint made: " + r.getErrorMessage() + ".", true);
+        return text ("Checkpoint " + wanted + " created: the project is at it. switch_checkpoint comes back to it.");
+    }
+
+    auto find = [&] (const juce::String& wanted) -> std::optional<project::Checkpoint>
+    {
+        for (auto& c : all)
+            if (c.name.equalsIgnoreCase (wanted.trim()))
+                return c;
+        return std::nullopt;
+    };
+    auto missing = [&] (const juce::String& wanted)
+    {
+        juce::StringArray names;
+        for (auto& c : all)
+            names.add (c.name);
+        return text ("Not done: no checkpoint \"" + wanted + "\". " +
+                         (names.isEmpty() ? juce::String ("The project has none.")
+                                          : "The project's checkpoints: " + names.joinIntoString (", ") + "."),
+                     true);
+    };
+
+    if (name == "compare_checkpoints")
+    {
+        const auto fromName = arguments["from"].toString(), toName = arguments["to"].toString().trim();
+        const auto from = find (fromName);
+        if (! from)
+            return missing (fromName);
+        project::ProjectData a, b;
+        if (auto r = ProjectDocument::loadCheckpoint (*from, a); r.failed())
+            return text ("Could not read " + from->name + ": " + r.getErrorMessage(), true);
+        if (toName.isEmpty())
+            b = session.captureProjectData();
+        else if (const auto to = find (toName))
+        {
+            if (auto r = ProjectDocument::loadCheckpoint (*to, b); r.failed())
+                return text ("Could not read " + to->name + ": " + r.getErrorMessage(), true);
+        }
+        else
+            return missing (toName);
+
+        juce::Array<juce::var> lines;
+        for (auto& d : project::describeDifferences (a, b))
+            lines.add (d.toString());
+        return text (juce::JSON::toString (
+            object ({ { "from", from->name },
+                      { "to", toName.isEmpty() ? juce::String ("the project as it is now") : toName },
+                      { "differences", lines },
+                      { "note", lines.isEmpty() ? "These two are the same."
+                                                : "What changed from the first to the second." } })));
+    }
+
+    const auto wanted = arguments["checkpoint"].toString();
+    const auto checkpoint = find (wanted);
+    if (! checkpoint)
+        return missing (wanted);
+
+    if (name == "rename_checkpoint")
+    {
+        const auto newName = arguments["name"].toString().trim();
+        if (auto r = document->renameCheckpoint (*checkpoint, newName); r.failed())
+            return text ("Not renamed: " + r.getErrorMessage() + ".", true);
+        return text ("The checkpoint " + checkpoint->name + " is now " + newName + ".");
+    }
+    if (name == "remove_checkpoint")
+    {
+        if (auto r = document->removeCheckpoint (*checkpoint); r.failed())
+            return text ("Not removed: " + r.getErrorMessage() + ".", true);
+        return text ("Removed the checkpoint " + checkpoint->name + ". The open project is as it was.");
+    }
+
+    // switch_checkpoint: never over work that is kept nowhere, unless told to.
+    const bool unkept = document->hasChangesSinceCheckpoint();
+    if (current && *current == *checkpoint && ! unkept)
+        return text ("The project is at the checkpoint " + checkpoint->name + " already.");
+    if (unkept && ! (bool)arguments["discard"])
+        return text ("Not switched: the project has changes that are in no checkpoint. Keep them with "
+                     "create_checkpoint first, or call again with discard: true to lose them (ask the user if those "
+                     "changes aren't yours).",
+                     true);
+    if (auto r = document->switchToCheckpoint (*checkpoint); r.failed())
+        return text ("Not switched: " + r.getErrorMessage() + ".", true);
+    markSeen (agent);
+    return text ("Now at the checkpoint " + checkpoint->name +
+                 ". The saved project file is unchanged until save_project. The undo history is cleared.");
+}
+
 juce::var AgentInterface::projectTool (AgentSession& agent, const juce::String& name, const juce::var& arguments)
 {
     const auto open = host.projectFolder ? host.projectFolder() : juce::File();
@@ -1812,6 +1977,8 @@ void AgentInterface::callTool (const juce::String& sessionId, const juce::String
         session.stop();
         return reply (text ("Stopped."));
     }
+    if (name.endsWith ("_checkpoint") || name.endsWith ("_checkpoints"))
+        return reply (checkpointTool (*agent, name, arguments));
     if (name == "list_projects" || name == "open_project" || name == "new_project" || name == "save_project")
     {
         if (! host.projects || ! host.openProject || ! host.newProject || ! host.saveProject)

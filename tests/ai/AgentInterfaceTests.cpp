@@ -1,6 +1,8 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include "session/ProjectDocument.h"
+
 #include "ai/AgentInterface.h"
 #include "ai/ProjectContext.h"
 #include "session/AnalysisForAgents.h"
@@ -69,6 +71,7 @@ struct Fixture
     juce::Array<juce::File> listed;
     juce::Array<juce::File> roots { folder.root.getChildFile ("Projects"), folder.root.getChildFile ("Mine") };
     bool unsaved = false;
+    std::unique_ptr<ProjectDocument> document; // for the checkpoint tools; none until a test makes one
     juce::File savedTo { "/nowhere" };
     juce::var heard;               // what the AI service hears in a vocal (void: AI is off)
     juce::Array<juce::File> asked; // the songs given to analyze_song
@@ -86,6 +89,7 @@ struct Fixture
         h.projectFolder = [this] { return openFolder; };
         h.projects = [this] { return listed; };
         h.unsavedChanges = [this] { return unsaved; };
+        h.document = [this] { return document.get(); };
         h.newProjectsFolder = [this] { return folder.root.getChildFile ("Projects"); };
         h.projectFolders = [this] { return roots; };
         h.saveProject = [this] (const juce::File& to)
@@ -1962,4 +1966,91 @@ TEST_CASE ("An agent plays one pattern on its own, or launches a clip launcher s
     CHECK ((bool)f.call (id, "play", object ({ { "scene", 9999 } }))["isError"]);
     CHECK ((bool)f.call (id, "play", object ({ { "pattern", pattern }, { "bars", "1" } }))["isError"]);
     CHECK (f.session.getHistory().getUndoDescriptions().size() == undoSteps); // playing changes nothing
+}
+
+TEST_CASE ("Agent interface: checkpoints are made, compared, switched to, renamed and removed",
+           "[ai][agents][checkpoints]")
+{
+    Fixture f;
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    auto json = [&] (const char* tool, const juce::var& arguments)
+    { return juce::JSON::parse (said (f.call (id, tool, arguments))); };
+    auto volume = [&] { return juce::roundToInt (f.session.getProject().mixer.master.volumeDb * 10.0f); };
+    auto setVolume = [&] (double dB)
+    {
+        juce::String error;
+        auto command = commands::CommandRegistry::get().create (
+            "insert.set", object ({ { "insert", 1 }, { "volumeDb", dB } }), error);
+        REQUIRE (command != nullptr);
+        REQUIRE (f.session.getHistory().perform (std::move (command)).wasOk());
+    };
+
+    // Without a document (a host that has none), the tools say so.
+    CHECK ((bool)f.call (id, "list_checkpoints", none())["isError"]);
+
+    f.document = std::make_unique<ProjectDocument> (f.session, f.folder.root.getChildFile ("settings"));
+    CHECK (json ("list_checkpoints", none())["note"].toString().contains ("untitled"));
+    CHECK (
+        said (f.call (id, "create_checkpoint", object ({ { "name", "Mix A" } }))).contains ("Save the project first"));
+
+    REQUIRE (f.document->saveAs (f.folder.root.getChildFile ("Checkpointed")).wasOk());
+    setVolume (-3.0);
+    CHECK_FALSE ((bool)f.call (id, "create_checkpoint", object ({ { "name", "Mix A" } }))["isError"]);
+    CHECK ((bool)f.call (id, "create_checkpoint", object ({ { "name", "mix a" } }))["isError"]); // taken
+    setVolume (-6.0);
+
+    // The project as it is now against Mix A.
+    auto compared = json ("compare_checkpoints", object ({ { "from", "Mix A" } }));
+    CHECK (compared["to"].toString() == "the project as it is now");
+    REQUIRE (compared["differences"].size() == 1);
+    CHECK (compared["differences"][0].toString() == "Mixer: Master: volume -3.0 dB -> -6.0 dB");
+
+    // A switch never loses work that is in no checkpoint, unless told to.
+    auto listed = json ("list_checkpoints", none());
+    CHECK ((bool)listed["changesInNoCheckpoint"]);
+    const auto refused = f.call (id, "switch_checkpoint", object ({ { "checkpoint", "Mix A" } }));
+    CHECK ((bool)refused["isError"]);
+    CHECK (said (refused).contains ("create_checkpoint first"));
+    CHECK (volume() == -60);
+
+    CHECK_FALSE ((bool)f.call (id, "create_checkpoint", object ({ { "name", "Mix B" } }))["isError"]);
+    listed = json ("list_checkpoints", none());
+    REQUIRE (listed["checkpoints"].size() == 2);
+    CHECK (listed["checkpoints"][0]["name"].toString() == "Mix A");
+    CHECK_FALSE ((bool)listed["checkpoints"][0]["current"]);
+    CHECK ((bool)listed["checkpoints"][1]["current"]);
+    CHECK_FALSE ((bool)listed["changesInNoCheckpoint"]);
+
+    CHECK (said (f.call (id, "switch_checkpoint", object ({ { "checkpoint", "mix a" } }))).startsWith ("Now at"));
+    CHECK (volume() == -30);
+    CHECK (said (f.call (id, "switch_checkpoint", object ({ { "checkpoint", "Mix A" } }))).contains ("already"));
+    // The agent that switched has seen the project: its next change isn't refused as news.
+    juce::Array<juce::var> steps;
+    steps.add (
+        object ({ { "command", "insert.set" }, { "parameters", object ({ { "insert", 1 }, { "volumeDb", -9.0 } }) } }));
+    CHECK_FALSE ((bool)f.call (id, "run_commands", object ({ { "steps", steps } }))["isError"]);
+    CHECK (volume() == -90);
+    CHECK (said (f.call (id, "switch_checkpoint", object ({ { "checkpoint", "Mix B" }, { "discard", true } })))
+               .startsWith ("Now at the checkpoint Mix B"));
+    CHECK (volume() == -60);
+
+    compared = json ("compare_checkpoints", object ({ { "from", "Mix A" }, { "to", "Mix B" } }));
+    CHECK (compared["differences"].size() == 1);
+    CHECK (json ("compare_checkpoints", object ({ { "from", "Mix B" } }))["note"].toString() ==
+           "These two are the same.");
+    CHECK (said (f.call (id, "compare_checkpoints", object ({ { "from", "Mix C" } }))).contains ("Mix A, Mix B"));
+
+    CHECK_FALSE (
+        (bool)f.call (id, "rename_checkpoint", object ({ { "checkpoint", "Mix B" }, { "name", "Final" } }))["isError"]);
+    CHECK (
+        (bool)f.call (id, "rename_checkpoint", object ({ { "checkpoint", "Final" }, { "name", "Mix A" } }))["isError"]);
+    CHECK_FALSE ((bool)f.call (id, "remove_checkpoint", object ({ { "checkpoint", "Mix A" } }))["isError"]);
+    listed = json ("list_checkpoints", none());
+    REQUIRE (listed["checkpoints"].size() == 1);
+    CHECK (listed["checkpoints"][0]["name"].toString() == "Final");
+    CHECK (volume() == -60);
+
+    f.agents->setEnabled (false);
+    f.document = nullptr;
 }
