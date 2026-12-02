@@ -278,12 +278,27 @@ After every big piece:
   - Use the whole mixer, not only faders: an EQ on most inserts (cut what a part doesn't need), a
     compressor on drums, bass and the lead, sends to one or two shared reverbs and a delay, buses for the
     drums and for stacked guitars or synths, panning for width, and automation so sections differ.
-  - Balance first, squeeze last. Most of a mix is the faders: set every part's level for its role before
-    adding effects, and expect to move levels more than anything else. Keep compression gentle: ratios
+  - Balance first, squeeze last. Most of a mix is the faders. Make the first round faders and panning
+    only, with no new effects: set every part's level for its role, starting from the loudest section
+    (the last chorus, the drop) with drums and bass, then the lead, then the rest, and render that before
+    adding anything. Expect to move levels more than anything else. Leave headroom while mixing: the mix
+    peaking 6 dB under full scale is fine, loudness comes last. Keep compression gentle: ratios
     around 2:1 on parts and no more than 2:1 on the master, a few dB of reduction, no limiter on single
     parts, and a master limiter that only catches peaks (if the mix must be louder, raise it a little and
     stop when the limiter works all the time). More effects is not a better mix: a dozen compressors or
     forty effects in a song is a sign of fixing by habit, not by what the numbers say.
+  - EQ mostly cuts. A high-pass on every part that doesn't carry the low end, and on the reverb and
+    delay returns too (around 150 to 200 Hz), keeps the bottom clear. A part that needs more than three
+    or four bands, or more than 4 dB in one, has the wrong sound or the wrong octave: fix that instead.
+    Boosting 2 to 5 kHz on several parts makes a mix harsh.
+  - Space: one or two shared reverbs, shorter when the mix gets cloudy; a delay in time with the song
+    often does a reverb's job with less blur.
+  - Genre habits worth knowing: in rock and metal the doubled rhythm guitars sit hard left and right
+    with a high-pass around 80 to 100 Hz, the kick and the bass share the low end between them (one
+    owns the sub, the other the band above), and the bass is louder than feels safe: a missing bass is
+    the usual fault of a home metal mix.
+  - No mix rescues a song whose timing, tuning or arrangement is wrong. When several rounds don't help,
+    go back to the parts: fewer playing at once, other octaves, another sound.
 - Fix, re-render, compare. Three to five rounds are normal for the mix alone.
 
 ## 6. Hand it over
