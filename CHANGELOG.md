@@ -5,6 +5,11 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Export music that repeats.** **Export audio** has a new choice, **At the end**: let reverbs and echoes
+  ring out (as before), **stop exactly at the end**, or **Loop**, which makes the file exactly as long as the
+  song and mixes what rings out after the end into its start, so it repeats without a gap or a cut-off
+  reverb (for game music and loops). Agents get the same as `export_audio`'s `ending`, and the command line
+  as `--render ... --loop`. See [Exporting audio](docs/user/export.md#music-that-repeats-loops).
 - **Agents can use checkpoints.** A connected coding agent can now make a checkpoint before a big change or
   for each version of a mix (`create_checkpoint`), list them, say what differs between two
   (`compare_checkpoints`), switch to one, and rename or remove one. A switch is refused while the project has

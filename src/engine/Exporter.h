@@ -1,5 +1,7 @@
 #pragma once
 
+#include <atomic>
+
 #include <optional>
 #include <set>
 
@@ -48,6 +50,18 @@ struct ExportSettings
         then end shortly after the last sound. */
     double tailSeconds = 2.0;
     double maxTailSeconds = 0.0;
+
+    /** What the files do where the song ends. */
+    enum class Ending
+    {
+        ringOut, // the tail above
+        cut,     // nothing after the song's end: the files are exactly as long as the song
+        loop     // exactly as long as the song, with what rings out after the end mixed into the start, so the
+                 // file repeats without a gap or a cut-off reverb (the tail above is what is mixed in)
+    };
+    Ending ending = Ending::ringOut;
+    /** "ringOut", "cut" or "loop", as scripts and agents name them (nothing for another word). */
+    static std::optional<Ending> endingNamed (const juce::String&);
     /** The longest tail the Export dialog lets ring out. */
     static constexpr double ringOutSeconds = 15.0;
 
@@ -158,6 +172,7 @@ private:
         std::set<model::InsertId> unheard; // playing only to feed sidechains
         std::vector<Stem> stems;
         juce::int64 shortestSamples = 0; // the song and the shortest tail: the files are at least this long
+        juce::int64 songSamples = 0;     // the song (or pattern) alone
     };
 
     void renderStep();
@@ -171,6 +186,9 @@ private:
     /** Cuts the step's WAVs (the mix and its stems) to the same length: once the last of them falls silent,
         between the shortest and the longest tail. Render thread. */
     juce::String trimTail (Step&);
+    /** Ending::loop: mixes what the step's WAVs hold after the song's end into their start, and cuts them to
+        the song's length. Render thread. */
+    juce::String wrapTail (Step&);
     void stepFinished (const juce::String& error);
     void finish (const Result&);
     /** Deletes the step's scratch files (the WAVs encoded from). */
@@ -186,7 +204,8 @@ private:
     std::vector<juce::File> plannedFiles;
     juce::StringArray leftOut; // plugins that crashed during a render, "Crash Test on 1 Tone"
     size_t current = 0;
-    juce::int64 firstStepSamples = 0; // the first render's length after trimTail: the later ones are as long
+    juce::int64 firstStepSamples = 0;     // the first render's length after trimTail: the later ones are as long
+    std::atomic<float> loopPeak { 0.0f }; // Ending::loop: the mix's loudest sample where the ring-out is mixed in
     bool running = false, cancelRequested = false;
     double startedMs = 0.0;
 

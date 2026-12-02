@@ -15,12 +15,14 @@ or the pattern is), the window says so before asking for a file name.
 | Export | **The song** (everything in the playlist, from the start to the end of the last clip), or **the current pattern** (once, as pattern mode plays it). |
 | Format | **WAV 16-bit** (CD quality, with dither), **WAV 24-bit**, **WAV 32-bit float** (for further mixing), **FLAC** (lossless like WAV, about half the size), **MP3 320 or 192 kbit/s**, **Opus 160 kbit/s** (small files that sound very good), **AAC (M4A) 256 kbit/s** (for Apple devices and some video sites). |
 | Sample rate | 44.1 kHz or 48 kHz. |
+| At the end | **Let reverbs and echoes ring out** (the usual), **Stop exactly at the end**, or **Loop** (see [Loops](#music-that-repeats-loops)). |
 | Stems | Also export **one file per mixer insert**, for mixing elsewhere or sharing parts. |
 | Play while exporting | Hear the song while it is exported (see below). |
 
 - After the end of the song, the export keeps going while reverbs, echoes and long notes ring out: at
   least two seconds, and until the sound has died away, at most 15 seconds (an echo that never fades, or
   an instrument that keeps droning, stops there). The file ends a moment after the last sound.
+  This is **Let reverbs and echoes ring out**, the usual choice under **At the end**.
 - Stems go in a folder next to the main file: exporting `My song.wav` also writes
   `My song stems/01 Drums.wav`, `My song stems/02 Bass.wav` and so on, numbered like the mixer.
 - A stem is the insert's own output, with its effects and fader: what that insert plays into the
@@ -55,11 +57,33 @@ or the pattern is), the window says so before asking for a file name.
 - MP3, Opus and AAC files get the project's name as their title tag.
 - When it is done, **Show in folder** opens the folder in your file manager.
 
+## Music that repeats (loops)
+
+Music for a game, a menu or a video background plays over and over. Exported the usual way it has a few
+seconds of ring-out at the end, so it doesn't repeat in time. Cutting that off makes the reverb stop dead
+at the join. **At the end** has two choices for this:
+
+- **Stop exactly at the end:** the file is exactly as long as the song, to the sample. Whatever was still
+  ringing is cut off.
+- **Loop: mix the ring-out into the start:** the file is exactly as long as the song too, and the reverbs
+  and echoes that ring on after the end are mixed into its beginning. Played on repeat, the end runs into the
+  start as if the song had been playing all along. Played once, it starts with that ring-out, so use this
+  only for music that repeats.
+
+If the song is already loud at its start, the added ring-out can push it over full scale there. Spinus says so
+after the export, with how far over: lower the Master by that much and export again (WAV 32-bit float never
+clips).
+
+The stems get the same ending as the main file. For a loop without any gap, export **WAV** or **FLAC**: MP3,
+Opus and AAC files add a few milliseconds of silence of their own that some players don't skip. **Loop** can't
+be combined with **Play while exporting**.
+
 ## Play while exporting
 
 Tick **Play while exporting (in real time)** to hear the song as it is saved, the way it would sound
 on a recording: Spinus plays it once from the start through your speakers, and what the Master puts out
-is saved, with two seconds at the end for reverbs to ring out. It takes as long as the song.
+is saved, with two seconds at the end for reverbs to ring out (none with **Stop exactly at the end**). It
+takes as long as the song.
 
 - Changes you make while it plays (moving a fader, turning a knob) are in the file, like a live mix.
   Muting the Master silences the file too.
