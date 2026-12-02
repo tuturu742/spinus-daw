@@ -5,6 +5,10 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **The songwriter skill mixes more gently.** It now tells an agent to balance levels first, to keep
+  compression light (about 2:1, no limiters on single parts), and not to chase a reference song's loudness
+  or loudness range, only its tone, width and balance. In listening tests the less squeezed mixes were the
+  ones preferred.
 - **The agent skills teach choosing sounds and movement.** The songwriter skill now tells an agent to search
   and compare several sounds for every part (`find_sounds`, which it never mentioned), to check each pick by
   the render's numbers, and to get movement from devices: arpeggiate, strum and humanize note tools
