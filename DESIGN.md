@@ -690,7 +690,9 @@ can work on the open project while the user watches and listens.
     them (`Host::projects`, `openProject`...; MainView without message boxes): `save_project` (an untitled
     project needs a name: a new folder in the Browser's first folder of projects, or in `folder`: one of the
     Browser's folders of projects or a folder inside one, made if missing, at most 4 deep, never inside a
-    project; `Host::projectFolders`), `list_projects` (the
+    project; `Host::projectFolders`; on a saved project another name or a folder is File › Save as: a new
+    project beside the open one or in `folder`, `ProjectDocument::saveAs`, owner request 2026-12-02 after an
+    agent could not keep the first take of a song it was asked to rework), `list_projects` (the
     Browser's `ProjectList`), `open_project` (only a project listed there) and `new_project`. Checkpoints (§7.3), when the host gives the document (`Host::document`): `list_checkpoints`, `create_checkpoint`, `switch_checkpoint` (refused while the project has changes that are in no checkpoint, unless `discard`), `compare_checkpoints` (`project::describeDifferences`), `rename_checkpoint` and `remove_checkpoint`. Opening and
     starting are refused while the project has unsaved changes (`ProjectDocument::hasUnsavedChanges`), so an
     agent never discards the user's work; they aren't undo steps, and the agent that did it has seen the new
