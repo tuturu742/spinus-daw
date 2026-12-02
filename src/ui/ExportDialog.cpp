@@ -14,6 +14,7 @@ namespace
 // Format menu IDs; MP3 bit rates are their own entries.
 constexpr int wav16Id = 1, wav24Id = 2, wav32Id = 3, mp3_320Id = 4, mp3_192Id = 5, flacId = 6, opusId = 7, aacId = 8;
 constexpr int songId = 1, patternId = 2;
+constexpr int ringOutId = 1, cutId = 2, loopId = 3;
 } // namespace
 
 ExportDialog::ExportDialog (Session& s) : session (s)
@@ -53,6 +54,15 @@ ExportDialog::ExportDialog (Session& s) : session (s)
     rate.setSelectedId (juce::roundToInt (session.getProject().settings.sampleRate) == 44100 ? 44100 : 48000,
                         juce::dontSendNotification);
 
+    endingLabel.setText ("At the end", juce::dontSendNotification);
+    ending.addItem ("Let reverbs and echoes ring out", ringOutId);
+    ending.addItem ("Stop exactly at the end", cutId);
+    ending.addItem ("Loop: mix the ring-out into the start", loopId);
+    ending.setSelectedId (ringOutId, juce::dontSendNotification);
+    ending.setTooltip ("Ring out: the file goes on until the sound has died away. Stop: the file is exactly as "
+                       "long as the song. Loop: also exactly as long, with what rings out after the end mixed "
+                       "into the start, so the file repeats without a gap (for game music and loops)");
+
     status.setJustificationType (juce::Justification::topLeft);
     status.setText (getMissingEncoderText (mp3Available, aacAvailable, getSystem()), juce::dontSendNotification);
 
@@ -69,14 +79,15 @@ ExportDialog::ExportDialog (Session& s) : session (s)
                           "and what you hear is saved (the song only, at the sound card's sample rate, no stems)");
     playAlong.onClick = [this] { updateEnablement(); };
 
-    for (juce::Component* c : std::initializer_list<juce::Component*> {
-             &whatLabel, &formatLabel, &rateLabel, &what, &format, &rate, &stems, &playAlong, &exportButton, &status })
+    for (juce::Component* c :
+         std::initializer_list<juce::Component*> { &whatLabel, &formatLabel, &rateLabel, &endingLabel, &what, &format,
+                                                   &rate, &ending, &stems, &playAlong, &exportButton, &status })
         addAndMakeVisible (c);
     addChildComponent (cancelButton);
     addChildComponent (showButton);
     addChildComponent (progressBar);
 
-    setSize (440, 290);
+    setSize (440, 324);
     session.addChangeListener (this); // the current pattern can change while the window is open
 }
 
@@ -218,6 +229,16 @@ void ExportDialog::setPlayWhileExporting (bool on)
     updateEnablement();
 }
 
+void ExportDialog::setEnding (engine::ExportSettings::Ending e)
+{
+    using Ending = engine::ExportSettings::Ending;
+    ending.setSelectedId (e == Ending::cut    ? cutId
+                          : e == Ending::loop ? loopId
+                                              : ringOutId,
+                          juce::dontSendNotification);
+    updateEnablement();
+}
+
 void ExportDialog::setExportPattern (bool on)
 {
     what.setSelectedId (on ? patternId : songId, juce::dontSendNotification);
@@ -253,6 +274,9 @@ engine::ExportSettings ExportDialog::getSettings() const
         s.format = Format::wav24;
         break;
     }
+    s.ending = ending.getSelectedId() == cutId    ? engine::ExportSettings::Ending::cut
+               : ending.getSelectedId() == loopId ? engine::ExportSettings::Ending::loop
+                                                  : engine::ExportSettings::Ending::ringOut;
     s.sampleRate = (double)rate.getSelectedId();
     s.stems = stems.getToggleState();
     if (what.getSelectedId() == patternId)
@@ -435,11 +459,15 @@ void ExportDialog::updateEnablement()
 {
     const bool busy = isExporting();
     for (juce::Component* c :
-         std::initializer_list<juce::Component*> { &what, &format, &rate, &stems, &playAlong, &exportButton })
+         std::initializer_list<juce::Component*> { &what, &format, &rate, &ending, &stems, &playAlong, &exportButton })
         c->setEnabled (! busy);
-    // Playing along: the song, at the sound card's rate, without stems.
+    // Playing along: the song, at the sound card's rate, without stems, and not as a loop (the ring-out is
+    // mixed into the start afterwards, which what plays live can't have).
+    ending.setItemEnabled (loopId, ! playAlong.getToggleState());
     if (playAlong.getToggleState())
     {
+        if (ending.getSelectedId() == loopId)
+            ending.setSelectedId (ringOutId, juce::dontSendNotification);
         what.setSelectedId (songId, juce::dontSendNotification);
         for (juce::Component* c : std::initializer_list<juce::Component*> { &what, &rate, &stems })
             c->setEnabled (false);
@@ -462,6 +490,7 @@ void ExportDialog::resized()
     row (whatLabel, what);
     row (formatLabel, format);
     row (rateLabel, rate);
+    row (endingLabel, ending);
     stems.setBounds (area.removeFromTop (24).withTrimmedLeft (96));
     playAlong.setBounds (area.removeFromTop (24).withTrimmedLeft (96));
     area.removeFromTop (12);

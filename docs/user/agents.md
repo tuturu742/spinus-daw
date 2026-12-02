@@ -250,7 +250,8 @@ A drum kit's keys come with their names when the kit's own key map gives them: a
 
 An agent exports the song with `export_audio`, as **File › Export** does: the whole song or one pattern, in
 WAV (16, 24 or 32-bit), FLAC, MP3, Opus or AAC, with reverbs and echoes ringing out, and with stems if asked
-(a file per mixer track). The file goes in the project's folder, so the project must be saved first; a file
+(a file per mixer track). It can also stop exactly at the song's end, or make a
+[loop](export.md#music-that-repeats-loops) for music that repeats (`ending`). The file goes in the project's folder, so the project must be saved first; a file
 already there is replaced only when the agent says so. This works with Spinus's AI off.
 
 ## What an agent can't do

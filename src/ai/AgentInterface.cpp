@@ -1154,8 +1154,9 @@ juce::var AgentInterface::nativeTools() const
     tools.add (tool (
         "export_audio",
         "Export the song as File > Export does, to a file in the project's folder (the project must be saved): the "
-        "whole song, or one pattern, with reverbs and echoes ringing out; with stems, also a file per mixer insert "
-        "beside it. Answers with the files made, when the export is done (it takes as long as rendering the song). "
+        "whole song, or one pattern, with reverbs and echoes ringing out ('ending' says otherwise: 'loop' for music "
+        "that repeats, as in a game); with stems, also a file per mixer insert beside it. Answers with the files "
+        "made, when the export is done (it takes as long as rendering the song). "
         "An existing file is replaced only with 'replace'.",
         schema (
             { { "name", property ("string", "The file's name without folders (the song's title when left out); the "
@@ -1167,6 +1168,15 @@ juce::var AgentInterface::nativeTools() const
               { "stems", property ("boolean", "Also a file per mixer insert") },
               { "pattern", property ("integer", "Export only this pattern (its id, as song_summary shows it)") },
               { "sampleRate", property ("integer", "44100 or 48000 (the project's when left out)") },
+              { "ending",
+                object ({ { "type", "string" },
+                          { "enum", juce::Array<juce::var> { "ringOut", "cut", "loop" } },
+                          { "description",
+                            "What the file does where the song ends. ringOut (when left out): it goes on until "
+                            "reverbs and echoes have died away, 2 to 15 seconds. cut: it stops exactly at the "
+                            "song's end. loop: exactly as long as the song too, with what rings out after the "
+                            "end mixed into the start, so the file repeats without a gap or a cut-off reverb "
+                            "(wav and flac repeat exactly; mp3, opus and aac add a short silence of their own)" } }) },
               { "replace", property ("boolean", "Replace files already there (false when left out)") } }),
         Does::adds));
     tools.add (
@@ -2850,6 +2860,13 @@ void AgentInterface::exportAudio (const juce::var& arguments, const ToolReply& r
         return reply (text ("Not exported: 'sampleRate' is 44100 or 48000.", true));
     settings.sampleRate = (double)rate;
     settings.stems = (bool)arguments["stems"];
+    if (arguments.hasProperty ("ending"))
+    {
+        const auto ending = engine::ExportSettings::endingNamed (arguments["ending"].toString());
+        if (! ending)
+            return reply (text ("Not exported: 'ending' is one of ringOut, cut, loop.", true));
+        settings.ending = *ending;
+    }
     if (arguments.hasProperty ("pattern"))
     {
         const model::PatternId pattern { (uint32_t)(int)arguments["pattern"] };

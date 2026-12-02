@@ -30,6 +30,7 @@ public:
     void setStems (bool);
     void setExportPattern (bool); // false: the song
     void setPlayWhileExporting (bool);
+    void setEnding (engine::ExportSettings::Ending);
     bool isPlayingWhileExporting() const { return playAlong.getToggleState(); }
     engine::ExportSettings getSettings() const;
 
@@ -76,8 +77,8 @@ private:
     void updateEnablement();
 
     Session& session;
-    juce::Label whatLabel, formatLabel, rateLabel, status;
-    juce::ComboBox what, format, rate;
+    juce::Label whatLabel, formatLabel, rateLabel, endingLabel, status;
+    juce::ComboBox what, format, rate, ending;
     juce::ToggleButton stems { "Also export stems (one file per mixer insert)" };
     juce::ToggleButton playAlong { "Play while exporting (in real time)" };
     juce::TextButton exportButton { "Export..." }, cancelButton { "Cancel" }, showButton { "Show in folder" };

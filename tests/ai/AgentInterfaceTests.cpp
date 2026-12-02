@@ -1942,6 +1942,19 @@ TEST_CASE ("export_audio writes the song to the project's folder, and replaces a
     CHECK_FALSE ((bool)f.call (id, "export_audio",
                                object ({ { "name", "Mix" }, { "format", "wav16" }, { "replace", true } }))["isError"]);
     CHECK ((bool)f.call (id, "export_audio", object ({ { "name", "../Mix" } }))["isError"]);
+    CHECK ((bool)f.call (id, "export_audio", object ({ { "name", "Other" }, { "ending", "fade" } }))["isError"]);
+
+    // As a loop, or cut at the end: exactly as long as the song (a bar at 120 BPM, two seconds).
+    for (auto ending : { "loop", "cut" })
+    {
+        const auto looped = f.call (id, "export_audio", object ({ { "name", ending }, { "ending", ending } }));
+        INFO (said (looped));
+        REQUIRE_FALSE ((bool)looped["isError"]);
+        std::unique_ptr<juce::AudioFormatReader> reader (
+            formats.createReaderFor (f.openFolder.getChildFile (juce::String (ending) + ".wav")));
+        REQUIRE (reader != nullptr);
+        CHECK (reader->lengthInSamples == juce::roundToInt (2.0 * reader->sampleRate));
+    }
     CHECK ((bool)f.call (id, "export_audio", object ({ { "format", "ogg" } }))["isError"]);
     CHECK ((bool)f.call (id, "export_audio", object ({ { "pattern", 9999 } }))["isError"]);
 }

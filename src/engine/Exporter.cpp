@@ -325,10 +325,15 @@ void ExportJob::startRender()
         range = { te::TimePosition(), ticksToTime (*edit, (double)end) };
     }
     // Rendered with the longest tail; finishFiles cuts it once everything has rung out.
-    step.shortestSamples = te::toSamples (range.getLength(), settings.sampleRate) +
-                           (juce::int64)(settings.tailSeconds * settings.sampleRate);
-    range = range.withEnd (range.getEnd() +
-                           te::TimeDuration::fromSeconds (juce::jmax (settings.tailSeconds, settings.maxTailSeconds)));
+    // Ending::cut renders no tail; Ending::loop renders it and wrapTail mixes it into the start.
+    using Ending = ExportSettings::Ending;
+    step.songSamples = te::toSamples (range.getLength(), settings.sampleRate);
+    step.shortestSamples =
+        step.songSamples +
+        (settings.ending == Ending::ringOut ? (juce::int64)(settings.tailSeconds * settings.sampleRate) : 0);
+    if (settings.ending != Ending::cut)
+        range = range.withEnd (range.getEnd() + te::TimeDuration::fromSeconds (
+                                                    juce::jmax (settings.tailSeconds, settings.maxTailSeconds)));
 
     if (step.file != juce::File())
     {
@@ -451,7 +456,10 @@ juce::String ExportJob::finishFiles (Step& step)
     for (auto& stem : step.stems)
         if (stem.capture != nullptr && ! stem.capture->finish() && error.isEmpty())
             error = "Could not write " + stem.file.getFileName() + ".";
-    if (error.isEmpty() && settings.maxTailSeconds > settings.tailSeconds)
+    if (error.isEmpty() && settings.ending == ExportSettings::Ending::loop)
+        error = wrapTail (step);
+    else if (error.isEmpty() && settings.ending == ExportSettings::Ending::ringOut &&
+             settings.maxTailSeconds > settings.tailSeconds)
         error = trimTail (step);
     if (error.isNotEmpty() || ! isEncoded (settings.format))
         return error;
@@ -570,6 +578,94 @@ juce::String ExportJob::trimTail (Step& step)
 
     for (auto& file : files)
         if (const auto error = shortenWav (file, keep); error.isNotEmpty())
+            return error;
+    return {};
+}
+
+namespace
+{
+/** Rewrites a WAV as its first `length` samples with everything after them mixed in from the start again (as
+    often as it takes, when more follows than `length`). */
+juce::String wrapWav (const juce::File& file, juce::int64 length)
+{
+    const auto wrapped = file.getSiblingFile ("." + file.getFileName() + ".part");
+    {
+        juce::WavAudioFormat wav;
+        std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (new juce::FileInputStream (file), true));
+        if (reader == nullptr)
+            return "Could not read the rendered audio.";
+        if (length <= 0 || reader->lengthInSamples <= length)
+            return {};
+        const auto channels = (int)reader->numChannels;
+        constexpr int block = 65536;
+        juce::AudioBuffer<float> buffer (channels, block);
+
+        // What follows the song, folded onto as much of its start as it covers.
+        const auto after = reader->lengthInSamples - length;
+        juce::AudioBuffer<float> tail (channels, (int)std::min<juce::int64> (after, length));
+        tail.clear();
+        for (juce::int64 done = 0; done < after;)
+        {
+            const auto count = (int)std::min<juce::int64> (block, after - done);
+            reader->read (&buffer, 0, count, length + done, true, true);
+            for (int i = 0; i < count;)
+            {
+                const auto at = (int)((done + i) % length);
+                const auto run = std::min (count - i, tail.getNumSamples() - at);
+                for (int c = 0; c < channels; ++c)
+                    tail.addFrom (c, at, buffer, c, i, run);
+                i += run;
+            }
+            done += count;
+        }
+
+        wrapped.deleteFile();
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (wrapped);
+        using SampleFormat = juce::AudioFormatWriterOptions::SampleFormat;
+        auto writer = wav.createWriterFor (stream, juce::AudioFormatWriterOptions()
+                                                       .withSampleRate (reader->sampleRate)
+                                                       .withNumChannels (channels)
+                                                       .withBitsPerSample ((int)reader->bitsPerSample)
+                                                       .withSampleFormat (reader->usesFloatingPointData
+                                                                              ? SampleFormat::floatingPoint
+                                                                              : SampleFormat::integral));
+        bool ok = writer != nullptr;
+        for (juce::int64 done = 0; ok && done < length;)
+        {
+            const auto count = (int)std::min<juce::int64> (block, length - done);
+            reader->read (&buffer, 0, count, done, true, true);
+            if (done < tail.getNumSamples())
+            {
+                const auto run = (int)std::min<juce::int64> (count, tail.getNumSamples() - done);
+                for (int c = 0; c < channels; ++c)
+                    buffer.addFrom (c, 0, tail, c, (int)done, run);
+            }
+            ok = writer->writeFromAudioSampleBuffer (buffer, 0, count);
+            done += count;
+        }
+        writer = nullptr;
+        if (! ok)
+        {
+            wrapped.deleteFile();
+            return "Could not write " + file.getFileName() + ".";
+        }
+    }
+    if (! wrapped.moveFileTo (file))
+    {
+        wrapped.deleteFile();
+        return "Could not write " + file.getFileName() + ".";
+    }
+    return {};
+}
+} // namespace
+
+juce::String ExportJob::wrapTail (Step& step)
+{
+    if (step.file != juce::File())
+        if (const auto error = wrapWav (step.renderTo, step.songSamples); error.isNotEmpty())
+            return error;
+    for (auto& stem : step.stems)
+        if (const auto error = wrapWav (stem.wav, step.songSamples); error.isNotEmpty())
             return error;
     return {};
 }
@@ -830,6 +926,17 @@ Ticks ExportJob::getSongEnd (const Project& p)
         if (! clip.muted && ! std::holds_alternative<AutomationClip> (clip.content))
             end = std::max (end, clip.start + clip.length);
     return end;
+}
+
+std::optional<ExportSettings::Ending> ExportSettings::endingNamed (const juce::String& name)
+{
+    if (name == "ringOut")
+        return Ending::ringOut;
+    if (name == "cut")
+        return Ending::cut;
+    if (name == "loop")
+        return Ending::loop;
+    return std::nullopt;
 }
 
 juce::String ExportSettings::extensionFor (Format f)

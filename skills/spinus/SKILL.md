@@ -103,6 +103,12 @@ off or making a new token. Several agents can be connected at once, each in its 
   opened another project.
 - `play`: plays bars (`"9-16"`) or a section by its marker name (`"Chorus"`, `"Chorus 2"` for the second) for
   the user to hear, looped. It sets the song's loop region and song mode. `stop` stops it.
+- `export_audio`: writes the song (or one `pattern`) into the project's folder as File > Export does: `name`,
+  `format` (`wav16`, `wav24`, `wav32`, `flac`, `mp3`, `opus`, `aac`), `stems`, `replace`. The project must be
+  saved. `ending` says what happens where the song ends: `ringOut` (the default) lets reverbs die away,
+  2 to 15 seconds; `cut` stops exactly at the end; `loop` is exactly as long as the song with the ring-out
+  mixed into the start. Use `loop` with `wav` or `flac` whenever the music is meant to repeat (a game, a menu).
+  Allow as long as the song takes to render before the answer comes.
 - `save_project`: saves the open project. An untitled one needs `name`: it's saved as a new project of that name
   in the first of the user's folders of projects, or in `folder`: one of those folders or a folder inside one,
   made if it isn't there (`"Album/Act 1"` is inside the first). Keep an album's songs together that way.
@@ -168,7 +174,7 @@ A good loop:
 | `spinus --describe <device>` / `--describe all` | Each device's setting IDs, values at 0/0.25/0.5/0.75/1, `choices`, presets, Drum Machine pads and kits. The last line, `notInstalled`, lists free plugins not yet downloaded. |
 | `spinus --run <script.json> [--open <project>] --save <folder>` | Runs a script's steps and saves a project. Without `--save` it's a dry run. It stops at the first failing step and saves nothing, unless you pass `--keep-going`. |
 | `spinus --check <project>` | What the project holds, `used` per channel, `unusedChannels`, and `problems` (missing plugins or files). Exit code 0 = fine, 3 = something missing, 1 = won't open. |
-| `spinus --render <project> --out <file> [--stems <folder>] [--tail <s>]` | Renders WAV, FLAC, Opus or MP3 (by the file's extension). Prints `seconds`, `lufs`, `soundingSeconds` and `truePeakDb` for the mix and each stem. |
+| `spinus --render <project> --out <file> [--stems <folder>] [--tail <s>] [--loop]` | Renders WAV, FLAC, Opus or MP3 (by the file's extension). `--tail 0` stops exactly at the song's end; `--loop` also mixes the ring-out into the start, for music that repeats. Prints `seconds`, `lufs`, `soundingSeconds` and `truePeakDb` for the mix and each stem. |
 | `spinus --songs` / `--song <name>` | The reference songs analyzed so far, and what was measured of one: tempo and bar starts, key, loudness, sections, chords per bar, drum groove, each part's range and how busy it is. |
 | `spinus --analyze <song or folder>` | Analyzes songs as references (minutes each; needs AI on in Spinus) and keeps them for `--song`. |
 
