@@ -885,7 +885,7 @@ juce::var measureFile (const juce::File& file)
 }
 
 int render (Session& session, const juce::File& audioFolder, const juce::File& out, const juce::File& stems,
-            double tailSeconds, const Say& say)
+            double tailSeconds, const Say& say, bool loop)
 {
     const auto extension = out.getFileExtension().toLowerCase();
     engine::ExportSettings settings;
@@ -916,6 +916,8 @@ int render (Session& session, const juce::File& audioFolder, const juce::File& o
     wavSettings.format = engine::ExportSettings::Format::wav24;
     wavSettings.stems = stems != juce::File();
     wavSettings.tailSeconds = tailSeconds;
+    if (loop) // as long as the song, the ring-out mixed into the start
+        wavSettings.ending = engine::ExportSettings::Ending::loop;
     wavSettings.audioFolder = audioFolder;
     std::optional<engine::ExportJob::Result> result;
     auto job = session.createExportJob (mixWav, wavSettings, [&] (const engine::ExportJob::Result& r) { result = r; });
@@ -984,6 +986,7 @@ const std::map<juce::String, bool>& knownOptions()
         { "--out", true },
         { "--stems", true },
         { "--tail", true },
+        { "--loop", false },
         { "--describe", true },
         { "--commands", false },
         { "--self-test", false },
@@ -1014,8 +1017,10 @@ juce::String usage()
            "  spinus --run <script.json> [--open <project>] [--save <folder>] [--keep-going]\n"
            "                                              Run a script of commands; without --save, a dry run\n"
            "  spinus --check <project>                   What a project holds, and what is missing here\n"
-           "  spinus --render <project> --out <file.wav|.flac|.opus|.mp3> [--stems <folder>] [--tail <seconds>]\n"
-           "                                              Render the song (and one file per mixer insert)\n"
+           "  spinus --render <project> --out <file.wav|.flac|.opus|.mp3> [--stems <folder>]\n"
+           "                  [--tail <seconds>] [--loop]\n"
+           "                                              Render the song (and one file per mixer insert); --loop\n"
+           "                                              mixes the ring-out into the start, for music that repeats\n"
            "  spinus --describe <device>|all             A device's settings, choices, presets, pads and kits\n"
            "  spinus --presets <project> [--device <id>] [--find <words>]\n"
            "                                              The presets device.loadPreset can load on its devices\n"

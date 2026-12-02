@@ -325,6 +325,15 @@ TEST_CASE ("The Export dialog exports and says where the files went", "[ui][expo
     dialog.setStems (true);
     CHECK (dialog.getSettings().format == ExportSettings::Format::wav16);
     CHECK (dialog.getSettings().maxTailSeconds == Catch::Approx (ExportSettings::ringOutSeconds)); // tails ring out
+    CHECK (dialog.getSettings().ending == ExportSettings::Ending::ringOut);
+    dialog.setEnding (ExportSettings::Ending::loop);
+    CHECK (dialog.getSettings().ending == ExportSettings::Ending::loop);
+    dialog.setPlayWhileExporting (true); // what plays live can't be a loop
+    CHECK (dialog.getSettings().ending == ExportSettings::Ending::ringOut);
+    dialog.setEnding (ExportSettings::Ending::cut);
+    CHECK (dialog.getSettings().ending == ExportSettings::Ending::cut);
+    dialog.setPlayWhileExporting (false);
+    dialog.setEnding (ExportSettings::Ending::ringOut);
     CHECK (! dialog.getSettings().pattern.has_value());
 
     dialog.startExport (folder.getFile().getChildFile ("My song.wav"));
@@ -1187,12 +1196,16 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
     juce::TemporaryFile scratch;
     const auto& folder = scratch.getFile();
     REQUIRE (folder.createDirectory());
-    auto exportSong = [&] (const juce::String& name, bool stems)
+    juce::String warning; // of the last export
+    auto format = ExportSettings::Format::wav32Float;
+    auto exportSong =
+        [&] (const juce::String& name, bool stems, ExportSettings::Ending ending = ExportSettings::Ending::ringOut)
     {
         ExportSettings settings;
-        settings.format = ExportSettings::Format::wav32Float;
+        settings.format = format;
         settings.maxTailSeconds = ExportSettings::ringOutSeconds; // as the Export dialog asks
         settings.stems = stems;
+        settings.ending = ending;
         std::optional<ExportJob::Result> result;
         auto job = session.createExportJob (folder.getChildFile (name), settings,
                                             [&] (const ExportJob::Result& r) { result = r; });
@@ -1202,12 +1215,13 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
         REQUIRE (result.has_value());
         INFO (result->error);
         REQUIRE (result->ok);
+        warning = result->warning;
         return result->files;
     };
     struct Sound
     {
         double seconds = 0, lastSound = 0;
-        float endRms = 0;
+        float startRms = 0, endRms = 0;
     };
     auto measure = [] (const juce::File& file)
     {
@@ -1219,6 +1233,7 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
         Sound s;
         s.seconds = audio.getNumSamples() / reader->sampleRate;
         const auto last = (int)(0.25 * reader->sampleRate);
+        s.startRms = audio.getRMSLevel (0, 0, last);
         s.endRms = audio.getRMSLevel (0, audio.getNumSamples() - last, last);
         for (int i = audio.getNumSamples(); --i >= 0;)
             if (std::abs (audio.getSample (0, i)) > 1.0e-4f || std::abs (audio.getSample (1, i)) > 1.0e-4f)
@@ -1239,9 +1254,45 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
     CHECK (mix.seconds - mix.lastSound < 0.5);
     CHECK (stem.seconds == Catch::Approx (mix.seconds)); // the stems are as long as the mix
 
+    // Stopped exactly at the end: as long as the song (one bar, 2 s), its start silent (the note comes late).
+    const auto cut = measure (exportSong ("Cut", false, ExportSettings::Ending::cut)[0]);
+    CHECK (cut.seconds == Catch::Approx (2.0).margin (0.0001));
+    CHECK (cut.startRms < 1.0e-4f);
+    CHECK (mix.startRms < 1.0e-4f);
+
+    // As a loop: as long as the song too, and the echoes that rang out after the end are at its start, in the
+    // mix and in the stems.
+    files = exportSong ("Loop", true, ExportSettings::Ending::loop);
+    REQUIRE (files.size() == 2);
+    const auto loop = measure (files[0]), loopStem = measure (files[1]);
+    CHECK (loop.seconds == Catch::Approx (2.0).margin (0.0001));
+    CHECK (loopStem.seconds == Catch::Approx (2.0).margin (0.0001));
+    CHECK (loop.startRms > 0.01f);
+    CHECK (loopStem.startRms > 0.01f);
+    CHECK (warning.isEmpty());
+
     // An echo that never dies away stops 15 s after the song.
     run ("device.setParameters", R"({"device": )" + delay.toString() + R"(, "values": {"feedback": 1.0, "mix": 0.5}})");
     CHECK (measure (exportSong ("Endless", false)[0]).seconds == Catch::Approx (2.0 + 15.0).margin (0.01));
+
+    // That endless echo as a loop: 15 s of it land on the song's two, well over full scale with the Master up.
+    // Said for a file that clips there, not for 32-bit float (which holds it).
+    run ("insert.set", R"({"insert": 1, "volumeDb": 6.0})");
+    run ("insert.set", R"({"insert": )" + made["insert"].toString() + R"(, "volumeDb": 6.0})");
+    setNotes (R"({"start": 3360, "length": 480, "pitch": 48, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 55, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 60, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 64, "velocity": 1.0},
+                 {"start": 3360, "length": 480, "pitch": 67, "velocity": 1.0})");
+    exportSong ("Loud loop", false, ExportSettings::Ending::loop);
+    CHECK (warning.isEmpty());
+    format = ExportSettings::Format::wav24;
+    exportSong ("Loud loop 24", false, ExportSettings::Ending::loop);
+    INFO (warning);
+    CHECK (warning.contains ("dB over full scale"));
+    format = ExportSettings::Format::wav32Float;
+    run ("insert.set", R"({"insert": 1, "volumeDb": 0.0})");
+    run ("insert.set", R"({"insert": )" + made["insert"].toString() + R"(, "volumeDb": 0.0})");
 
     // A song ending in silence keeps the two seconds after it.
     run ("insert.removeEffect", R"({"device": )" + delay.toString() + "}");

@@ -188,7 +188,9 @@ Outside agents get the same in `song_summary`.
 `spinus --render <project> --out <file>` writes the song as WAV (24-bit), FLAC, Opus or MP3, by the file's
 extension. `--stems <folder>` also writes one file per mixer insert that has sound, straight into that
 folder, named by the insert's number and name (`04 Bass.opus`), in the same format. The mix and its stems
-come from one render. `--tail <seconds>` sets how long reverbs ring out after the end (2 by default).
+come from one render. `--tail <seconds>` sets how long reverbs ring out after the end (2 by default; 0 stops exactly at
+the end). `--loop` makes [music that repeats](export.md#music-that-repeats-loops): the files are exactly as long
+as the song, with the ring-out mixed into their start.
 
 It prints, for the mix and each stem:
 

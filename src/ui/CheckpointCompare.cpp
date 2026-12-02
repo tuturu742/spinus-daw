@@ -9,6 +9,14 @@ namespace
 {
 constexpr int nowId = 1, firstCheckpointId = 2;
 const char* const nowText = "The project as it is now";
+const char* const listenHint = "Listen plays a checkpoint without opening it. Keys 1 and 2 flip between the two; "
+                               "Space stops.";
+
+juce::String asTime (double seconds)
+{
+    const auto whole = (int)std::floor (juce::jmax (0.0, seconds));
+    return juce::String (whole / 60) + ":" + juce::String (whole % 60).paddedLeft ('0', 2);
+}
 } // namespace
 
 CheckpointCompare::CheckpointCompare (ProjectDocument& d, std::function<void (const project::Checkpoint&)> s)
@@ -40,6 +48,28 @@ CheckpointCompare::CheckpointCompare (ProjectDocument& d, std::function<void (co
         button->setTooltip ("Opens this checkpoint in the project, to hear it. Playback carries on where it was.");
     }
 
+    for (int side = 0; side < 2; ++side)
+    {
+        auto& button = side == 0 ? listenA : listenB;
+        addAndMakeVisible (button);
+        button.setTooltip ("Plays this checkpoint's sound without opening it (rendered the first time, which "
+                           "takes as long as an export). Click the other one's to flip between them.");
+        button.onClick = [this, side] { listenTo (side); };
+    }
+    position.setRange (0.0, 1.0);
+    position.setTooltip ("Where in the song the checkpoint plays: drag to jump");
+    position.onValueChange = [this]
+    {
+        if (position.isMouseButtonDown())
+            document.getCheckpointAudio().setPositionSeconds (position.getValue());
+    };
+    addChildComponent (position);
+    time.setJustificationType (juce::Justification::centredRight);
+    addChildComponent (time);
+    status.setMinimumHorizontalScale (0.8f);
+    addAndMakeVisible (status);
+    setWantsKeyboardFocus (true);
+
     list.setMultiLine (true);
     list.setReadOnly (true);
     list.setScrollbarsShown (true);
@@ -47,12 +77,99 @@ CheckpointCompare::CheckpointCompare (ProjectDocument& d, std::function<void (co
     addAndMakeVisible (list);
 
     document.addChangeListener (this);
+    document.getCheckpointAudio().addChangeListener (this);
     fill();
 }
 
-CheckpointCompare::~CheckpointCompare() { document.removeChangeListener (this); }
+CheckpointCompare::~CheckpointCompare()
+{
+    // Closing the window ends the listening (a render carries on: its file is kept for next time).
+    document.getCheckpointAudio().stop();
+    document.getCheckpointAudio().removeChangeListener (this);
+    document.removeChangeListener (this);
+}
 
-void CheckpointCompare::changeListenerCallback (juce::ChangeBroadcaster*) { fill(); }
+void CheckpointCompare::changeListenerCallback (juce::ChangeBroadcaster* source)
+{
+    if (source == &document)
+        fill();
+    else
+        updateListening();
+}
+
+void CheckpointCompare::listenTo (int side)
+{
+    auto& audio = document.getCheckpointAudio();
+    const auto checkpoint = chosen (side == 0 ? boxA : boxB);
+    if (! checkpoint)
+        return;
+    if (const auto playing = audio.getListening(); playing && *playing == *checkpoint)
+        audio.stop();
+    else if (const auto waiting = audio.getWaiting(); waiting && *waiting == *checkpoint)
+        audio.stopWaiting();
+    else
+        audio.listen (*checkpoint);
+    updateListening();
+}
+
+bool CheckpointCompare::keyPressed (const juce::KeyPress& key)
+{
+    if (key.getTextCharacter() == '1' || key.getTextCharacter() == '2')
+    {
+        // The key always plays its side (a second press doesn't stop: that is Space).
+        if (const auto checkpoint = chosen (key.getTextCharacter() == '1' ? boxA : boxB))
+            document.getCheckpointAudio().listen (*checkpoint);
+        return true;
+    }
+    if (key == juce::KeyPress::spaceKey &&
+        (document.getCheckpointAudio().getListening() || document.getCheckpointAudio().getWaiting()))
+    {
+        document.getCheckpointAudio().stop();
+        return true;
+    }
+    return false;
+}
+
+void CheckpointCompare::timerCallback() { updateListening(); }
+
+void CheckpointCompare::updateListening()
+{
+    auto& audio = document.getCheckpointAudio();
+    const auto listening = audio.getListening(), waiting = audio.getWaiting();
+    for (int side = 0; side < 2; ++side)
+    {
+        auto& button = side == 0 ? listenA : listenB;
+        const auto checkpoint = chosen (side == 0 ? boxA : boxB);
+        const bool sounds = checkpoint && listening && *listening == *checkpoint;
+        const bool waits = checkpoint && waiting && *waiting == *checkpoint;
+        button.setEnabled (checkpoint.has_value());
+        button.setButtonText (sounds ? "Stop" : waits ? "Wait..." : "Listen");
+        button.setToggleState (sounds, juce::dontSendNotification);
+    }
+
+    // Where it plays: shown once there is a sound to be somewhere in.
+    const auto length = audio.getLengthSeconds();
+    if (position.isVisible() != (length > 0.0))
+    {
+        position.setVisible (length > 0.0);
+        time.setVisible (length > 0.0);
+        resized();
+    }
+    if (length > 0.0 && ! position.isMouseButtonDown())
+    {
+        position.setRange (0.0, length);
+        position.setValue (juce::jmin (length, audio.getPositionSeconds()), juce::dontSendNotification);
+    }
+    time.setText (length > 0.0 ? asTime (audio.getPositionSeconds()) + " / " + asTime (length) : juce::String(),
+                  juce::dontSendNotification);
+    const auto said = audio.getStatus();
+    status.setText (said.isNotEmpty() ? said : juce::String (listenHint), juce::dontSendNotification);
+
+    if (audio.isPlaying() || audio.getRendering())
+        startTimerHz (10);
+    else
+        stopTimer();
+}
 
 juce::StringArray CheckpointCompare::getChoices() const
 {
@@ -134,6 +251,7 @@ void CheckpointCompare::compare()
 {
     hearA.setEnabled (chosen (boxA).has_value());
     hearB.setEnabled (chosen (boxB).has_value());
+    updateListening();
 
     if (boxA.getSelectedId() == boxB.getSelectedId())
     {
@@ -178,15 +296,26 @@ void CheckpointCompare::paint (juce::Graphics& g)
 void CheckpointCompare::resized()
 {
     auto area = getLocalBounds().reduced (12);
-    for (auto [label, box, button] : { std::tuple { &labelA, &boxA, &hearA }, std::tuple { &labelB, &boxB, &hearB } })
+    for (auto [label, box, button, listen] :
+         { std::tuple { &labelA, &boxA, &hearA, &listenA }, std::tuple { &labelB, &boxB, &hearB, &listenB } })
     {
         auto row = area.removeFromTop (28);
         label->setBounds (row.removeFromLeft (48));
         button->setBounds (row.removeFromRight (110));
         row.removeFromRight (8);
+        listen->setBounds (row.removeFromRight (76));
+        row.removeFromRight (8);
         box->setBounds (row);
         area.removeFromTop (8);
     }
+    if (position.isVisible())
+    {
+        auto row = area.removeFromTop (22);
+        time.setBounds (row.removeFromRight (96));
+        position.setBounds (row.withTrimmedLeft (44));
+    }
+    status.setBounds (area.removeFromTop (22));
+    area.removeFromTop (6);
     list.setBounds (area);
 }
 

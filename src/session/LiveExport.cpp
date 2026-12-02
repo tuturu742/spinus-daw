@@ -69,7 +69,9 @@ void LiveExport::start()
     // Four seconds of room: the writer thread empties it every few milliseconds.
     capture = std::make_shared<engine::OutputCapture> ((int)(rate * 4.0));
     songSamples = (juce::int64)(engine::ticksToTime (edit, (double)end).inSeconds() * rate);
-    capture->wanted.store (songSamples + (juce::int64)(settings.tailSeconds * rate));
+    // Stops at the song's end when asked (a loop's mixed-in ring-out needs the offline export).
+    const auto tail = settings.ending == engine::ExportSettings::Ending::cut ? 0.0 : settings.tailSeconds;
+    capture->wanted.store (songSamples + (juce::int64)(tail * rate));
 
     plugin = edit.getPluginCache().createNewPlugin (engine::OutputCapturePlugin::xmlTypeName, {});
     auto* capturer = dynamic_cast<engine::OutputCapturePlugin*> (plugin.get());

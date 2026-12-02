@@ -1,5 +1,7 @@
 #include "ProjectDocument.h"
 
+#include "CheckpointAudio.h"
+
 #include "commands/CommandRegistry.h"
 #include "core/Log.h"
 
@@ -35,6 +37,7 @@ ProjectDocument::ProjectDocument (Session& s, juce::File settingsFolder)
 
 ProjectDocument::~ProjectDocument()
 {
+    checkpointAudio = nullptr; // stops its render and its sound while the session is whole
     session.getHistory().removeListener (historyListener);
     closeCurrent();
 }
@@ -542,6 +545,13 @@ juce::Result ProjectDocument::createCheckpoint (const juce::String& name)
     markAtCheckpoint (made.getId());
     return noted ("Made the checkpoint " + made.name + " in", "make a checkpoint in", folder, started,
                   juce::Result::ok());
+}
+
+CheckpointAudio& ProjectDocument::getCheckpointAudio()
+{
+    if (checkpointAudio == nullptr)
+        checkpointAudio = std::make_unique<CheckpointAudio> (*this);
+    return *checkpointAudio;
 }
 
 juce::Result ProjectDocument::loadCheckpoint (const project::Checkpoint& checkpoint, project::ProjectData& result)
