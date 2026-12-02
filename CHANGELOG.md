@@ -5,6 +5,13 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Checkpoints: hear one against the other at once.** **Compare checkpoints** has a **Listen** button for
+  each side. It plays that checkpoint's sound without opening it, and clicking the other one flips to it at
+  the same place in the song with no pause (keys **1** and **2**, **Space** to stop). The first time, a
+  checkpoint's song is rendered in the background and kept, so after that it plays at once. Agents can play a
+  checkpoint for you the same way (`play_checkpoint`) and ask how two of them sound (`compare_checkpoints`
+  with `sound`), which measures both and says what differs. See
+  [Projects](docs/user/projects.md#hearing-one-against-the-other-at-once).
 - **Agents can use checkpoints.** A connected coding agent can now make a checkpoint before a big change or
   for each version of a mix (`create_checkpoint`), list them, say what differs between two
   (`compare_checkpoints`), switch to one, and rename or remove one. A switch is refused while the project has

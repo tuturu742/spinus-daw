@@ -5,6 +5,8 @@
 namespace spinus
 {
 
+class CheckpointAudio;
+
 /** The open project as a file: which folder it lives in, whether it has unsaved
     changes, New / Open / Save / Save As, autosave every 2 minutes, the session lock, crash recovery and
     the recent projects list.
@@ -125,6 +127,9 @@ public:
     juce::Result removeCheckpoint (const project::Checkpoint&);
     juce::Result renameCheckpoint (const project::Checkpoint&, const juce::String& newName);
 
+    /** The checkpoints' sound: each rendered once, two heard against each other at once (CheckpointAudio.h). */
+    CheckpointAudio& getCheckpointAudio();
+
     /** A checkpoint's project, without opening it (for comparing). */
     static juce::Result loadCheckpoint (const project::Checkpoint&, project::ProjectData& result);
 
@@ -162,6 +167,7 @@ private:
     juce::String currentCheckpoint, previousCheckpoint;                     // ids; empty for none
     uint64_t checkpointStateId = 0;
     std::map<model::DeviceId, juce::MemoryBlock> checkpointStates;
+    std::unique_ptr<CheckpointAudio> checkpointAudio; // made when first asked for
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (ProjectDocument)
 };

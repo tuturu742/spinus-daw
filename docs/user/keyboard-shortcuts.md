@@ -54,6 +54,7 @@ Keyboard shortcuts...**) only while **Show experimental features** is ticked in 
 | **Ctrl+Shift+Z**, **Ctrl+Y** | Redo |
 | **Ctrl+Alt+S** | [Create a checkpoint](projects.md#checkpoints): keep the project as it is under a name |
 | **Ctrl+Alt+B** | Switch back to the checkpoint you were at before (press again to return) |
+| **1** / **2** / **Space** | In [Compare checkpoints](projects.md#hearing-one-against-the-other-at-once): listen to the first or the second checkpoint, or stop |
 | **Ctrl+Shift+L** | [Create automation clip for the last moved control](playlist.md#automation-clips): the knob or fader you moved last |
 
 ## Tools (Piano Roll and Playlist)

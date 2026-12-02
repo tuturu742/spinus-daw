@@ -205,6 +205,12 @@ TEST_CASE ("Compare checkpoints screenshot for the manual", "[.screenshot][manua
         compare.setLookAndFeel (&lf);
         compare.setSize (620, 400);
         juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        // Listening to the first: rendered (a moment), then it plays.
+        compare.listenTo (0);
+        for (int i = 0; i < 1200 && ! document.getCheckpointAudio().isPlaying(); ++i)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+        document.getCheckpointAudio().setPositionSeconds (3.0);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
         write (compare.createComponentSnapshot (compare.getLocalBounds(), true, 1.0f), "compare-checkpoints.png");
         compare.setLookAndFeel (nullptr);
     }

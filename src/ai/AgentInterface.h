@@ -211,6 +211,8 @@ private:
         asked what changed). */
     void markSeen (AgentSession&);
     juce::var checkpointTool (AgentSession&, const juce::String& name, const juce::var& arguments);
+    /** compare_checkpoints with sound: both rendered (once each), measured, and answered when done. */
+    void compareCheckpointSound (const juce::var& arguments, const ToolReply& reply);
     /** The changes since then, in words (empty when none): the user's undo steps, the steps they undid, another
         agent's steps, and another project opened. */
     juce::String userChanges (const AgentSession&) const;

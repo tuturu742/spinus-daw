@@ -269,6 +269,13 @@ public:
     createExportJob (const juce::File& destination, engine::ExportSettings,
                      std::function<void (const engine::ExportJob::Result&)> onFinished);
 
+    /** An export of another version of this project (a checkpoint's project and device settings), with this
+        project's audio files. A vocal Spinus Tune corrects plays corrected where the version has the same
+        notes for it as the open project (the renderings are the open project's). */
+    std::unique_ptr<engine::ExportJob>
+    createExportJobFor (const project::ProjectData&, const juce::File& destination, engine::ExportSettings,
+                        std::function<void (const engine::ExportJob::Result&)> onFinished);
+
     /** Playback position as FL shows it: bar:beat:step (1-based; 4 steps per beat). */
     juce::String getPositionText() const;
 
