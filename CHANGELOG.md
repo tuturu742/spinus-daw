@@ -5,6 +5,12 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Checkpoints: versions of a song inside one project.** **Edit › Checkpoints › Create new checkpoint...**
+  (Ctrl+Alt+S) keeps the project as it is under a name, such as "Mix A". The menu lists every checkpoint:
+  click one to switch to it, and **Switch back** (Ctrl+Alt+B) flips between the last two while the song keeps
+  playing, to hear one against the other. **Compare checkpoints...** lists what differs between two of them:
+  notes, clips, levels, panning, sends, effects and their settings. Spinus asks before a switch would lose
+  changes that are in no checkpoint. See [Projects](docs/user/projects.md#checkpoints).
 - **The songwriter skill mixes more gently.** It now tells an agent to balance levels first, to keep
   compression light (about 2:1, no limiters on single parts), and not to chase a reference song's loudness
   or loudness range, only its tone, width and balance. In listening tests the less squeezed mixes were the

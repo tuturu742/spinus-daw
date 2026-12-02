@@ -317,3 +317,103 @@ TEST_CASE ("After a crash, an untitled project's autosave can be recovered or di
     ProjectDocument::discard (recovery.value_or (ProjectDocument::Recovery {}));
     CHECK (! folders[0].exists());
 }
+
+namespace
+{
+juce::String nameOf (const std::optional<project::Checkpoint>& checkpoint)
+{
+    return checkpoint ? checkpoint->name : juce::String ("(none)");
+}
+} // namespace
+
+TEST_CASE ("Checkpoints: create, change, switch between them and back, with the project file untouched",
+           "[session][document][checkpoints]")
+{
+    Fixture f;
+    auto volume = [&]
+    { return juce::roundToInt (f.session.getProject().mixer.inserts[0].volumeDb * 10.0f); }; // tenths of a dB
+    auto setVolume = [&] (double dB)
+    {
+        requireOk (f.session.getHistory().perform (
+            make ("insert.set", "{\"insert\": 2, \"volumeDb\": " + juce::String (dB) + "}")));
+    };
+
+    // An untitled project has no folder to keep them in.
+    CHECK (f.document->getCheckpoints().empty());
+    CHECK (f.document->createCheckpoint ("Mix A").getErrorMessage().startsWith ("Save the project first"));
+    CHECK (f.document->suggestCheckpointName() == "Checkpoint 1");
+
+    const auto folder = f.temp.root.getChildFile ("Song");
+    requireOk (f.document->saveAs (folder));
+    CHECK (! f.document->getCurrentCheckpoint().has_value());
+    CHECK (f.document->hasChangesSinceCheckpoint()); // in no checkpoint yet
+
+    setVolume (-3.0);
+    requireOk (f.document->createCheckpoint ("Mix A"));
+    CHECK (nameOf (f.document->getCurrentCheckpoint()) == "Mix A");
+    CHECK (! f.document->hasChangesSinceCheckpoint());
+    CHECK (f.document->hasUnsavedEdits()); // a checkpoint is not a save
+    CHECK (f.document->suggestCheckpointName() == "Checkpoint 2");
+
+    setVolume (-9.0);
+    CHECK (f.document->hasChangesSinceCheckpoint());
+    REQUIRE (f.session.getHistory().undo());
+    CHECK (! f.document->hasChangesSinceCheckpoint());
+    REQUIRE (f.session.getHistory().redo());
+    requireOk (f.document->createCheckpoint ("Mix B"));
+    CHECK (nameOf (f.document->getCurrentCheckpoint()) == "Mix B");
+    CHECK (nameOf (f.document->getPreviousCheckpoint()) == "Mix A");
+
+    const auto all = f.document->getCheckpoints();
+    REQUIRE (all.size() == 2);
+
+    // Switching opens the checkpoint as unsaved changes and keeps the place in the song.
+    f.session.getEdit().getTransport().setPosition (te::TimePosition::fromSeconds (1.5));
+    requireOk (f.document->switchToCheckpoint (all[0]));
+    CHECK (volume() == -30);
+    CHECK (nameOf (f.document->getCurrentCheckpoint()) == "Mix A");
+    CHECK (nameOf (f.document->getPreviousCheckpoint()) == "Mix B");
+    CHECK (! f.document->hasChangesSinceCheckpoint());
+    CHECK (f.document->hasUnsavedEdits());
+    CHECK (juce::roundToInt (f.session.getEdit().getTransport().getPosition().inSeconds() * 1000.0) == 1500);
+    CHECK (! f.session.isPlaying());
+
+    requireOk (f.document->switchToCheckpoint (f.document->getPreviousCheckpoint().value_or (project::Checkpoint {})));
+    CHECK (volume() == -90);
+    CHECK (nameOf (f.document->getPreviousCheckpoint()) == "Mix A");
+
+    // The project file still holds what was saved, until the user saves.
+    project::ProjectData saved;
+    requireOk (project::loadProject (folder, saved));
+    CHECK (juce::exactlyEqual (saved.project.mixer.inserts[0].volumeDb, 0.0f));
+    requireOk (f.document->save());
+    CHECK (! f.document->hasUnsavedEdits());
+    CHECK (! f.document->hasChangesSinceCheckpoint());
+
+    // Opened again, the project knows it is at Mix B: the saved project is that checkpoint.
+    f.document->newProject();
+    CHECK (f.document->getCheckpoints().empty());
+    requireOk (f.document->open (folder));
+    REQUIRE (f.document->getCurrentCheckpoint().has_value());
+    CHECK (nameOf (f.document->getCurrentCheckpoint()) == "Mix B");
+    CHECK (! f.document->hasChangesSinceCheckpoint());
+
+    // Save as takes the checkpoints along.
+    const auto copy = f.temp.root.getChildFile ("Song 2");
+    requireOk (f.document->saveAs (copy));
+    CHECK (f.document->getCheckpoints().size() == 2);
+    CHECK (nameOf (f.document->getCurrentCheckpoint()) == "Mix B");
+    CHECK (f.document->getCurrentCheckpoint().value_or (project::Checkpoint {}).folder.isAChildOf (copy));
+    CHECK (project::Checkpoints (folder).list().size() == 2);
+    CHECK (f.document->switchToCheckpoint (all[0]).failed()); // the other project's
+
+    // Renaming and removing; removing the current one leaves the project as it is, at no checkpoint.
+    const auto current = f.document->getCurrentCheckpoint().value_or (project::Checkpoint {});
+    requireOk (f.document->renameCheckpoint (current, "Final"));
+    CHECK (nameOf (f.document->getCurrentCheckpoint()) == "Final");
+    requireOk (f.document->removeCheckpoint (f.document->getCurrentCheckpoint().value_or (project::Checkpoint {})));
+    CHECK (! f.document->getCurrentCheckpoint().has_value());
+    CHECK (f.document->getCheckpoints().size() == 1);
+    CHECK (volume() == -90);
+    CHECK (f.document->hasChangesSinceCheckpoint());
+}

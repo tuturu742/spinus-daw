@@ -202,6 +202,8 @@ add_library (spinus_core STATIC
     plugins/SurgePresets.cpp
     plugins/SurgePresets.h
     project/AudioImport.cpp
+    project/ProjectCompare.cpp
+    project/ProjectCompare.h
     project/ProjectFiles.cpp
     project/ProjectFiles.h
     session/SelfTest.cpp
@@ -358,6 +360,8 @@ add_library (spinus_core STATIC
     ui/Browser.cpp
     ui/Browser.h
     ui/ChannelRack.cpp
+    ui/CheckpointCompare.cpp
+    ui/CheckpointCompare.h
     ui/ManualDemo.cpp
     ui/ChannelRack.h
     ui/DeviceMenu.cpp

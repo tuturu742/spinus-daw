@@ -60,6 +60,7 @@ add_executable (spinus_tests
     plugins/SurgePresetsTests.cpp
     plugins/PluginScannerTests.cpp
     project/ProjectFilesTests.cpp
+    project/CheckpointTests.cpp
     project/ProjectEdgeCaseTests.cpp
     session/FreezeTests.cpp
     session/IdeaTests.cpp

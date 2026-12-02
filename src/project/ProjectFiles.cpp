@@ -11,6 +11,8 @@
 
 #include "model/ModelJson.h"
 
+#include <filesystem>
+
 namespace spinus::project
 {
 
@@ -24,6 +26,8 @@ const char* const audioFolder = "audio";
 const char* const cacheFolder = "cache";
 const char* const autosaveFolder = ".autosave";
 const char* const lockName = ".session.lock";
+const char* const checkpointsFolder = "checkpoints";
+const char* const checkpointInfoFile = "checkpoint.json";
 
 /** Files written beside their targets, put in place together once all of them are written: a save that fails
     (a full disk, a folder that is read-only) leaves every target as it was. */
@@ -307,6 +311,157 @@ juce::Result importAudioFile (const juce::File& folder, const juce::File& source
                                    describeWriteProblem (target));
 
     relativePath = target.getFileName();
+    return juce::Result::ok();
+}
+
+//==============================================================================
+Checkpoints::Checkpoints (juce::File projectFolder) : folder (std::move (projectFolder)) {}
+
+juce::File Checkpoints::getFolder() const { return folder.getChildFile (checkpointsFolder); }
+
+std::vector<Checkpoint> Checkpoints::list() const
+{
+    std::vector<Checkpoint> result;
+    for (auto& dir : getFolder().findChildFiles (juce::File::findDirectories, false))
+    {
+        if (! isProjectFolder (dir))
+            continue;
+        const auto info = juce::JSON::parse (dir.getChildFile (checkpointInfoFile));
+        Checkpoint c { dir, info.getProperty ("name", {}).toString().trim(),
+                       juce::Time::fromISO8601 (info.getProperty ("created", {}).toString()) };
+        // A folder without its checkpoint.json (copied in by hand, or the file was lost) is still a checkpoint.
+        if (c.name.isEmpty())
+            c.name = dir.getFileName();
+        if (c.created == juce::Time())
+            c.created = findProjectFile (dir).getLastModificationTime();
+        result.push_back (std::move (c));
+    }
+    // Folder names sort by time.
+    std::sort (result.begin(), result.end(), [] (const Checkpoint& a, const Checkpoint& b)
+               { return a.folder.getFileName().compareNatural (b.folder.getFileName()) < 0; });
+    return result;
+}
+
+std::optional<Checkpoint> Checkpoints::find (const juce::String& nameOrId) const
+{
+    const auto all = list();
+    for (auto& c : all)
+        if (c.name.equalsIgnoreCase (nameOrId.trim()))
+            return c;
+    for (auto& c : all)
+        if (c.getId() == nameOrId.trim())
+            return c;
+    return std::nullopt;
+}
+
+std::optional<Checkpoint> Checkpoints::findSameAs (const model::Project& project) const
+{
+    auto all = list();
+    if (all.empty())
+        return std::nullopt;
+    const auto text = model::toJsonText (project) + "\n";
+    const auto size = (juce::int64)text.getNumBytesAsUTF8();
+    for (auto it = all.rbegin(); it != all.rend(); ++it)
+        if (const auto file = findProjectFile (it->folder); file.getSize() == size && file.loadFileAsString() == text)
+            return *it;
+    return std::nullopt;
+}
+
+namespace
+{
+juce::Result writeCheckpointInfo (const Checkpoint& c)
+{
+    auto* info = new juce::DynamicObject();
+    const juce::var json (info);
+    info->setProperty ("name", c.name);
+    info->setProperty ("created", c.created.toISO8601 (true));
+    const auto file = c.folder.getChildFile (checkpointInfoFile);
+    if (! file.replaceWithText (juce::JSON::toString (json) + "\n"))
+        return juce::Result::fail ("Spinus could not write " + file.getFullPathName() + describeWriteProblem (file));
+    return juce::Result::ok();
+}
+
+/** A state file that another checkpoint already holds becomes one file on disk with two names. */
+void shareSameStates (const Checkpoint& made, const std::vector<Checkpoint>& others)
+{
+    for (auto& state : made.folder.getChildFile (statesFolder).findChildFiles (juce::File::findFiles, false, "*.bin"))
+        for (auto it = others.rbegin(); it != others.rend(); ++it)
+        {
+            const auto same = it->folder.getChildFile (statesFolder).getChildFile (state.getFileName());
+            if (! same.existsAsFile() || same.getSize() != state.getSize() || ! same.hasIdenticalContentTo (state))
+                continue;
+            // Linked under a temporary name first: the checkpoint is whole at every moment.
+            const auto temp = state.getSiblingFile (state.getFileName() + ".link");
+            std::error_code error;
+            const auto path = [] (const juce::File& f)
+            { return std::filesystem::path (std::wstring (f.getFullPathName().toWideCharPointer())); };
+            std::filesystem::create_hard_link (path (same), path (temp), error);
+            if (! error && ! temp.moveFileTo (state))
+                temp.deleteFile();
+            break;
+        }
+}
+} // namespace
+
+juce::Result Checkpoints::create (const juce::String& wanted, const ProjectData& data, Checkpoint* made)
+{
+    const auto name = wanted.trim();
+    if (name.isEmpty())
+        return juce::Result::fail ("A checkpoint needs a name");
+    const auto others = list();
+    for (auto& c : others)
+        if (c.name.equalsIgnoreCase (name))
+            return juce::Result::fail ("There is already a checkpoint named " + c.name + ": choose another name");
+
+    const auto now = juce::Time::getCurrentTime();
+    Checkpoint c { getFolder()
+                       .getChildFile (now.formatted ("%Y%m%d-%H%M%S-") +
+                                      juce::String (now.getMilliseconds()).paddedLeft ('0', 3))
+                       .getNonexistentSibling (false),
+                   name, now };
+
+    auto r = writeModelAndStates (c.folder, c.folder.getChildFile (autosaveProjectFile), data, false);
+    if (r.wasOk())
+        r = writeCheckpointInfo (c);
+    if (r.failed())
+    {
+        c.folder.deleteRecursively(); // half a checkpoint is none
+        return r;
+    }
+
+    shareSameStates (c, others);
+    if (made != nullptr)
+        *made = c;
+    return juce::Result::ok();
+}
+
+juce::Result Checkpoints::rename (const Checkpoint& checkpoint, const juce::String& wanted) const
+{
+    const auto name = wanted.trim();
+    if (name.isEmpty())
+        return juce::Result::fail ("A checkpoint needs a name");
+    for (auto& c : list())
+        if (c.name.equalsIgnoreCase (name) && ! (c == checkpoint))
+            return juce::Result::fail ("There is already a checkpoint named " + c.name + ": choose another name");
+    auto renamed = checkpoint;
+    renamed.name = name;
+    return writeCheckpointInfo (renamed);
+}
+
+juce::Result Checkpoints::load (const Checkpoint& checkpoint, ProjectData& result)
+{
+    return readModelAndStates (checkpoint.folder, result);
+}
+
+juce::Result Checkpoints::remove (const Checkpoint& checkpoint)
+{
+    // Only ever a folder Spinus made as a checkpoint.
+    if (checkpoint.folder.getParentDirectory().getFileName() != checkpointsFolder ||
+        ! isProjectFolder (checkpoint.folder))
+        return juce::Result::fail (checkpoint.folder.getFullPathName() + " is not a checkpoint");
+    if (! checkpoint.folder.deleteRecursively())
+        return juce::Result::fail ("Spinus could not remove " + checkpoint.folder.getFullPathName() +
+                                   describeWriteProblem (checkpoint.folder));
     return juce::Result::ok();
 }
 

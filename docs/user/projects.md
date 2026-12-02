@@ -76,6 +76,52 @@ start it, or when you open that project again:
 - **Discard** keeps the last version you saved. For a saved project the autosave copies stay in its
   `.autosave` folder. For a project you never saved, Discard deletes them.
 
+## Checkpoints
+
+A checkpoint is a named copy of the whole project, kept inside the project's folder. Make one before you try
+something (another mix, a different chorus), and you can come back to it, or compare the two versions, without
+saving the song under several names. Checkpoints are in **Edit › Checkpoints**:
+
+| Item | What it does | Shortcut |
+|---|---|---|
+| **Create new checkpoint...** | Keeps the project as it is right now under the name you type ("Mix A", "Before the new bridge"). The project does not have to be saved for this, but it needs a folder: a project that was never saved must be saved once first. | **Ctrl+Alt+S** |
+| **Rename this checkpoint...** | Gives the checkpoint the project is at another name. | |
+| **Remove this checkpoint...** | Deletes the checkpoint the project is at, after asking. The project stays as it is; only the kept copy goes. This can't be undone. | |
+| **Compare checkpoints...** | Opens a window that lists what differs between two checkpoints (below). | |
+| **Switch back** | Goes to the checkpoint you were at before the last switch. Press it again to return: this is the quick way to hear one version against the other. | **Ctrl+Alt+B** |
+| *The list of checkpoints* | Every checkpoint with the time it was made, newest first. The one the project is at has a tick. Click another to switch to it. | |
+
+**Switching** opens the checkpoint in place of what is open. If playback was running it carries on from the
+same place in the song, so you hear the difference at once; a project with big plugins takes as long to switch
+as it takes to open. If the project has changes that are in no checkpoint, Spinus asks first:
+
+- **Create a checkpoint first** keeps them under a name, then switches.
+- **Switch without keeping** throws them away.
+- **Cancel** stays where you are.
+
+After a switch the title shows a \*: the saved project file is still what you last saved, and **Save** makes
+the checkpoint you are at the saved project. Switching clears the undo history. Autosave and crash recovery work
+as always.
+
+![The Compare checkpoints window: two checkpoints chosen, and the list of what changed between them](images/compare-checkpoints.png)
+
+**Compare checkpoints** shows two boxes, **From** and **To**: pick two checkpoints, or a checkpoint and **The
+project as it is now**. The list below says what changed, grouped by where: the song's tempo and key, each
+channel (volume, pan, instrument), each pattern (notes added, removed or changed, per channel), the Playlist's
+clips, and each Mixer insert (volume, pan, sends, effects added or removed, effect settings). A setting changed
+inside a plugin's own window shows as "settings changed". **Switch to it** beside each box opens that
+checkpoint, to hear it.
+
+Good to know:
+
+- A checkpoint holds the notes, the arrangement, the mixer and every plugin's settings. The audio files in the
+  project's `audio` folder are shared by all checkpoints, not copied.
+- Checkpoints live in the project's `checkpoints` folder and travel with it. **Save as...** copies them to the
+  new project.
+- Plugin settings that are the same in several checkpoints are stored once, so ten mix versions of a song do
+  not take ten times the space.
+- Two checkpoints of one project can't have the same name.
+
 ## A damaged project file
 
 A project file can be damaged, for example cut off by a crash or a full disk while it was saved. Spinus

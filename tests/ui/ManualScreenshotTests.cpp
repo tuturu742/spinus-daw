@@ -6,7 +6,10 @@
 #include "session/DemoSong.h"
 #include "session/ProjectDocument.h"
 #include "ui/Browser.h"
+#include "../model/ExampleProject.h"
+#include "commands/CommandRegistry.h"
 #include "ui/ChannelRack.h"
+#include "ui/CheckpointCompare.h"
 #include "ui/MainView.h"
 #include "ui/Manual.h"
 #include "ui/ManualDemo.h"
@@ -166,6 +169,44 @@ TEST_CASE ("Browser projects and Manual screenshots for the manual", "[.screensh
         juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
         write (manual.createComponentSnapshot (manual.getLocalBounds(), true, 1.0f), "manual.png");
         manual.setLookAndFeel (nullptr);
+    }
+    root.deleteRecursively();
+}
+
+TEST_CASE ("Compare checkpoints screenshot for the manual", "[.screenshot][manual]")
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                          .getChildFile ("spinus-checkpoints-shot-" + juce::Uuid().toString());
+    {
+        EngineHost host { { .openAudioDevice = false } };
+        Session session (host.getEngine());
+        session.getHistory().reset (test::makeExample());
+        ProjectDocument document (session, root.getChildFile ("settings"));
+        REQUIRE (document.saveAs (root.getChildFile ("Night Drive")).wasOk());
+        REQUIRE (document.createCheckpoint ("Mix A").wasOk());
+
+        auto perform = [&] (const char* name, const char* params)
+        {
+            juce::String error;
+            auto command = commands::CommandRegistry::get().create (name, juce::JSON::parse (params), error);
+            INFO (name << ": " << error);
+            REQUIRE (command != nullptr);
+            REQUIRE (session.getHistory().perform (std::move (command)).wasOk());
+        };
+        perform ("insert.set", R"({"insert": 2, "volumeDb": -2.5})");
+        perform ("insert.set", R"({"insert": 4, "volumeDb": 1.5, "pan": -0.2})");
+        perform ("insert.set", R"({"insert": 1, "volumeDb": -1.0})");
+        perform ("channel.set", R"({"channel": 9, "volumeDb": -6.0})");
+        perform ("pattern.add", R"({"length": 3840, "name": "Fill"})");
+        REQUIRE (document.createCheckpoint ("Mix B, louder bass").wasOk());
+
+        SpinusLookAndFeel lf { Theme::dark() };
+        CheckpointCompare compare (document, {});
+        compare.setLookAndFeel (&lf);
+        compare.setSize (620, 400);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        write (compare.createComponentSnapshot (compare.getLocalBounds(), true, 1.0f), "compare-checkpoints.png");
+        compare.setLookAndFeel (nullptr);
     }
     root.deleteRecursively();
 }
