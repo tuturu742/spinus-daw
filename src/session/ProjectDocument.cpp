@@ -585,7 +585,7 @@ juce::Result ProjectDocument::removeCheckpoint (const project::Checkpoint& check
 {
     if (isUntitled() || checkpoint.folder.getParentDirectory() != project::Checkpoints (folder).getFolder())
         return juce::Result::fail (checkpoint.name + " is not a checkpoint of this project");
-    const auto removed = project::Checkpoints::remove (checkpoint);
+    auto removed = project::Checkpoints::remove (checkpoint);
     checkpointList.reset();
     if (removed.failed())
         return removed;
@@ -602,7 +602,7 @@ juce::Result ProjectDocument::renameCheckpoint (const project::Checkpoint& check
 {
     if (isUntitled())
         return juce::Result::fail (checkpoint.name + " is not a checkpoint of this project");
-    const auto r = project::Checkpoints (folder).rename (checkpoint, newName);
+    auto r = project::Checkpoints (folder).rename (checkpoint, newName);
     checkpointList.reset();
     if (r.wasOk())
         sendChangeMessage();
