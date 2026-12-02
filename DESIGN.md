@@ -650,6 +650,11 @@ live interface (§12.12).
 An MCP server in the running Spinus (`src/ai/AgentInterface.h`) so Claude Code, Codex, Cursor and other MCP clients
 can work on the open project while the user watches and listens.
 
+**Every feature is reachable here** (owner rule, 2026-12-02, AGENTS.md rule 7): what the window can do, read or
+choose, a connected agent can too, and a feature's tool ships in the same pull request as the feature. The
+owner's exceptions: recording from a microphone or MIDI keyboard, and running the Analyzer (agents read saved
+analyses).
+
 - **Off until the user turns it on** (Options › AI › Coding agents). It listens on 127.0.0.1 only, on a port the user
   can change (47219 by default). Every request needs a token (`Authorization: Bearer`; 128 bits from the system's
   secure random source), kept in `agent-interface.json` in the settings folder, created readable by the user
@@ -1093,7 +1098,7 @@ Owner decision 2026-11-14 (distribution, below in Later, waits):
 
 ## 18. Agent workflow
 
-- **AGENTS.md** (short, at repo root) repeats the non-negotiables: real-time rules, Command API only, license check for new deps, docs and tests with every feature, no AI on the audio thread.
+- **AGENTS.md** (short, at repo root) repeats the non-negotiables: real-time rules, Command API only, license check for new deps, docs and tests with every feature, no AI on the audio thread, every feature reachable by agents through MCP.
 - **Branches & PRs:** one task per branch, named `<area>/<short-task>` (e.g. `piano-roll/chord-stamp`); PR description includes what changed, how it was tested, **"How to test" for the owner**, and screenshots/recordings for UI changes.
 - **CI must pass:** build (Release + Debug with AddressSanitizer), unit tests, `pluginval` on stock plugins, clang-tidy, Python tests (`pytest`), and a docs check (every command and user-visible feature has documentation).
 - **Real-time review checklist** for any code touching `engine/` or `dsp/`.
