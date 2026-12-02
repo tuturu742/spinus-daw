@@ -901,6 +901,7 @@ private:
             return all;
         };
         host.unsavedChanges = [this] { return document != nullptr && document->hasUnsavedChanges(); };
+        host.document = [this] { return document.get(); };
         host.newProjectsFolder = [&view] { return view.getNewProjectsFolder(); };
         host.projectFolders = [&view]
         {

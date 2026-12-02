@@ -111,6 +111,15 @@ off or making a new token. Several agents can be connected at once, each in its 
 - `open_project` (`project`: a name or folder from `list_projects`) and `new_project`: replace the open project.
   Both are refused while it has unsaved changes: `save_project` first (ask the user if those changes aren't
   yours). Neither is an undo step. Call `song_summary` after.
+- Checkpoints are named copies of the whole project inside its folder (the user's **Edit > Checkpoints**): use
+  them for versions the user should compare, and before a big change you might want to take back.
+  `create_checkpoint` (`name`, such as `"Mix A"`) keeps the project as it is now; `list_checkpoints` shows them
+  and whether the project has changes that are in no checkpoint; `compare_checkpoints` (`from`, and `to` or
+  the project as it is now) says what differs in plain words; `switch_checkpoint` opens one (refused while
+  there are changes in no checkpoint: `create_checkpoint` first, or `discard: true`; it clears the undo
+  history, so `undo_last` can't cross it); `rename_checkpoint` and `remove_checkpoint` (only your own, or when
+  asked). A switch leaves the project unsaved: `save_project` makes that version the saved one. The user flips
+  between the last two with Ctrl+Alt+B while the song plays.
 
 **The user's edits come first.** If the user changed the song (or opened another project) since you last looked
 (connected, `song_summary`, `song_overview` or `what_changed`), your next change is refused once, with what they

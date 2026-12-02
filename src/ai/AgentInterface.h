@@ -14,7 +14,8 @@
 namespace spinus
 {
 class Session;
-}
+class ProjectDocument;
+} // namespace spinus
 
 namespace spinus::engine
 {
@@ -81,6 +82,11 @@ public:
         std::function<juce::String (const juce::File& folder)> saveProject; // no folder: where it is
         std::function<juce::String (const juce::File& folder)> openProject;
         std::function<juce::String()> newProject;
+
+        /** The open project as a document, for the checkpoint tools (list_checkpoints, create_checkpoint,
+            switch_checkpoint, compare_checkpoints, rename_checkpoint, remove_checkpoint). Unset or null: those
+            tools say they aren't available. */
+        std::function<ProjectDocument*()> document;
 
         /** Spinus Tune's first step for a vocal (listen_to_vocal): the AI service listens to the audio file and the
             Tuner keeps what it heard. `done` gets an error text, empty when done (unset: not available). */
@@ -204,6 +210,7 @@ private:
     /** What the agent has seen of the song: the undo steps when it last looked (connected, read the song or
         asked what changed). */
     void markSeen (AgentSession&);
+    juce::var checkpointTool (AgentSession&, const juce::String& name, const juce::var& arguments);
     /** The changes since then, in words (empty when none): the user's undo steps, the steps they undid, another
         agent's steps, and another project opened. */
     juce::String userChanges (const AgentSession&) const;
