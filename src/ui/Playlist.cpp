@@ -2435,7 +2435,8 @@ bool Playlist::insertBars (model::Ticks at, int bars)
         return false;
     auto params = std::make_unique<juce::DynamicObject>();
     params->setProperty ("at", (juce::int64)at);
-    params->setProperty ("length", (juce::int64)(barTicks (session.getProject()) * bars));
+    const model::Ticks length = barTicks (session.getProject()) * (model::Ticks)bars;
+    params->setProperty ("length", (juce::int64)length);
     return perform ("playlist.insertTime", juce::var (params.release()));
 }
 
