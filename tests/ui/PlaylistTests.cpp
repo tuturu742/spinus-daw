@@ -220,6 +220,18 @@ struct LaneMouse
         playlist.handleUpdateNowIfNeeded();
     }
 
+    /** A drag that is held at `to` for a while before the button is let go (the view scrolls meanwhile when
+        `to` is at an edge). `to` is a place on screen. */
+    void dragAndHold (juce::Point<float> from, juce::Point<float> to, int holdMs, juce::ModifierKeys mods = {})
+    {
+        const auto button = mods.withFlags (juce::ModifierKeys::leftButtonModifier);
+        lanes->mouseDown (event (from, button, from, false));
+        lanes->mouseDrag (event (to, button, from, true));
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (holdMs);
+        lanes->mouseUp (event (to, mods, from, true));
+        playlist.handleUpdateNowIfNeeded();
+    }
+
     Playlist& playlist;
     juce::Component* lanes;
 };
@@ -890,4 +902,32 @@ TEST_CASE ("Slice at hits cuts an audio clip where its hits are, as one undo ste
     s.session.getHistory().undo();
     CHECK (s.model().clips.size() == 1);
     file.deleteFile();
+}
+
+TEST_CASE ("Playlist: a drag held at the edge scrolls the view, and what is dragged goes along", "[ui][playlist]")
+{
+    ThreeClips s;
+    LaneMouse mouse (s.playlist);
+    const auto width = (float)s.playlist.getChildComponent (0)->getWidth();
+    const auto visible = (model::Ticks)s.playlist.getVisibleTicks();
+    REQUIRE (juce::exactlyEqual (s.playlist.getScrollTicks(), 0.0));
+
+    // The first clip, dragged to the right edge and held there: the view moves on, and the clip lands further
+    // right than the window showed when the drag began.
+    mouse.dragAndHold (mouse.at (1000, 0), { width - 2.0f, mouse.at (1000, 0).y }, 700);
+    CHECK (s.playlist.getScrollTicks() > 3840.0);
+    CHECK (s.clip (0).start > visible);
+    CHECK (s.clip (0).start % s.playlist.getGridStep() == 0); // on the grid, as any move
+    CHECK (s.clip (0).lane == s.model().lanes[0].id);
+    CHECK (s.session.getHistory().getUndoDescriptions().strings.getLast() == "Move clip"); // one step
+
+    // Back to the left edge: the view returns to the song's start, where the clip can go no further.
+    const auto y = mouse.at (0, 0).y;
+    mouse.dragAndHold ({ width * 0.5f, y }, { 1.0f, y }, 2500,
+                       juce::ModifierKeys::ctrlModifier); // a selection box: scrolls too
+    CHECK (juce::exactlyEqual (s.playlist.getScrollTicks(), 0.0));
+
+    // Away from the edges nothing scrolls.
+    mouse.dragAndHold (mouse.at (4000, 1), mouse.at (4200, 1), 300);
+    CHECK (juce::exactlyEqual (s.playlist.getScrollTicks(), 0.0));
 }

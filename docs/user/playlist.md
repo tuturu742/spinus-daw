@@ -15,6 +15,7 @@ any pattern can go on any track. Switch to **song mode** (the PAT/SONG button, o
 | Make a clip unique | **Shift**+right-click a pattern clip › **Make unique**: the clip gets a copy of its pattern of its own ("Verse 2"), so you can change it without changing the pattern's other clips. The copy becomes the current pattern. |
 | Select clips | **Ctrl**+drag a box around them (add **Shift** to keep what is already selected), or **Shift**+click clips one by one. **Ctrl+A** selects all, **Escape** or **Ctrl+D** none. Selected clips have a white outline. |
 | Move or resize several | Drag one of the selected clips: they all move together, also across tracks. Drag the right edge of a selected clip: they all get longer or shorter by the same amount. A clip that is not selected moves on its own. |
+| Drag past what you see | Keep dragging at an edge of the tracks (or past it): the view scrolls that way, faster the further out the mouse is, and the clip, the clip's end or the selection box goes along. |
 | Delete the selection | **Delete** (or **Backspace**). |
 | Copy, cut, paste | **Ctrl+C** copies the selected clips (pattern, audio and automation clips, with their settings), **Ctrl+X** cuts them. **Ctrl+V** puts them back where they were copied from, or right after them when they are still there. The pasted clips are selected, ready to move. |
 | Duplicate | **Ctrl+B** puts the selection again right after itself (rounded up to whole bars). A pattern clip's copy plays the same pattern. |

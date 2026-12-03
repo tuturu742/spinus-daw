@@ -5,6 +5,9 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Playlist: dragging to the edge scrolls.** Dragging a clip, a clip's end, a selection box or a slice to
+  the edge of the tracks (or past it) now scrolls the view that way, so a clip can be moved further than the
+  window shows without letting go. See [Playlist](docs/user/playlist.md).
 - **Fixed: notes sounding on their own after adding or removing an effect while stopped.** After a song with
   an instrument that changes its delay while playing (a drum instrument loading its sounds, for one) was
   played and stopped, the next effect added or removed could make several instruments sound the notes under
