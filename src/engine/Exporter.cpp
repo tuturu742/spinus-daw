@@ -7,6 +7,7 @@
 #include "StemCapturePlugin.h"
 #include "model/Freeze.h"
 #include "model/StockDevices.h"
+#include "plugins/sandbox/SandboxPluginFormat.h"
 
 #include <chrono>
 #include <vector>
@@ -93,6 +94,9 @@ void waitUntilAudible (te::Edit& edit, const EngineAdapter& adapter, const Proje
         instance->processBlock (buffer, midi);
         instance->reset();
         instance->setNonRealtime (false); // the render sets it again
+        // An instrument's delay may be known only once it has played (one that moves hits about in time holds
+        // its sound back): the render lines the other tracks up with what the plugin reports now.
+        plugins::sandbox::SandboxPluginFormat::refreshLatency (*instance);
         if (! audible)
             core::Logs::warning ("export", instance->getName() + " played nothing to a test note; exporting anyway");
     }

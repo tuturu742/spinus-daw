@@ -204,13 +204,18 @@ public:
         // its audio thread has stopped. Resetting them here raced with that thread, whose late `done` then made
         // every later block look lost (an export of silence).
         const int extra = juce::jlimit (1, maxBlock, block);
-        connection->request ("prepare", object ({ { "rate", rate }, { "block", extra } }), 10000);
+        const auto prepared = connection->request ("prepare", object ({ { "rate", rate }, { "block", extra } }), 10000);
+        // The plugin's own delay as it is now: one that changed while it played (after its sounds loaded) is
+        // also sent as a message, but that one arrives later, on the message thread.
+        if (prepared.hasProperty ("latency"))
+            pluginLatency = (int)prepared["latency"];
         posted = collected = memory->get().posted.load (std::memory_order_acquire);
         // One block of silence ahead: the plugin has a block's time to answer (more when blocks vary).
         fifo.setSize (juce::jmax (1, numOut), 4 * maxBlock + extra);
         fifo.clear();
         fifoRead = 0;
         fifoCount = extra;
+        owed = 0;
         bufferedLatency = extra;
         setLatencySamples (pluginLatency + bufferedLatency);
         stalledSamples = 0;
@@ -293,6 +298,16 @@ public:
         return failure == Failure::none ? connection->request (op, parameters, timeoutMs) : juce::var();
     }
 
+    /** Asks the plugin's process for the plugin's delay as it is now (message thread). */
+    void refreshLatency()
+    {
+        if (const auto answer = ask ("latency", {}, 2000); answer.hasProperty ("latency"))
+        {
+            pluginLatency = (int)answer["latency"];
+            setLatencySamples (pluginLatency + bufferedLatency);
+        }
+    }
+
     Connection& getConnection() { return *connection; }
     std::function<void (int, int)> onEditorSize; // the plugin's window changed size
 
@@ -343,8 +358,10 @@ private:
             return;
         }
 
-        // Send this block, unless the host is a whole ring behind (then it is dropped).
-        if (posted - collected < (uint32_t)slotCount)
+        // Send this block, unless the host is a whole ring behind (then it is dropped: silence stands for it).
+        if (posted - collected >= (uint32_t)slotCount)
+            owed -= n;
+        else
         {
             auto& slot = s.slots[posted % slotCount];
             slot.numSamples = n;
@@ -391,27 +408,34 @@ private:
         // Rendering offline: wait for this block's answer (nothing here runs in real time).
         collect();
         if (isNonRealtime())
-            while (fifoCount < n && failure == Failure::none)
+            while (fifoCount < n && posted != collected && failure == Failure::none)
             {
                 if (! memory->waitForFinished (5000))
                     failure = Failure::hung;
                 collect();
             }
 
-        // Out of the FIFO; what is missing is silence.
-        const int available = juce::jmin (n, fifoCount);
+        // Out of the FIFO; what is missing is silence. The plugin's sound stays exactly `bufferedLatency` late,
+        // whatever happened before: silence played for an answer that had not come is owed, and that much of
+        // the late answer is skipped when it comes (collect). Keeping it instead made the plugin later for good
+        // each time it was slow, by up to the FIFO's length: a drum instrument that loads its sounds while the
+        // song plays ended up most of a tenth of a second behind the other instruments.
+        const int padding = (int)juce::jlimit ((int64_t)0, (int64_t)n, -owed); // silence in place of lost blocks
+        const int available = juce::jmin (n - padding, fifoCount);
         for (int c = 0; c < buffer.getNumChannels(); ++c)
         {
             auto* out = buffer.getWritePointer (c);
+            std::fill_n (out, padding, 0.0f);
             if (c < numOut)
                 for (int i = 0; i < available; ++i)
-                    out[i] = fifo.getSample (c, (fifoRead + i) % fifo.getNumSamples());
+                    out[padding + i] = fifo.getSample (c, (fifoRead + i) % fifo.getNumSamples());
             else
-                std::fill_n (out, available, 0.0f);
-            std::fill (out + available, out + n, 0.0f);
+                std::fill_n (out + padding, available, 0.0f);
+            std::fill (out + padding + available, out + n, 0.0f);
         }
         fifoRead = (fifoRead + available) % fifo.getNumSamples();
         fifoCount -= available;
+        owed += n - available;
 
         // Not answering for two seconds while blocks wait: hung. Offline, blocks come faster than real time and
         // each one waits for its answer (above), so only that wait counts.
@@ -428,16 +452,22 @@ private:
         {
             const auto& slot = s.slots[collected % slotCount];
             const int n = slot.numSamples;
-            if (fifoCount + n <= fifo.getNumSamples())
+            // Too late to be heard in time: silence already played in its place.
+            const int skip = (int)juce::jlimit ((int64_t)0, (int64_t)n, owed);
+            const int keep = n - skip;
+            owed -= skip;
+            if (fifoCount + keep <= fifo.getNumSamples())
             {
                 const int write = (fifoRead + fifoCount) % fifo.getNumSamples();
                 // The shared memory holds the first `maxChannels`; a plugin's outputs past them are silent.
                 for (int c = 0; c < fifo.getNumChannels(); ++c)
-                    for (int i = 0; i < n; ++i)
+                    for (int i = 0; i < keep; ++i)
                         fifo.setSample (c, (write + i) % fifo.getNumSamples(),
-                                        c < maxChannels ? slot.audio[c][i] : 0.0f);
-                fifoCount += n;
+                                        c < maxChannels ? slot.audio[c][skip + i] : 0.0f);
+                fifoCount += keep;
             }
+            else
+                owed -= keep; // no room: lost, and silence stands for it
             ++collected;
             stalledSamples = 0;
         }
@@ -525,6 +555,7 @@ private:
     uint32_t posted = 0, collected = 0;
     juce::AudioBuffer<float> fifo;
     int fifoRead = 0, fifoCount = 0;
+    int64_t owed = 0; // samples of silence played for answers still to come (negative: for blocks never sent)
     int64_t stalledSamples = 0, hangLimit = 96000;
 
     std::unique_ptr<std::atomic<bool>[]> changed; // parameters set since the last block
@@ -631,6 +662,12 @@ std::pair<juce::String, juce::String> SandboxPluginFormat::realFormatAndFile (co
 {
     return { d.fileOrIdentifier.upToFirstOccurrenceOf (":", false, false),
              d.fileOrIdentifier.fromFirstOccurrenceOf (":", false, false) };
+}
+
+void SandboxPluginFormat::refreshLatency (juce::AudioPluginInstance& instance)
+{
+    if (auto* remote = dynamic_cast<RemoteInstance*> (&instance))
+        remote->refreshLatency();
 }
 
 void SandboxPluginFormat::createPluginInstance (const juce::PluginDescription& description, double rate, int block,

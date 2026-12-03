@@ -139,6 +139,8 @@ private:
             startThread (juce::Thread::Priority::highest);
             return object ({ { "latency", instance->getLatencySamples() } });
         }
+        if (op == "latency")
+            return object ({ { "latency", instance->getLatencySamples() } });
         if (op == "release")
         {
             stopProcessing();

@@ -98,7 +98,7 @@ TEST_CASE ("A plugin in its own process: audio, parameters, text and state", "[p
     CHECK (instance->getTotalNumInputChannels() == 2);
     CHECK (instance->getTotalNumOutputChannels() == 2);
     const auto& parameters = instance->getParameters();
-    REQUIRE (parameters.size() == 3);
+    REQUIRE (parameters.size() == 5);
     CHECK (parameters[0]->getName (100) == "Gain");
     CHECK (juce::approximatelyEqual (parameters[0]->getValue(), 1.0f));
     CHECK (parameters[0]->getText (0.5f, 100) == "50 %");
@@ -164,6 +164,76 @@ TEST_CASE ("A plugin that crashes or hangs in its own process leaves Spinus runn
         instance->getParameters()[2]->setValue (1.0f); // Hang
         f.play (*instance, 48000 * 5 / 2 / Fixture::block, true);
         CHECK (sandboxed (*instance)->getFailure() == Failure::hung);
+    }
+}
+
+TEST_CASE ("A plugin in its own process stays as late as it says after it was slow", "[plugins][sandbox]")
+{
+    Fixture f;
+    auto instance = f.load();
+    instance->prepareToPlay (48000.0, Fixture::block);
+    REQUIRE (instance->getLatencySamples() == Fixture::block);
+
+    // A ramp through the plugin (gain 1), paced like a sound card: where a sample comes out tells how late it is.
+    int64_t at = 0;
+    const auto value = [] (int64_t i) { return (float)(i % 8192) / 8192.0f; };
+    const auto playAndMeasure = [&] (int blocks)
+    {
+        juce::AudioBuffer<float> buffer (2, Fixture::block);
+        juce::MidiBuffer midi;
+        int late = -1;
+        for (int b = 0; b < blocks; ++b)
+        {
+            for (int i = 0; i < Fixture::block; ++i)
+                for (int c = 0; c < 2; ++c)
+                    buffer.setSample (c, i, value (at + i));
+            instance->processBlock (buffer, midi);
+            const auto heard = buffer.getSample (0, 0); // the block's first sample: which one of the ramp is it?
+            late = -1;
+            for (int d = 0; d < 8192 && late < 0; ++d)
+                if (std::abs (heard - value (at - d + 32768)) < 1.0e-6f && heard > 0.0f)
+                    late = d;
+            at += Fixture::block;
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (1000 * Fixture::block / 48000);
+        }
+        return late; // of the last block
+    };
+    CHECK (playAndMeasure (40) == Fixture::block);
+
+    // One block takes 60 ms (about eleven blocks' time): silence plays meanwhile, and then the plugin is back
+    // where it was, not later by what it missed.
+    instance->getParameters()[3]->setValue (1.0f); // Stall
+    playAndMeasure (30);
+    CHECK (playAndMeasure (40) == Fixture::block);
+    instance->getParameters()[3]->setValue (0.0f);
+    playAndMeasure (10);
+    instance->getParameters()[3]->setValue (1.0f);
+    playAndMeasure (30);
+    CHECK (playAndMeasure (40) == Fixture::block);
+}
+
+TEST_CASE ("A plugin in its own process: a delay it tells only once it has played is known at once",
+           "[plugins][sandbox]")
+{
+    Fixture f;
+    auto instance = f.load();
+    instance->getParameters()[4]->setValue (1.0f); // Late: 480 samples, said after its first block
+    instance->setNonRealtime (true);
+    instance->prepareToPlay (48000.0, Fixture::block);
+    CHECK (instance->getLatencySamples() == Fixture::block);
+    f.play (*instance, 4, false); // no messages are handled here: as an export's test notes
+    std::this_thread::sleep_for (std::chrono::milliseconds (200));
+    CHECK (instance->getLatencySamples() == Fixture::block); // its message has not arrived yet
+
+    SECTION ("asked for")
+    {
+        SandboxPluginFormat::refreshLatency (*instance);
+        CHECK (instance->getLatencySamples() == 480 + Fixture::block);
+    }
+    SECTION ("preparing again")
+    {
+        instance->prepareToPlay (48000.0, Fixture::block);
+        CHECK (instance->getLatencySamples() == 480 + Fixture::block);
     }
 }
 

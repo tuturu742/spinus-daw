@@ -8,6 +8,19 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 - **Playlist: dragging to the edge scrolls.** Dragging a clip, a clip's end, a selection box or a slice to
   the edge of the tracks (or past it) now scrolls the view that way, so a clip can be moved further than the
   window shows without letting go. See [Playlist](docs/user/playlist.md).
+- **Fixed: notes sounding on their own after adding or removing an effect while stopped.** After a song with
+  an instrument that changes its delay while playing (a drum instrument loading its sounds, for one) was
+  played and stopped, the next effect added or removed could make several instruments sound the notes under
+  the play position, without end, until Play was pressed. Stop now ends every instrument's notes in that
+  case.
+- **Fixed: an instrument in a separate process played late, and later still in exports.** An instrument that
+  runs in its own process (as some do in the Flatpak, and any plugin after a crash) could drift behind the
+  other instruments: each time it was slow to answer (while it loaded its sounds, for example) it stayed that
+  much later for the rest of the session, up to about a tenth of a second. Now it is never later than the one
+  block it reports. And an export could miss the delay such an instrument reports about itself (a drum
+  instrument that holds its sound back so it can move hits in time), so its hits landed up to 150 ms behind
+  everything else in the exported file while playback was closer. The export now asks for that delay before
+  it renders.
 - **Checkpoints: hear one against the other at once.** **Compare checkpoints** has a **Listen** button for
   each side. It plays that checkpoint's sound without opening it, and clicking the other one flips to it at
   the same place in the song with no pause (keys **1** and **2**, **Space** to stop). The first time, a

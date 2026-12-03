@@ -384,6 +384,18 @@ void Session::stop()
         lastLauncherRecorded = launcherRecorder->finish(); // before the launched clips stop
     adapter->stopLauncher (true);
     transport.stop (false, false);
+    // After a plugin's delay changed while playing (an instrument that tells it only once its sounds are in),
+    // Tracktion drops the whole playback graph at this stop and builds it again only at the next change. The
+    // instruments were then never told to end their notes: they went quiet because nothing ran them, and the
+    // next rebuild (an effect added or removed) woke them up still holding the notes under the play position,
+    // which sounded on until Play was pressed. So the graph comes back at once, and every instrument is told
+    // to end its notes.
+    if (auto* context = transport.getCurrentPlaybackContext();
+        context == nullptr || ! context->isPlaybackGraphAllocated())
+    {
+        transport.ensureContextAllocated();
+        te::midiPanic (*edit, false);
+    }
     applyLoop(); // stopped: no loop (see applyLoop)
     transport.setPosition (playStart);
     sendChangeMessage();
