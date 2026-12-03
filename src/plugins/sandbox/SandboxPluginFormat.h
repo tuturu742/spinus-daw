@@ -36,6 +36,10 @@ public:
     static juce::PluginDescription describe (const juce::PluginDescription& real);
     /** The real plugin's format and file, from a sandboxed description. */
     static std::pair<juce::String, juce::String> realFormatAndFile (const juce::PluginDescription&);
+    /** For a plugin in its own process: asks that process for the plugin's delay as it is now, so that
+        getLatencySamples() is right at once (a change is otherwise told in a message that arrives later).
+        Nothing for any other plugin. Message thread. */
+    static void refreshLatency (juce::AudioPluginInstance&);
 
     juce::String getName() const override { return formatName; }
     void findAllTypesForFile (juce::OwnedArray<juce::PluginDescription>&, const juce::String&) override {}
