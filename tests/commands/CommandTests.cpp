@@ -815,7 +815,7 @@ TEST_CASE ("playlist.insertTime makes room: later clips, markers and tempo chang
                                  { example.allocateId<MarkerId>(), 7680, "Chorus" } };
     example.settings.tempoChanges = { { 1920, 100.0 }, { 7680, 140.0 } };
     CommandHistory history (example);
-    constexpr Ticks at = 3840, length = 2 * 3840;
+    constexpr Ticks at = 3840, length = 7680;
 
     auto command = make ("playlist.insertTime", R"({"at": 3840, "length": 7680})");
     auto* raw = command.get();
