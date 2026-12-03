@@ -904,6 +904,37 @@ TEST_CASE ("Slice at hits cuts an audio clip where its hits are, as one undo ste
     file.deleteFile();
 }
 
+TEST_CASE ("Playlist: inserting bars moves what comes after, as one undo step", "[ui][playlist]")
+{
+    ThreeClips s; // bars 1 and 3 on track 1, bar 2 on track 2
+    const auto before = s.steps();
+    REQUIRE (s.playlist.addMarker (7680, "Chorus"));
+
+    REQUIRE (s.playlist.insertBars (3840, 2)); // two bars of room before bar 2
+    CHECK (s.clip (0).start == 0);
+    CHECK (s.clip (1).start == 7680 + 7680);
+    CHECK (s.clip (2).start == 3840 + 7680);
+    CHECK (s.model().markers[0].at == 7680 + 7680);
+    CHECK (s.steps() == before + 2); // the marker, and the bars
+    CHECK (s.session.getHistory().getUndoDescriptions().strings.getLast() == "Insert empty bars");
+
+    REQUIRE (s.session.getHistory().undo());
+    CHECK (s.clip (1).start == 7680);
+    CHECK (s.clip (2).start == 3840);
+    CHECK (! s.playlist.insertBars (3840, 0));
+
+    // A right-click in the ruler still stops the looping when a part is looped (and opens the menu otherwise).
+    s.session.setLoopRegion (Session::Mode::song, Session::LoopRegion { 0, 3840 });
+    auto* ruler = s.playlist.getChildComponent (2);
+    const juce::MouseEvent click (juce::Desktop::getInstance().getMainMouseSource(), { 50.0f, 8.0f },
+                                  juce::ModifierKeys::rightButtonModifier, juce::MouseInputSource::defaultPressure,
+                                  0.0f, 0.0f, 0.0f, 0.0f, ruler, ruler, juce::Time::getCurrentTime(), { 50.0f, 8.0f },
+                                  juce::Time::getCurrentTime(), 1, false);
+    ruler->mouseDown (click);
+    ruler->mouseUp (click);
+    CHECK (! s.session.getLoopRegion (Session::Mode::song));
+}
+
 TEST_CASE ("Playlist: a drag held at the edge scrolls the view, and what is dragged goes along", "[ui][playlist]")
 {
     ThreeClips s;

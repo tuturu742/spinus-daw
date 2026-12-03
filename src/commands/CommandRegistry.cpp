@@ -3472,6 +3472,43 @@ private:
 /** Cuts a clip in two at a song time: the first part keeps the clip's ID, the second is a new clip
     right after it that plays on from there (pattern and audio clips through their offset; automation
     clips get the value at the cut as a point at both sides, so the curve sounds the same). */
+/** Cuts a playlist clip in two at a song time inside it: `c` keeps the part before, and the part after is
+    returned as a clip with the given ID that plays on from there (a pattern or audio clip from where the cut
+    is, an automation clip with a point of the value it had there). */
+Clip splitOff (Clip& c, Ticks at, ClipId id)
+{
+    const auto cut = at - c.start;
+    auto second = c;
+    second.id = id;
+    second.start = at;
+    second.length = c.length - cut;
+    c.length = cut;
+
+    if (auto* pc = std::get_if<PatternClip> (&second.content))
+        pc->offset += cut;
+    else if (auto* audio = std::get_if<AudioClip> (&second.content))
+    {
+        audio->offset += cut;
+        audio->fadeIn = 0;
+        std::get<AudioClip> (c.content).fadeOut = 0;
+    }
+    else if (auto* automation = std::get_if<AutomationClip> (&second.content))
+    {
+        auto& first = std::get<AutomationClip> (c.content).points;
+        const AutomationPoint middle { 0, model::automationValueAt (first, (double)cut), 0.0f };
+
+        std::vector<AutomationPoint> after { middle };
+        for (auto& point : first)
+            if (point.time > cut)
+                after.push_back ({ point.time - cut, point.value, point.curve });
+        automation->points = std::move (after);
+
+        std::erase_if (first, [cut] (auto& point) { return point.time >= cut; });
+        first.push_back ({ cut, middle.value, 0.0f });
+    }
+    return second;
+}
+
 class SplitClip final : public JsonCommand
 {
 public:
@@ -3496,35 +3533,7 @@ public:
             made = p.allocateId<ClipId>();
 
         old = c;
-        const auto cut = at - c.start;
-        auto second = c;
-        second.id = made;
-        second.start = at;
-        second.length = c.length - cut;
-        c.length = cut;
-
-        if (auto* pc = std::get_if<PatternClip> (&second.content))
-            pc->offset += cut;
-        else if (auto* audio = std::get_if<AudioClip> (&second.content))
-        {
-            audio->offset += cut;
-            audio->fadeIn = 0;
-            std::get<AudioClip> (c.content).fadeOut = 0;
-        }
-        else if (auto* automation = std::get_if<AutomationClip> (&second.content))
-        {
-            auto& first = std::get<AutomationClip> (c.content).points;
-            const AutomationPoint middle { 0, model::automationValueAt (first, (double)cut), 0.0f };
-
-            std::vector<AutomationPoint> after { middle };
-            for (auto& point : first)
-                if (point.time > cut)
-                    after.push_back ({ point.time - cut, point.value, point.curve });
-            automation->points = std::move (after);
-
-            std::erase_if (first, [cut] (auto& point) { return point.time >= cut; });
-            first.push_back ({ cut, middle.value, 0.0f });
-        }
+        auto second = splitOff (c, at, made);
 
         p.playlist.clips.insert (p.playlist.clips.begin() + i + 1, std::move (second));
         changes.clips = { clip, made };
@@ -3542,6 +3551,84 @@ private:
     ClipId clip, made;
     Ticks at;
     Clip old;
+};
+
+/** Makes room in the song: everything from `at` on moves `length` ticks later (clips, markers and tempo
+    changes), and a clip that lies across `at` is cut there, its second part moving with the rest. */
+class InsertTime final : public JsonCommand
+{
+public:
+    InsertTime (juce::var p, Ticks a, Ticks l) : JsonCommand ("playlist.insertTime", std::move (p)), at (a), length (l)
+    {
+    }
+
+    juce::String getDescription() const override { return "Insert empty bars"; }
+    juce::var getResult() const override
+    {
+        juce::Array<juce::var> ids;
+        for (auto id : made)
+            ids.add ((int)id.value);
+        auto* o = new juce::DynamicObject();
+        o->setProperty ("moved", moved);
+        o->setProperty ("cut", ids);
+        return juce::var (o);
+    }
+
+    juce::Result perform (Project& p) override
+    {
+        auto before = Snapshot::of (p);
+        tempoBefore = p.settings.tempoChanges;
+
+        // Cut what lies across; the second parts keep their IDs when this is done again (redo).
+        size_t next = 0;
+        for (size_t i = 0; i < p.playlist.clips.size(); ++i)
+        {
+            auto& c = p.playlist.clips[i];
+            if (c.start >= at || c.start + c.length <= at)
+                continue;
+            if (next == made.size())
+                made.push_back (p.allocateId<ClipId>());
+            auto second = splitOff (c, at, made[next++]);
+            p.playlist.clips.insert (p.playlist.clips.begin() + (std::ptrdiff_t)i + 1, std::move (second));
+            ++i;
+        }
+
+        moved = 0;
+        for (auto& c : p.playlist.clips)
+            if (c.start >= at)
+            {
+                c.start += length;
+                ++moved;
+            }
+        for (auto& m : p.playlist.markers)
+            if (m.at >= at)
+                m.at += length;
+        bool tempo = false;
+        for (auto& t : p.settings.tempoChanges)
+            if (t.at >= at && t.at > 0)
+            {
+                t.at += length;
+                tempo = true;
+            }
+
+        changes = before.diff (p);
+        changes.settings = tempo;
+        snapshot = std::move (before);
+        return juce::Result::ok();
+    }
+
+    void undo (Project& p) override
+    {
+        snapshot.restore (p);
+        p.settings.tempoChanges = tempoBefore;
+    }
+
+private:
+    Ticks at, length;
+    std::vector<ClipId> made;
+    int moved = 0;
+    Snapshot snapshot;
+    std::vector<model::TempoChange> tempoBefore;
 };
 
 /** Places a clip given whole, as the project file writes it (its pattern, audio or automation, length,
@@ -4636,6 +4723,23 @@ void addPlaylistCommands (std::vector<CommandInfo>& list)
             p.allowOnly ({ "clip", "at" });
             const auto at = p.number ("at", 1, std::numeric_limits<int>::max(), true);
             return std::make_unique<SplitClip> (p.json, p.id<ClipId> ("clip"), (Ticks)at.value_or (1));
+        }));
+
+    list.push_back (info (
+        "playlist.insertTime",
+        "Make room in the song (insert empty bars): every clip, marker and tempo change from 'at' on moves "
+        "'length' ticks later, and a clip lying across 'at' is cut there (its second part moves along; the "
+        "new clips' IDs are in the result's 'cut'). One bar of 4/4 is 3840 ticks.",
+        ParameterSchema()
+            .integer ("at", "Where the room starts, in song ticks (a bar's start: a multiple of the bar's length)",
+                      true, 0, std::numeric_limits<int>::max())
+            .integer ("length", "How much room, in ticks", true, 1, std::numeric_limits<int>::max()),
+        [] (Params& p) -> std::unique_ptr<Command>
+        {
+            p.allowOnly ({ "at", "length" });
+            const auto at = p.number ("at", 0, std::numeric_limits<int>::max(), true);
+            const auto length = p.number ("length", 1, std::numeric_limits<int>::max(), true);
+            return std::make_unique<InsertTime> (p.json, (Ticks)at.value_or (0), (Ticks)length.value_or (1));
         }));
 
     const auto clipSchema = juce::JSON::parse (R"({"type": "object", "properties": {

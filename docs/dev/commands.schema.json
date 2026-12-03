@@ -2317,6 +2317,31 @@
         "additionalProperties": false
       }
     },
+    "playlist.insertTime": {
+      "description": "Make room in the song (insert empty bars): every clip, marker and tempo change from 'at' on moves 'length' ticks later, and a clip lying across 'at' is cut there (its second part moves along; the new clips' IDs are in the result's 'cut'). One bar of 4/4 is 3840 ticks.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "at": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647,
+            "description": "Where the room starts, in song ticks (a bar's start: a multiple of the bar's length)"
+          },
+          "length": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647,
+            "description": "How much room, in ticks"
+          }
+        },
+        "required": [
+          "at",
+          "length"
+        ],
+        "additionalProperties": false
+      }
+    },
     "clip.add": {
       "description": "Place a playlist clip given whole, in the project file's format (without id): a pattern, audio or automation clip with all its settings. The new clip's ID is in the result.",
       "parameters": {

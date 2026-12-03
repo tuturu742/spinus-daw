@@ -806,6 +806,77 @@ TEST_CASE ("Time signatures: the song's, a pattern's own, and back to the song's
     CHECK (createError ("pattern.setTimeSignature", R"({"pattern": 11, "numerator": 4})").isNotEmpty());
 }
 
+TEST_CASE ("playlist.insertTime makes room: later clips, markers and tempo changes move, a clip across is cut",
+           "[commands]")
+{
+    auto example = makeExample();
+    example.playlist.markers = { { example.allocateId<MarkerId>(), 0, "Intro" },
+                                 { example.allocateId<MarkerId>(), 3840, "Verse" },
+                                 { example.allocateId<MarkerId>(), 7680, "Chorus" } };
+    example.settings.tempoChanges = { { 1920, 100.0 }, { 7680, 140.0 } };
+    CommandHistory history (example);
+    constexpr Ticks at = 3840, length = 7680;
+
+    auto command = make ("playlist.insertTime", R"({"at": 3840, "length": 7680})");
+    auto* raw = command.get();
+    REQUIRE (history.perform (std::move (command)).wasOk());
+    const auto& after = history.getProject();
+
+    // Every clip of before: where it was, moved, or cut in two that add up to it.
+    size_t cut = 0;
+    for (const auto& old : example.playlist.clips)
+    {
+        const auto* now = after.findClip (old.id);
+        REQUIRE (now != nullptr);
+        INFO ("clip " << old.id.value << " at " << old.start << ", " << old.length << " long");
+        if (old.start >= at)
+        {
+            CHECK (now->start == old.start + length);
+            CHECK (now->length == old.length);
+        }
+        else if (old.start + old.length <= at)
+            CHECK (*now == old);
+        else
+        {
+            ++cut;
+            CHECK (now->start == old.start);
+            CHECK (now->length == at - old.start);
+            const auto second = std::find_if (after.playlist.clips.begin(), after.playlist.clips.end(),
+                                              [&] (const Clip& c)
+                                              {
+                                                  return c.lane == old.lane && c.start == at + length &&
+                                                         c.length == old.length - (at - old.start) &&
+                                                         example.findClip (c.id) == nullptr;
+                                              });
+            CHECK (second != after.playlist.clips.end());
+        }
+    }
+    CHECK (cut > 0); // the example has a clip across bar 2
+    CHECK (after.playlist.clips.size() == example.playlist.clips.size() + cut);
+    CHECK ((size_t)raw->getResult()["cut"].size() == cut);
+    for (const auto& c : after.playlist.clips)
+        CHECK ((c.start + c.length <= at || c.start >= at + length)); // the room is empty
+
+    REQUIRE (after.playlist.markers.size() == 3);
+    CHECK (after.playlist.markers[0].at == 0);
+    CHECK (after.playlist.markers[1].at == 3840 + length); // at the place itself: moves
+    CHECK (after.playlist.markers[2].at == 7680 + length);
+    REQUIRE (after.settings.tempoChanges.size() == 2);
+    CHECK (after.settings.tempoChanges[0].at == 1920);
+    CHECK (after.settings.tempoChanges[1].at == 7680 + length);
+
+    // One step back, and again with the same IDs.
+    const auto done = after;
+    REQUIRE (history.undo());
+    CHECK (history.getProject().playlist == example.playlist);
+    CHECK (history.getProject().settings.tempoChanges == example.settings.tempoChanges);
+    REQUIRE (history.redo());
+    CHECK (history.getProject().playlist == done.playlist);
+
+    CHECK (createError ("playlist.insertTime", R"({"at": 0})").isNotEmpty());
+    CHECK (createError ("playlist.insertTime", R"({"at": 0, "length": 0})").isNotEmpty());
+}
+
 TEST_CASE ("clip.split cuts a clip in two that sound as the whole one did", "[commands]")
 {
     CommandHistory history (makeExample());

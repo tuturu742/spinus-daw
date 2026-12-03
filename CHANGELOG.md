@@ -5,6 +5,10 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Playlist: insert empty bars.** Right-click the ruler › **Insert bars before bar N...** makes room in the
+  middle of a song: every clip, marker and tempo change from that bar on moves later, and a clip that lies
+  across it is cut there. One undo step. Agents have the same as the command `playlist.insertTime`. See
+  [Playlist](docs/user/playlist.md).
 - **Playlist: dragging to the edge scrolls.** Dragging a clip, a clip's end, a selection box or a slice to
   the edge of the tracks (or past it) now scrolls the view that way, so a clip can be moved further than the
   window shows without letting go. See [Playlist](docs/user/playlist.md).

@@ -289,6 +289,7 @@ TEST_CASE ("The AI service knows what each command returns, for references betwe
         { "clip.addPattern", R"({"lane": 13, "pattern": 11, "start": 7680})" },
         { "clip.add", R"({"clip": {"type": "pattern", "lane": 13, "pattern": 11, "start": 15360, "length": 3840}})" },
         { "clip.split", R"({"clip": 14, "at": 1920})" },
+        { "playlist.insertTime", R"({"at": 3840, "length": 3840})" },
         { "clip.makeUnique", R"({"clip": 14})" },
         { "clip.addAudio", R"({"lane": 13, "file": "drums/loop.wav", "start": 3840, "length": 7680})" },
         { "clip.addAutomation",

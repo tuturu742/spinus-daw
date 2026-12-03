@@ -1364,11 +1364,36 @@ public:
         if (! std::exchange (settingLoop, false))
             return;
         const auto pending = std::exchange (playlist.pendingLoop, std::nullopt);
-        playlist.session.setLoopRegion (
-            Session::Mode::song,
-            e.mouseWasDraggedSinceMouseDown() && pending && pending->end > pending->start ? pending : std::nullopt);
+        const bool dragged = e.mouseWasDraggedSinceMouseDown() && pending && pending->end > pending->start;
+        // A right-click: it stops the looping when a part is looped, and else opens the ruler's menu.
+        const bool wasLooping = playlist.session.getLoopRegion (Session::Mode::song).has_value();
+        playlist.session.setLoopRegion (Session::Mode::song, dragged ? pending : std::nullopt);
         repaint();
         playlist.lanes->repaint();
+        if (! dragged && ! wasLooping)
+            showRulerMenu (juce::jmax<model::Ticks> (0, playlist.xToTick (e.position.x)));
+    }
+
+    /** The menu of an empty place in the ruler: room for new bars before the bar clicked. */
+    void showRulerMenu (model::Ticks clicked)
+    {
+        const auto bar = barTicks (playlist.session.getProject());
+        const auto at = clicked / bar * bar;
+        const auto number = juce::String (at / bar + 1);
+        juce::PopupMenu menu;
+        auto safe = juce::Component::SafePointer<Playlist> (&playlist);
+        menu.addItem ("Insert bars before bar " + number + "...",
+                      [safe, at, number]
+                      {
+                          askForName ("Insert how many empty bars before bar " + number + "?", "4",
+                                      [safe, at] (const juce::String& text)
+                                      {
+                                          const auto bars = text.retainCharacters ("0123456789").getIntValue();
+                                          if (safe != nullptr && bars > 0)
+                                              safe->insertBars (at, juce::jmin (bars, 999));
+                                      });
+                      });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (this).withMousePosition());
     }
 
     void mouseDrag (const juce::MouseEvent& e) override
@@ -2442,6 +2467,17 @@ bool Playlist::moveClip (model::ClipId clip, int row, model::Ticks start)
 bool Playlist::resizeClip (model::ClipId clip, model::Ticks length)
 {
     return perform ("clip.set", object ({ { "clip", (int)clip.value }, { "length", (juce::int64)length } }));
+}
+
+bool Playlist::insertBars (model::Ticks at, int bars)
+{
+    if (at < 0 || bars < 1)
+        return false;
+    auto params = std::make_unique<juce::DynamicObject>();
+    params->setProperty ("at", (juce::int64)at);
+    const model::Ticks length = barTicks (session.getProject()) * (model::Ticks)bars;
+    params->setProperty ("length", (juce::int64)length);
+    return perform ("playlist.insertTime", juce::var (params.release()));
 }
 
 bool Playlist::addMarker (model::Ticks at, const juce::String& name)
