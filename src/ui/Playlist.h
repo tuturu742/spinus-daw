@@ -276,6 +276,8 @@ private:
     /** How long a clip from `start` is that plays the file from `offset` to its end. */
     model::Ticks clipLength (model::Ticks start, model::Ticks offset, double seconds) const;
     void updateScrollBars();
+    /** Scrolls the grid by pixels, within what there is to show; returns how far it went (in pixels). */
+    juce::Point<float> scrollBy (float dx, float dy);
 
     void changeListenerCallback (juce::ChangeBroadcaster*) override { triggerAsyncUpdate(); }
     void handleAsyncUpdate() override;

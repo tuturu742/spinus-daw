@@ -54,7 +54,7 @@ const std::pair<const char*, model::Ticks> snapChoices[] = {
 } // namespace
 
 //==============================================================================
-class Playlist::Lanes final : public juce::Component
+class Playlist::Lanes final : public juce::Component, private juce::Timer
 {
 public:
     explicit Lanes (Playlist& p) : playlist (p) { setWantsKeyboardFocus (true); }
@@ -535,6 +535,43 @@ public:
 
     void mouseDrag (const juce::MouseEvent& e) override
     {
+        lastPosition = e.position;
+        lastMods = e.mods;
+        dragTo (e.position, e.mods);
+        // Near an edge (or past it), the view follows: see timerCallback.
+        if (mode != Mode::none && ! isTimerRunning())
+            startTimerHz (30);
+    }
+
+    /** While something is dragged with the mouse near an edge of the grid or past it, the view scrolls that
+        way, faster the further out the mouse is, and what is dragged goes on under the mouse. `from` (where
+        the drag started, on screen) moves with the content, so every drag keeps measuring from the same place
+        in the song. */
+    void timerCallback() override
+    {
+        if (mode == Mode::none)
+        {
+            stopTimer();
+            return;
+        }
+        const auto past = [] (float at, float size)
+        {
+            constexpr float margin = 24.0f;
+            const auto out = at < margin ? at - margin : at > size - margin ? at - (size - margin) : 0.0f;
+            return juce::jlimit (-48.0f, 48.0f, out * 0.5f); // pixels each time, 30 times a second
+        };
+        const bool rows = mode == Mode::move || mode == Mode::add || mode == Mode::selectBox || mode == Mode::slice ||
+                          mode == Mode::erase;
+        const auto moved = playlist.scrollBy (past (lastPosition.x, (float)getWidth()),
+                                              rows ? past (lastPosition.y, (float)getHeight()) : 0.0f);
+        if (moved.isOrigin())
+            return;
+        from -= moved;
+        dragTo (lastPosition, lastMods);
+    }
+
+    void dragTo (juce::Point<float> position, juce::ModifierKeys mods)
+    {
         if (pointDrag.active)
         {
             // Shown at once; written as one undo step on release.
@@ -552,9 +589,9 @@ public:
             }
             automation->points = original->points;
             const auto [time, value] =
-                pointAt (pointDrag.clip, e.position,
+                pointAt (pointDrag.clip, position,
                          clipBounds (rowOfLane (pointDrag.clip.lane), pointDrag.clip.start, pointDrag.clip.length),
-                         e.mods.isAltDown());
+                         mods.isAltDown());
             automation->points[(size_t)pointDrag.index] = { time, value,
                                                             automation->points[(size_t)pointDrag.index].curve };
             pointDrag.moved = true;
@@ -562,14 +599,14 @@ public:
             return;
         }
 
-        const auto ticks = playlist.xToTick (e.position.x) - playlist.xToTick (from.x);
+        const auto ticks = playlist.xToTick (position.x) - playlist.xToTick (from.x);
         switch (mode)
         {
         case Mode::move:
         {
             // The clip under the mouse lands on the grid; the others keep their distance to it.
-            auto deltaTicks = snapped (anchor.start + ticks, e.mods) - anchor.start;
-            auto deltaRows = playlist.rowAtY (e.position.y) - playlist.rowAtY (from.y);
+            auto deltaTicks = snapped (anchor.start + ticks, mods) - anchor.start;
+            auto deltaRows = playlist.rowAtY (position.y) - playlist.rowAtY (from.y);
             for (auto& clip : playlist.session.getProject().playlist.clips)
                 if (dragged.contains (clip.id))
                 {
@@ -582,9 +619,9 @@ public:
         }
         case Mode::resize:
         {
-            const auto end = snapped (anchor.start + anchor.length + ticks, e.mods);
+            const auto end = snapped (anchor.start + anchor.length + ticks, mods);
             auto deltaTicks = end - (anchor.start + anchor.length);
-            const auto minimum = e.mods.isAltDown() ? (model::Ticks)1 : playlist.getGridStep();
+            const auto minimum = mods.isAltDown() ? (model::Ticks)1 : playlist.getGridStep();
             for (auto& clip : playlist.session.getProject().playlist.clips)
                 if (dragged.contains (clip.id))
                     deltaTicks = juce::jmax (deltaTicks, juce::jmin<model::Ticks> (0, minimum - clip.length));
@@ -592,20 +629,20 @@ public:
             break;
         }
         case Mode::add:
-            addRow = playlist.rowAtY (e.position.y);
-            addStart = juce::jmax<model::Ticks> (0, snapped (playlist.xToTick (e.position.x), e.mods));
+            addRow = playlist.rowAtY (position.y);
+            addStart = juce::jmax<model::Ticks> (0, snapped (playlist.xToTick (position.x), mods));
             break;
         case Mode::paint:
-            addEnd = juce::jmax<model::Ticks> (addStart, playlist.xToTick (e.position.x));
+            addEnd = juce::jmax<model::Ticks> (addStart, playlist.xToTick (position.x));
             break;
         case Mode::erase:
-            eraseAt (e.position);
+            eraseAt (position);
             break;
         case Mode::selectBox:
-            box = juce::Rectangle<float> (from, e.position);
+            box = juce::Rectangle<float> (from, position);
             break;
         case Mode::slice:
-            sliceTo = e.position;
+            sliceTo = position;
             break;
         case Mode::none:
             return;
@@ -629,6 +666,7 @@ public:
         }
 
         const auto m = std::exchange (mode, Mode::none);
+        stopTimer();
         repaint();
         switch (m)
         {
@@ -944,6 +982,8 @@ private:
     model::Ticks addStart = 0, addEnd = 0, sliceAt = 0;
     juce::Rectangle<float> box;
     PointDrag pointDrag;
+    juce::Point<float> lastPosition; // the mouse in the drag going on, for scrolling at the edges
+    juce::ModifierKeys lastMods;
 };
 
 //==============================================================================
@@ -2738,6 +2778,21 @@ void Playlist::updateScrollBars()
     horizontal.setCurrentRange (scrollTicks, visibleTicks, juce::dontSendNotification);
     vertical.setRangeLimits (0.0, juce::jmax ((double)getNumRows() * rowHeight, scrollY + lanes->getHeight()));
     vertical.setCurrentRange (scrollY, lanes->getHeight(), juce::dontSendNotification);
+}
+
+juce::Point<float> Playlist::scrollBy (float dx, float dy)
+{
+    const auto pixelsPerTick = pixelsPerBeat / model::ticksPerQuarterNote;
+    const auto ticksBefore = scrollTicks;
+    const auto yBefore = scrollY;
+    scrollTicks = juce::jmax (0.0, scrollTicks + (double)dx / pixelsPerTick);
+    const auto lowest = juce::jmax (scrollY, (double)getNumRows() * rowHeight - lanes->getHeight());
+    scrollY = juce::jlimit (0.0, juce::jmax (0.0, lowest), scrollY + (double)dy);
+    if (juce::exactlyEqual (scrollTicks, ticksBefore) && juce::exactlyEqual (scrollY, yBefore))
+        return {};
+    updateScrollBars();
+    repaint();
+    return { (float)((scrollTicks - ticksBefore) * pixelsPerTick), (float)(scrollY - yBefore) };
 }
 
 void Playlist::scrollBarMoved (juce::ScrollBar* bar, double start)

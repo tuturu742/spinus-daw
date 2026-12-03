@@ -18,19 +18,22 @@
     #define CRASH() raise (SIGSEGV)
 #endif
 
-enum { paramGain, paramCrash, paramHang, paramCount };
+enum { paramGain, paramCrash, paramHang, paramStall, paramLate, paramCount };
+enum { lateBy = 480 };
 
 typedef struct
 {
     clap_plugin_t plugin;
+    const clap_host_t* host;
     double values[paramCount];
+    int stalled, played;
 } CrashTest;
 
 static const char* const features[] = { CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, NULL };
 
 static const clap_plugin_descriptor_t descriptor = {
     CLAP_VERSION_INIT, "io.github.tuturu742.spinus.test.crash-test", "Crash Test", "Spinus tests", "", "", "", "1.0",
-    "Gain, and switches that crash or hang it", features
+    "Gain, and switches that crash, hang, stall or delay it", features
 };
 
 static CrashTest* self (const clap_plugin_t* p) { return (CrashTest*) p->plugin_data; }
@@ -66,7 +69,11 @@ static bool params_info (const clap_plugin_t* p, uint32_t index, clap_param_info
     memset (info, 0, sizeof (*info));
     info->id = index;
     info->flags = CLAP_PARAM_IS_AUTOMATABLE | (index == paramGain ? 0 : CLAP_PARAM_IS_STEPPED);
-    strcpy (info->name, index == paramGain ? "Gain" : index == paramCrash ? "Crash" : "Hang");
+    strcpy (info->name, index == paramGain    ? "Gain"
+                        : index == paramCrash ? "Crash"
+                        : index == paramHang  ? "Hang"
+                        : index == paramStall ? "Stall"
+                                              : "Late");
     info->min_value = 0.0;
     info->max_value = 1.0;
     info->default_value = index == paramGain ? 1.0 : 0.0;
@@ -137,7 +144,7 @@ static bool state_save (const clap_plugin_t* p, const clap_ostream_t* stream)
 static bool state_load (const clap_plugin_t* p, const clap_istream_t* stream)
 {
     /* Gain first; the switches after it (a state saved before they were saved holds only the gain). */
-    float values[paramCount] = { 1.0f, 0.0f, 0.0f };
+    float values[paramCount] = { 1.0f, 0.0f, 0.0f, 0.0f, 0.0f };
     const int64_t got = stream->read (stream, values, sizeof (values));
     if (got < (int64_t) sizeof (float))
         return false;
@@ -166,6 +173,27 @@ static clap_process_status process (const clap_plugin_t* p, const clap_process_t
         CRASH();
     while (t->values[paramHang] > 0.5)
         sleep (1);
+    /* Stall: one block takes 60 ms, each time the switch goes on (a plugin loading its sounds as it plays). */
+    if (t->values[paramStall] > 0.5 && ! t->stalled)
+    {
+        t->stalled = 1;
+#if defined(_WIN32)
+        Sleep (60);
+#else
+        usleep (60000);
+#endif
+    }
+    if (t->values[paramStall] <= 0.5)
+        t->stalled = 0;
+    /* Late: its delay is known only once it has played (it says so then; the sound itself is not delayed). */
+    if (t->values[paramLate] > 0.5 && ! t->played)
+    {
+        t->played = 1;
+        const clap_host_latency_t* latency =
+            (const clap_host_latency_t*) t->host->get_extension (t->host, CLAP_EXT_LATENCY);
+        if (latency != NULL)
+            latency->changed (t->host);
+    }
 
     if (process->audio_inputs_count < 1 || process->audio_outputs_count < 1)
         return CLAP_PROCESS_ERROR;
@@ -208,9 +236,14 @@ static const clap_plugin_gui_t gui = { gui_is_api_supported, gui_get_preferred_a
                                        gui_adjust_size, gui_set_size, gui_set_parent, gui_set_transient,
                                        gui_suggest_title, gui_show, gui_hide };
 
+static uint32_t latency_get (const clap_plugin_t* p) { return self (p)->played ? lateBy : 0; }
+static const clap_plugin_latency_t latency = { latency_get };
+
 static const void* get_extension (const clap_plugin_t* p, const char* id)
 {
     (void) p;
+    if (strcmp (id, CLAP_EXT_LATENCY) == 0)
+        return &latency;
     if (strcmp (id, CLAP_EXT_GUI) == 0)
         return &gui;
     if (strcmp (id, CLAP_EXT_AUDIO_PORTS) == 0)
@@ -229,12 +262,12 @@ static const clap_plugin_descriptor_t* factory_descriptor (const clap_plugin_fac
 static const clap_plugin_t* factory_create (const clap_plugin_factory_t* f, const clap_host_t* host, const char* id)
 {
     (void) f;
-    (void) host;
     if (strcmp (id, descriptor.id) != 0)
         return NULL;
     CrashTest* t = calloc (1, sizeof (CrashTest));
     t->plugin = (clap_plugin_t) { &descriptor, t, init, destroy, activate, deactivate, start_processing,
                                   stop_processing, reset, process, get_extension, on_main_thread };
+    t->host = host;
     t->values[paramGain] = 1.0;
     return &t->plugin;
 }
