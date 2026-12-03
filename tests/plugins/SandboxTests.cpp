@@ -191,7 +191,7 @@ TEST_CASE ("A plugin in its own process stays as late as it says after it was sl
             const auto heard = buffer.getSample (0, 0); // the block's first sample: which one of the ramp is it?
             late = -1;
             for (int d = 0; d < 8192 && late < 0; ++d)
-                if (std::abs (heard - value (at - d + 8192 * 4)) < 1.0e-6f && heard > 0.0f)
+                if (std::abs (heard - value (at - d + 32768)) < 1.0e-6f && heard > 0.0f)
                     late = d;
             at += Fixture::block;
             juce::MessageManager::getInstance()->runDispatchLoopUntil (1000 * Fixture::block / 48000);
