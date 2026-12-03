@@ -5,6 +5,11 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Fixed: notes sounding on their own after adding or removing an effect while stopped.** After a song with
+  an instrument that changes its delay while playing (a drum instrument loading its sounds, for one) was
+  played and stopped, the next effect added or removed could make several instruments sound the notes under
+  the play position, without end, until Play was pressed. Stop now ends every instrument's notes in that
+  case.
 - **Fixed: an instrument in a separate process played late, and later still in exports.** An instrument that
   runs in its own process (as some do in the Flatpak, and any plugin after a crash) could drift behind the
   other instruments: each time it was slow to answer (while it loaded its sounds, for example) it stayed that

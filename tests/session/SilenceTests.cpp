@@ -3,6 +3,7 @@
 #include "commands/CommandRegistry.h"
 #include "engine/BundledDevices.h"
 #include "engine/EngineHost.h"
+#include "plugins/clap/ClapPluginFormat.h"
 #include "session/ProjectDocument.h"
 #include "session/Session.h"
 #include "FakeSoundCard.h"
@@ -376,4 +377,60 @@ TEST_CASE ("Your own projects: anything heard when opening them or switching the
     devices.deviceManager.closeAudioDevice();
     host.getEngine().getPropertyStorage().removeProperty (tracktion::SettingID::audio_device_setup);
     settings.deleteRecursively();
+}
+
+// A plugin whose delay changes while the song plays (an instrument that tells it only once its sounds are in)
+// made Tracktion drop the playback graph at the next Stop: the instruments were never told to end their notes,
+// and the next change that built the graph again woke them up still playing.
+TEST_CASE ("An effect added after Stop does not wake held notes: a plugin's delay changed while playing",
+           "[session][silence][plugins]")
+{
+    EngineHost host { { .openAudioDevice = false } };
+    const auto file = juce::File (SPINUS_BROKEN_PLUGINS_DIR).getChildFile ("crash-test.clap").getFullPathName();
+    plugins::ClapPluginFormat clap;
+    juce::OwnedArray<juce::PluginDescription> found;
+    clap.findAllTypesForFile (found, file);
+    REQUIRE (found.size() == 1);
+    host.getEngine().getPluginManager().knownPluginList.addType (*found[0]);
+    Session session (host.getEngine(), makeDevices (host.getEngine()));
+
+    // A long bass note, and on another insert the Crash Test effect with "Late" on: it says it is 480 samples
+    // late once it has played.
+    const auto bass = perform (session, "channel.add",
+                               R"({"name": "Bass", "instrument": {"kind": "stock", "stockType": "spinus.3x-osc"}})");
+    const auto pattern = perform (session, "pattern.add", R"({"name": "Long", "length": 7680})")["pattern"].toString();
+    perform (session, "pattern.setNotes",
+             R"({"pattern": )" + pattern + R"(, "channel": )" + bass["channel"].toString() +
+                 R"(, "notes": [{"start": 0, "length": 7600, "pitch": 45, "velocity": 0.9}]})");
+    const auto lane = perform (session, "lane.add", R"({"name": "Music"})")["lane"].toString();
+    perform (session, "clip.addPattern", R"({"lane": )" + lane + R"(, "pattern": )" + pattern + R"(, "start": 0})");
+    const auto other = perform (session, "insert.add", "{}")["insert"].toString();
+    const auto late =
+        perform (
+            session, "insert.addEffect",
+            R"({"insert": )" + other +
+                R"(, "device": {"kind": "plugin", "plugin": {"format": "CLAP", "name": "Crash Test", "manufacturer": "Spinus tests", "fileOrIdentifier": )" +
+                juce::JSON::toString (file) + R"(}}})")["device"]
+            .toString();
+    perform (session, "device.setParameters", R"({"device": )" + late + R"(, "values": {"4": 1.0}})");
+
+    test::RealtimeRunner runner (host.getEngine(), { .outputChannels = 2, .maxSeconds = 30.0 });
+    session.getEdit().dispatchPendingUpdatesSynchronously();
+    runner.start();
+    runner.runUntil (0.5);
+    session.setMode (Session::Mode::song);
+    session.play();
+    runner.runUntil (2.0);
+    CHECK (peak (runner, 1.5, 2.0) > 0.01f); // the note sounds
+    session.stop();
+    runner.runUntil (4.0);
+    CHECK (peak (runner, 3.5, 4.0) < 1.0e-4f); // and has ended
+
+    perform (session, "insert.addEffect", R"({"insert": 1, "device": {"kind": "stock", "stockType": "spinus.eq"}})");
+    runner.runUntil (6.0);
+    CHECK (peak (runner, 4.5, 6.0) < 1.0e-4f);
+    REQUIRE (session.getHistory().undo());
+    runner.runUntil (8.0);
+    CHECK (peak (runner, 6.5, 8.0) < 1.0e-4f);
+    runner.stop();
 }
