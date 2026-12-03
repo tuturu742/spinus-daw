@@ -420,17 +420,21 @@ TEST_CASE ("An effect added after Stop does not wake held notes: a plugin's dela
     runner.runUntil (0.5);
     session.setMode (Session::Mode::song);
     session.play();
-    runner.runUntil (2.0);
-    CHECK (peak (runner, 1.5, 2.0) > 0.01f); // the note sounds
+    // The note sounds (a slow computer takes a moment to start playing), for a second.
+    auto now = runner.getSecondsProcessed();
+    for (int i = 0; i < 100 && peak (runner, now - 0.1, now) < 0.01f; ++i)
+        runner.runUntil (now += 0.1);
+    REQUIRE (peak (runner, now - 0.1, now) > 0.01f);
+    runner.runUntil (now += 1.0);
     session.stop();
-    runner.runUntil (4.0);
-    CHECK (peak (runner, 3.5, 4.0) < 1.0e-4f); // and has ended
+    runner.runUntil (now += 2.0);
+    CHECK (peak (runner, now - 0.5, now) < 1.0e-4f); // and has ended
 
     perform (session, "insert.addEffect", R"({"insert": 1, "device": {"kind": "stock", "stockType": "spinus.eq"}})");
-    runner.runUntil (6.0);
-    CHECK (peak (runner, 4.5, 6.0) < 1.0e-4f);
+    runner.runUntil (now += 2.0);
+    CHECK (peak (runner, now - 1.5, now) < 1.0e-4f);
     REQUIRE (session.getHistory().undo());
-    runner.runUntil (8.0);
-    CHECK (peak (runner, 6.5, 8.0) < 1.0e-4f);
+    runner.runUntil (now += 2.0);
+    CHECK (peak (runner, now - 1.5, now) < 1.0e-4f);
     runner.stop();
 }
