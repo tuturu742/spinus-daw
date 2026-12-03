@@ -261,6 +261,9 @@ Make it look like a song a person built in Spinus, so the user can find their wa
 - **Automation targets:**
   - `{"kind": "deviceParameter", "device": <id>, "parameterId": "<id>"}`;
   - `channelVolume`, `channelPan`, `insertVolume`.
+- **Room for a new part:** `playlist.insertTime` with `at` (a bar's start, in ticks) and `length` moves every clip,
+  marker and tempo change from there on later, and cuts a clip that lies across `at`. It is what **Insert bars**
+  in the Playlist's ruler does. Don't move the clips one by one.
 - **Automation points:** in `--run` scripts and `run_commands`, give `{"time": 0, "text": "-12 dB"}` rather than a
   0–1 `value`. A value stays where its clip ends, so add a point back to rest.
 - **Mono presets:** 3x Osc's lead and bass presets are mono. Set `voices` to "Poly" before playing chords.

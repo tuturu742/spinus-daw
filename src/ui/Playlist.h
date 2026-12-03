@@ -105,6 +105,10 @@ public:
     /** The grid lines' spacing: the snap, or a beat without one. */
     model::Ticks getGridStep() const noexcept { return snap > 0 ? snap : model::ticksPerQuarterNote; }
 
+    /** Makes room for `bars` empty bars from song tick `at` (a bar's start): the clips, markers and tempo
+        changes from there on move later, and a clip lying across `at` is cut there. One undo step. */
+    bool insertBars (model::Ticks at, int bars);
+
     /** Called when an audio clip is double-clicked: Spinus Tune opens it. */
     std::function<void (model::ClipId)> onOpenAudioClip;
     /** Called when an automation clip is double-clicked: the Automation editor opens it. */

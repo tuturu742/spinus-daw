@@ -57,6 +57,7 @@ inline const std::vector<std::pair<juce::String, juce::String>>& exampleCalls()
         { "clip.remove", R"({"clip": 15})" },
         { "clip.split", R"({"clip": 16, "at": 1000})" },
         { "clip.makeUnique", R"({"clip": 15})" },
+        { "playlist.insertTime", R"({"at": 3840, "length": 3840})" },
         { "clip.add", R"({"clip": {"type": "pattern", "pattern": 11, "lane": 13, "start": 7680, "length": 3840,
               "offset": 960, "muted": true}})" },
         { "marker.add", R"({"at": 7680, "name": "Bridge"})" },
