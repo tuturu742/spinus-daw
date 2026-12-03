@@ -5,6 +5,9 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Playlist: dragging to the edge scrolls.** Dragging a clip, a clip's end, a selection box or a slice to
+  the edge of the tracks (or past it) now scrolls the view that way, so a clip can be moved further than the
+  window shows without letting go. See [Playlist](docs/user/playlist.md).
 - **Checkpoints: hear one against the other at once.** **Compare checkpoints** has a **Listen** button for
   each side. It plays that checkpoint's sound without opening it, and clicking the other one flips to it at
   the same place in the song with no pause (keys **1** and **2**, **Space** to stop). The first time, a
