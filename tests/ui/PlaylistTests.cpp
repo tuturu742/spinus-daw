@@ -923,7 +923,7 @@ TEST_CASE ("Playlist: a drag held at the edge scrolls the view, and what is drag
 
     // Back to the left edge: the view returns to the song's start, where the clip can go no further.
     const auto y = mouse.at (0, 0).y;
-    mouse.dragAndHold ({ s.playlist.getChildComponent (0)->getWidth() * 0.5f, y }, { 1.0f, y }, 2500,
+    mouse.dragAndHold ({ width * 0.5f, y }, { 1.0f, y }, 2500,
                        juce::ModifierKeys::ctrlModifier); // a selection box: scrolls too
     CHECK (juce::exactlyEqual (s.playlist.getScrollTicks(), 0.0));
 
