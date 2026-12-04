@@ -169,8 +169,9 @@ std::optional<GivenMode> readMode (const juce::var& m, int index, juce::String& 
                 problem = at + "'job' is one of \"plays\", \"switches\", \"special\", \"unused\".";
                 return std::nullopt;
             }
-            run.from = juce::jmin (*from, to.value_or (*from));
-            run.to = juce::jmax (*from, to.value_or (*from));
+            const int first = from.value_or (0);
+            run.from = juce::jmin (first, to.value_or (first));
+            run.to = juce::jmax (first, to.value_or (first));
             run.key.what = what.value_or (juce::String());
             run.key.how = how.value_or (juce::String());
             run.key.source = Source::agent;
@@ -189,7 +190,7 @@ Target targetOf (Session& session, model::DeviceId id, const juce::File& indexFo
     for (const auto& c : session.getProject().channels)
         if (c.instrument && c.instrument->id == id)
             channel = &c;
-    if (channel == nullptr)
+    if (channel == nullptr || ! channel->instrument)
     {
         target.problem = session.getProject().findDevice (id) != nullptr
                              ? "device " + juce::String ((int)id.value) +
