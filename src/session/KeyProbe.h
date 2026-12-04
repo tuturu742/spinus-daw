@@ -48,7 +48,8 @@ Result probe (const Player&, const std::function<void()>& reset, const Options& 
 double frequencyOf (int note);
 
 /** How much a key's source counts when sources disagree (owner decision, 2026-11-26): the user's own marks, then
-    what a person wrote down (a manual, a profile file someone shared, a profile shipped with Spinus), then the
+    what was written down (a manual, a profile file someone shared, a profile shipped with Spinus, what an agent
+    taught), then the
     plugin's own key names, then listening. */
 int rankOf (InstrumentProfiles::Source);
 

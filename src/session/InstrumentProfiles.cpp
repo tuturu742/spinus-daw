@@ -14,7 +14,7 @@ namespace spinus
 namespace
 {
 const juce::StringArray jobNames { "unknown", "plays", "switch", "special", "unused" };
-const juce::StringArray sourceNames { "user", "probing", "plugin", "manual", "bundled", "imported" };
+const juce::StringArray sourceNames { "user", "probing", "plugin", "manual", "bundled", "imported", "agent" };
 const juce::StringArray voicesNames { "unknown", "chords", "one" };
 
 template <typename E> E fromName (const juce::StringArray& names, const juce::var& v, E otherwise)
@@ -119,6 +119,12 @@ void InstrumentProfiles::Mode::setKeys (int from, int to, const Key& key)
         keys[(size_t)n] = key;
 }
 
+bool InstrumentProfiles::Profile::hasHowToPlay() const
+{
+    return howToPlay.isNotEmpty() ||
+           std::any_of (modes.begin(), modes.end(), [] (const Mode& m) { return m.howToPlay.isNotEmpty(); });
+}
+
 // --- The file ----------------------------------------------------------------------------------------------------
 
 InstrumentProfiles::InstrumentProfiles (const juce::File& indexFolder)
@@ -133,12 +139,15 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
 {
     const auto hasJob = [] (const Mode& mode, Job job)
     { return std::any_of (mode.keys.begin(), mode.keys.end(), [job] (const Key& k) { return k.job == job; }); };
-    if (profile.modes.empty())
+    if (profile.modes.empty() && profile.howToPlay.isEmpty())
         return {};
-    if (const auto& only = profile.modes.front(); profile.modes.size() == 1)
+    if (profile.modes.size() == 1 && ! profile.hasHowToPlay())
+    {
+        const auto& only = profile.modes.front();
         if (const auto keys = only.playable(); keys && keys->keys.all() && only.octaves == 0 &&
                                                ! hasJob (only, Job::switches) && ! hasJob (only, Job::special))
             return {};
+    }
 
     juce::Array<juce::var> modes;
     for (const auto& mode : profile.modes)
@@ -198,7 +207,7 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
                 patterns.add (juce::var (p));
             }
             m->setProperty ("patterns", patterns);
-            m->setProperty ("howToPlay",
+            m->setProperty ("howToPlayChords",
                             "chords, not single notes: hold each chord on the chord keys " + keyName (zone.low) +
                                 " to " + keyName (zone.high) + " (its root at or above " + keyName (zone.low) +
                                 ", the other notes stacked above it, an octave lower when they would go past " +
@@ -240,11 +249,15 @@ juce::var InstrumentProfiles::describeForAgents (const Profile& profile)
             }
         if (! named.isEmpty())
             m->setProperty ("named", named);
+        if (mode.howToPlay.isNotEmpty())
+            m->setProperty ("howToPlay", mode.howToPlay);
         modes.add (juce::var (m));
     }
     auto* o = new juce::DynamicObject();
     if (profile.bankName.isNotEmpty())
         o->setProperty ("bank", profile.bankName);
+    if (profile.howToPlay.isNotEmpty())
+        o->setProperty ("howToPlay", profile.howToPlay);
     o->setProperty ("modes", modes);
     return juce::var (o);
 }
@@ -265,6 +278,8 @@ juce::var InstrumentProfiles::toVar (const Profile& profile)
         m->setProperty ("voices", voicesNames[(int)mode.voices]);
         if (mode.octaves != 0)
             m->setProperty ("octaves", mode.octaves);
+        if (mode.howToPlay.isNotEmpty())
+            m->setProperty ("howToPlay", mode.howToPlay);
         // Runs of keys alike, the unknown ones left out.
         juce::Array<juce::var> runs;
         for (int n = 0; n < 128;)
@@ -296,6 +311,8 @@ juce::var InstrumentProfiles::toVar (const Profile& profile)
         o->setProperty ("byBank", true);
     if (profile.bankName.isNotEmpty())
         o->setProperty ("bank", profile.bankName);
+    if (profile.howToPlay.isNotEmpty())
+        o->setProperty ("howToPlay", profile.howToPlay);
     if (! profile.manuals.empty())
     {
         juce::Array<juce::var> manuals;
@@ -328,6 +345,7 @@ std::optional<InstrumentProfiles::Profile> InstrumentProfiles::fromVar (const ju
             mode.goodFor = m["goodFor"].toString();
             mode.voices = fromName (voicesNames, m["voices"], Voices::unknown);
             mode.octaves = juce::jlimit (-3, 3, (int)m["octaves"]);
+            mode.howToPlay = m["howToPlay"].toString();
             if (const auto* runs = m["keys"].getArray())
                 for (const auto& r : *runs)
                     if (r.hasProperty ("from") && r.hasProperty ("to"))
@@ -342,7 +360,8 @@ std::optional<InstrumentProfiles::Profile> InstrumentProfiles::fromVar (const ju
                 profile.manuals.push_back ({ source, m["version"].toString() });
     profile.byBank = (bool)v["byBank"];
     profile.bankName = v["bank"].toString();
-    if (profile.modes.empty() && ! profile.byBank)
+    profile.howToPlay = v["howToPlay"].toString();
+    if (! profile.holdsAnything())
         return std::nullopt;
     return profile;
 }
@@ -459,7 +478,7 @@ InstrumentProfiles::fromShared (const juce::var& v, juce::String& instrumentName
     auto profile = fromVar (v["profile"]);
     if (! profile.has_value())
     {
-        problem = "it holds no mode.";
+        problem = "it holds no mode and no notes.";
         return std::nullopt;
     }
     instrumentName = v["instrument"].toString();
@@ -472,7 +491,7 @@ InstrumentProfiles::fromShared (const juce::var& v, juce::String& instrumentName
 
 void InstrumentProfiles::set (const juce::String& instrument, std::optional<Profile> profile)
 {
-    if (profile.has_value() && (! profile->modes.empty() || profile->byBank))
+    if (profile.has_value() && profile->holdsAnything())
         profiles[instrument] = std::move (*profile);
     else
         profiles.erase (instrument);

@@ -63,7 +63,8 @@ juce::var keysForAgents (const InstrumentProfiles&, const juce::String& instrume
     note? (why it can't be loaded by name), plays?}]}]. A sample player whose bank decides its keys lists the
     banks learned for it; a bank named twice is listed once, the one that loads first. `find`: only those whose
     instrument or bank name has every word. `withKeys`: each mode's and bank's keys in full too
-    (InstrumentProfiles::describeForAgents). */
+    (InstrumentProfiles::describeForAgents), with the notes on how to play; without it, an instrument or bank that
+    has such notes says so (`howToPlay`: a hint to ask with the keys). */
 juce::var learnedForAgents (const InstrumentProfiles&, Session&, const juce::String& find = {}, bool withKeys = false);
 /** learnedForAgents in a few words, for the start of a task: [{instrument, banks?: [names]}]. */
 juce::var learnedInShort (const InstrumentProfiles&, Session&);

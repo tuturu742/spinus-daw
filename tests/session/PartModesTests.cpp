@@ -287,6 +287,10 @@ TEST_CASE ("Instrument profiles: the ones Spinus ships, and a profile shared as 
     CHECK_FALSE (InstrumentProfiles::fromShared (
         juce::JSON::parse ("{\"kind\": \"spinus.instrument-profile\", \"version\": 2}"), name, problem));
     CHECK (problem == "it was exported by a newer Spinus.");
+    CHECK_FALSE (InstrumentProfiles::fromShared (
+        juce::JSON::parse ("{\"kind\": \"spinus.instrument-profile\", \"version\": 1, \"profile\": {}}"), name,
+        problem));
+    CHECK (problem == "it holds no mode and no notes.");
     root.deleteRecursively();
 }
 
@@ -419,9 +423,88 @@ TEST_CASE ("Instrument profiles: what agents are told of an instrument's keys", 
     REQUIRE (strum["patterns"].size() == 2);
     CHECK ((int)strum["patterns"][1]["key"] == 61);
     CHECK (strum["patterns"][1]["what"].toString() == "pattern: SEQ 2");
-    CHECK (strum["howToPlay"].toString().startsWith (
+    CHECK (strum["howToPlayChords"].toString().startsWith (
         "chords, not single notes: hold each chord on the chord keys C3 to B4 (its root at or above C3"));
-    CHECK (strum["howToPlay"].toString().contains ("press a pattern key with each chord"));
+    CHECK (strum["howToPlayChords"].toString().contains ("press a pattern key with each chord"));
+    CHECK_FALSE (strum.hasProperty ("howToPlay")); // the mode's own notes: none here
+}
+
+TEST_CASE ("Instrument profiles: notes on how to play are kept, shared and told to agents", "[instruments][profiles]")
+{
+    using J = InstrumentProfiles::Job;
+    auto own = guitar();
+    own.howToPlay = "Pick near the bridge for a brighter tone.\nThe pitch wheel bends up to two semitones.";
+    own.modes[0].howToPlay = "Press palm mute just before the notes it should change.";
+
+    // In the profile's file and back.
+    const auto back =
+        InstrumentProfiles::fromVar (juce::JSON::parse (juce::JSON::toString (InstrumentProfiles::toVar (own))));
+    REQUIRE (back.has_value());
+    CHECK (back.value() == own);
+    CHECK (back.value().howToPlay.contains ("\nThe pitch wheel"));
+    CHECK (back.value().hasHowToPlay());
+    CHECK_FALSE (guitar().hasHowToPlay());
+
+    // In a shared file and back.
+    juce::String name, problem;
+    const auto shared = InstrumentProfiles::fromShared (
+        juce::JSON::parse (juce::JSON::toString (InstrumentProfiles::toShared (own, "Guitar M"))), name, problem);
+    REQUIRE (shared.has_value());
+    CHECK (shared.value().howToPlay == own.howToPlay);
+    CHECK (shared.value().modes[0].howToPlay == own.modes[0].howToPlay);
+    CHECK (shared.value().modes[1].howToPlay.isEmpty());
+
+    // Agents are told both.
+    const auto told = InstrumentProfiles::describeForAgents (own);
+    CHECK (told["howToPlay"].toString() == own.howToPlay);
+    CHECK (told["modes"][0]["howToPlay"].toString() == own.modes[0].howToPlay);
+    CHECK_FALSE (told["modes"][1].hasProperty ("howToPlay"));
+
+    // An instrument that plays every key in one mode has nothing to tell, until it has notes.
+    InstrumentProfiles::Mode all;
+    all.setKeys (0, 127, { J::plays, {}, InstrumentProfiles::Source::user });
+    Profile plain { { all }, {} };
+    CHECK (InstrumentProfiles::describeForAgents (plain).isVoid());
+    plain.howToPlay = "The mod wheel opens the filter.";
+    CHECK (InstrumentProfiles::describeForAgents (plain)["howToPlay"].toString() == "The mod wheel opens the filter.");
+    plain.howToPlay = {};
+    plain.modes[0].howToPlay = "Play it softly.";
+    CHECK (InstrumentProfiles::describeForAgents (plain)["modes"][0]["howToPlay"].toString() == "Play it softly.");
+
+    // Notes alone are a profile worth keeping: in the file, and in what agents are told.
+    Profile notes;
+    notes.howToPlay = "Turn the strummer on in the plugin's window first.";
+    const auto kept =
+        InstrumentProfiles::fromVar (juce::JSON::parse (juce::JSON::toString (InstrumentProfiles::toVar (notes))));
+    REQUIRE (kept.has_value());
+    CHECK (kept.value().howToPlay == notes.howToPlay);
+    CHECK (InstrumentProfiles::describeForAgents (notes)["howToPlay"].toString() == notes.howToPlay);
+    CHECK_FALSE (InstrumentProfiles::fromVar (juce::JSON::parse ("{\"modes\": []}")).has_value());
+
+    const auto root = juce::File::createTempFile ("notes-profiles");
+    const auto indexFolder = root.getChildFile ("ai/sounds");
+    {
+        InstrumentProfiles profiles (indexFolder);
+        profiles.set ("plugin-1234", notes);
+        CHECK (profiles.hasOwn ("plugin-1234"));
+        profiles.set ("plugin-5678", Profile {}); // nothing: forgotten
+        CHECK_FALSE (profiles.hasOwn ("plugin-5678"));
+        REQUIRE (profiles.save());
+    }
+    InstrumentProfiles again (indexFolder);
+    again.load();
+    REQUIRE (again.get ("plugin-1234").has_value());
+    CHECK (again.get ("plugin-1234").value().howToPlay == notes.howToPlay);
+
+    // What an agent taught has its own source, kept in the file.
+    Profile taught { { InstrumentProfiles::Mode {} }, {} };
+    taught.modes[0].setKeys (24, 24, { J::switches, "palm mute", InstrumentProfiles::Source::agent });
+    CHECK (InstrumentProfiles::sourceName (InstrumentProfiles::Source::agent) == "agent");
+    const auto read =
+        InstrumentProfiles::fromVar (juce::JSON::parse (juce::JSON::toString (InstrumentProfiles::toVar (taught))));
+    REQUIRE (read.has_value());
+    CHECK (read.value().modes[0].keys[24].source == InstrumentProfiles::Source::agent);
+    root.deleteRecursively();
 }
 
 TEST_CASE ("Instrument profiles: a bass that sounds an octave under its keys keeps it, and agents are told",

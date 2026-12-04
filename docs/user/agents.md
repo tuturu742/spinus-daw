@@ -241,6 +241,21 @@ learned yet (any key may play). When Spinus can't tell the bank, an agent can na
 `bank`, as **Bank › Name this bank...** does.
 It doesn't change the song.
 
+An agent can also write down what it worked out about an instrument with `teach_instrument`: how to play it
+and what is possible, in its own words (playing techniques, which switch keys to combine and when, what the
+pitch wheel, the mod wheel and other MIDI controllers do, which of the plugin's settings to set, what suits
+which genre), and the instrument's modes with what their keys do. An agent might get this from the
+instrument's manual or from the preset files it ships with. You see the notes in the two **How to play**
+boxes of [Learn this instrument](channel-rack.md#learn-this-instrument) and can edit them there, and other
+agents read them later. It adds to what Spinus knows: what the agent gives replaces what was there, what it
+leaves out stays, and keys you marked yourself stay as you set them (the agent is told how many it had to
+leave alone). Keys an agent taught say "taught by an agent" when you point at them.
+
+`export_instrument_profile` saves what Spinus knows of an instrument as a file to share, as **Export...**
+does, and `import_instrument_profile` reads such a file into an instrument, as **Import...** and **Apply** do:
+keys you marked stay yours. Both only use files in the project's folder or your sample folders. None of the
+three changes the song.
+
 ## The instruments you taught Spinus
 
 When an agent first looks at the song (`song_summary`, or `song_overview` with AI on), the answer lists the
@@ -248,7 +263,8 @@ instruments you learned with **Learn this instrument** under `learnedInstruments
 banks learned for it. They are the instruments Spinus knows best, so an agent is told to choose among them
 first. `learned_instruments` tells more: the device to add for each, its playing modes with what each suits and
 the keys that play, how each mode is entered and its named switch keys (palm mute, slide), and with `keys`
-every switch key with its rule and every drum name; `find` narrows it by the instrument's or a bank's name. It
+every switch key with its rule, every drum name and the notes on how to play the instrument and each mode
+(yours, or an agent's); `find` narrows it by the instrument's or a bank's name. It
 works with AI off. An agent writes a switch key in `write_part` by its name in place of a pitch (`palm-mute`,
 or a mode's name to enter it), as a short note just before the notes it changes; the names come from **Read
 the manual** in Learn this instrument, so read an instrument's manuals for agents to play it as a player

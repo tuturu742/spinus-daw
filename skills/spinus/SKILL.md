@@ -90,11 +90,33 @@ off or making a new token. Several agents can be connected at once, each in its 
   mode's own name enters it: `strummer`). Any other key that doesn't play is written on purpose with `!`
   (`C1!`); without it a note on such a key moves by octaves onto a key that plays. With `pattern.setNotes`,
   write the switch's key number. A channel's `keys` list a drum kit's drums under `named` (each drum's
-  name with its key): write drum notes on those keys, not on General MIDI numbers.
+  name with its key): write drum notes on those keys, not on General MIDI numbers. With `keys` you also get
+  the notes on how to play (`howToPlay`, for the instrument and for each mode): techniques, what the pitch
+  wheel, the mod wheel and other controllers do, which plugin settings to set, what suits which genre. Read
+  them before you write for a learned instrument; without `keys`, an entry with such notes says so.
 - `learn_instrument`: learns an instrument's keys by ear (`{"device": 6}`), as Learn this instrument does:
   which keys play, which switch, and `soundsOctaves` when its keys sound in another octave. It takes a minute
   or two; afterwards `song_summary` shows the channel's `keys`. Learn an instrument whose `keys` are missing
   before writing notes for it.
+- `teach_instrument`: writes down what you worked out about an instrument, for you and other agents later
+  and for the user to read and edit in Learn this instrument. After you find out how an instrument is played
+  (from its manual, the preset files it ships with, or trying it), teach it, in plain words of your own, never
+  text copied from a manual:
+  `{"device": 6, "howToPlay": "The pitch wheel bends up to two semitones.\nKeep palm mutes short.",
+  "modes": [{"name": "Strummer", "enter": "the strummer switch in the plugin's window", "enterKey": 97,
+  "goodFor": "strummed rhythm", "voices": "chords", "howToPlay": "Hold a chord, then press a strum key for
+  each stroke.", "keys": [{"from": 36, "to": 59, "job": "special", "what": "chord keys"}, {"from": 24, "job":
+  "switches", "what": "palm mute", "how": "hold it while the notes play"}]}]}`. Only `device` is required,
+  with `howToPlay`, `modes` or both. It is a merge: what you give replaces what was there, what you leave out
+  stays, an empty `howToPlay` removes the notes. A mode is found by its `name` (whatever the case) or added.
+  `job` is `plays`, `switches`, `special` or `unused`; `voices` is `chords` or `one`; `octaves` says how many
+  octaves from their numbers the keys sound. Keys the user set stay as they set them: the answer's
+  `keysLeftAlone` counts them. The answer has the profile as `learned_instruments` shows it (`keys`) and what
+  changed. It doesn't change the song.
+- `export_instrument_profile` and `import_instrument_profile` (`{"device": 6, "file": "profiles/guitar.json"}`):
+  save what Spinus knows of an instrument as a file to share, or read such a file into an instrument (modes
+  it lacks are added, what is empty is filled, the user's keys stay). The file is in the project's folder (or
+  a full path in it or in the user's sample folders).
 - `find_sounds`: searches the sound index (the presets of the user's instruments and the samples in their
   folders) by words and `role`; each result names the instrument to add and the preset to load, or the file
   for `load_sounds`. Search several times with different words before choosing a sound.

@@ -52,8 +52,10 @@ struct InstrumentBank
     goes once the profiles are saved.
 
     Every key's job records where Spinus learned it (the user now; probing, the plugin's own report and the manual
-    later), and the user's word always wins. A profile holds facts only: key numbers, names, a few words. Plain
-    data: any thread but the audio thread, one at a time. */
+    later), and the user's word always wins. A profile holds facts (key numbers, names, a few words) and notes on
+    how to play (Profile::howToPlay for the whole instrument, Mode::howToPlay for a mode): free text written in
+    one's own words by the user or an agent, never text copied from a manual. Plain data: any thread but the audio
+    thread, one at a time. */
 class InstrumentProfiles
 {
 public:
@@ -73,7 +75,8 @@ public:
         plugin,
         manual,
         bundled,
-        imported // from a profile file someone exported
+        imported, // from a profile file someone exported
+        agent     // an agent taught it (teach_instrument)
     };
     struct Key
     {
@@ -102,6 +105,10 @@ public:
         // would on most instruments). Its keys stay what they are; a note meant to sound at a pitch goes on the key
         // 12 x octaves above it (keyFor).
         int octaves = 0;
+        // How to play in this mode, in plain words over as many lines as it takes: playing techniques, which switch
+        // keys to combine and when, what the wheels and other MIDI controllers do here. Written by the user or an
+        // agent in their own words.
+        juce::String howToPlay;
 
         /** The key that sounds `pitch` (a MIDI number as heard). */
         int keyFor (int pitch) const noexcept { return pitch - 12 * octaves; }
@@ -134,6 +141,15 @@ public:
             playing it. */
         bool byBank = false;
         juce::String bankName; // a bank's own profile: the bank's name, for the user and agents
+        // How to play the instrument and what is possible, in plain words over as many lines as it takes: playing
+        // techniques, what the pitch wheel, mod wheel and other MIDI controllers do and their range, which of the
+        // plugin's settings to set (to turn a strummer on), what suits which genre. Written by the user or an agent
+        // in their own words; a mode's own notes are Mode::howToPlay.
+        juce::String howToPlay;
+        /** Whether there is anything to keep: a mode, the byBank setting or notes. */
+        bool holdsAnything() const { return ! modes.empty() || byBank || howToPlay.isNotEmpty(); }
+        /** Whether it has notes on how to play, its own or a mode's. */
+        bool hasHowToPlay() const;
         bool operator== (const Profile&) const = default;
     };
 
@@ -183,8 +199,8 @@ public:
         each as an exported profile (toShared) with the key it is `for`, built into Spinus; their keys are
         Source::bundled. */
     static std::optional<Profile> bundled (const juce::String& instrument);
-    /** Sets the instrument's profile (nullopt, or one with no modes and not byBank: forgotten). Not saved until
-        save(). A bank's own profile goes under keyForBank. */
+    /** Sets the instrument's profile (nullopt, or one with no modes, no notes and not byBank: forgotten). Not saved
+       until save(). A bank's own profile goes under keyForBank. */
     void set (const juce::String& instrument, std::optional<Profile>);
     /** The keys the instrument plays as it opens (its first mode's), if they are known (for `bank`, as get()). */
     std::optional<PlayableKeys> playable (const juce::String& instrument) const;
@@ -193,17 +209,20 @@ public:
     /** What the assistant and outside agents are told of an instrument's keys: per mode its name, how to enter it,
         what it suits, chords or one note, the keys that play (as runs, and in words: "E2 to G6") and its switch
         and special keys by number, name, job and rule (`how`), the playing keys that have a name (`named`: a kit's
-       drums), and the bank they are for (a bank's own profile). Void when it plays every key in one mode (nothing to
-       tell). */
+       drums), the notes on how to play (`howToPlay`, the instrument's and each mode's; `howToPlayChords` is what
+       Spinus itself says of a chord mode), and the bank they are for (a bank's own profile). Void when it plays
+       every key in one mode and has no notes (nothing to tell). */
     static juce::var describeForAgents (const Profile&);
 
     static juce::String jobName (Job);
     static juce::String sourceName (Source);
-    /** A profile as JSON, and back (a profile file's entry); nullopt when it holds no mode (and is not byBank). */
+    /** A profile as JSON, and back (a profile file's entry); nullopt when it holds no mode and no notes (and is not
+        byBank). */
     static juce::var toVar (const Profile&);
     static std::optional<Profile> fromVar (const juce::var&);
-    /** A profile as a file to share ({kind: "spinus.instrument-profile", version, instrument, profile}): facts only,
-        and only the manuals that are web pages (a file on this computer means nothing elsewhere). */
+    /** A profile as a file to share ({kind: "spinus.instrument-profile", version, instrument, profile}): the facts
+        and the notes on how to play, and only the manuals that are web pages (a file on this computer means nothing
+        elsewhere). */
     static juce::var toShared (const Profile&, const juce::String& instrumentName);
     /** A shared profile back, every key it knows marked as imported (`instrumentName`: the name it was exported
         under); nullopt when it is not one (`problem` says why). */

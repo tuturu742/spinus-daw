@@ -299,6 +299,8 @@ add_library (spinus_core STATIC
     session/DrumKeys.h
     session/InstrumentLearning.cpp
     session/InstrumentLearning.h
+    session/InstrumentTeaching.cpp
+    session/InstrumentTeaching.h
     session/UserRoles.cpp
     session/UserRoles.h
     session/SongWriter.h

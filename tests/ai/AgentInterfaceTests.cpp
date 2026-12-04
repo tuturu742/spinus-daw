@@ -1759,6 +1759,309 @@ TEST_CASE ("Agents are told the learned instruments and their banks, and a learn
     CHECK (pluginPresets::match (presets, "Old Kit") == nullptr);
 }
 
+TEST_CASE ("Agents teach an instrument: how to play it, its modes and keys, exported and imported",
+           "[ai][agents][instruments]")
+{
+    using Job = InstrumentProfiles::Job;
+    using Source = InstrumentProfiles::Source;
+    Fixture f (false); // works with AI off
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    const auto answer = [&] (const juce::String& tool, const juce::var& arguments)
+    {
+        const auto result = f.call (id, tool, arguments);
+        INFO (result["content"][0]["text"].toString());
+        REQUIRE_FALSE ((bool)result["isError"]);
+        return juce::JSON::parse (result["content"][0]["text"].toString());
+    };
+    const auto refused = [&] (const juce::String& tool, const juce::var& arguments)
+    {
+        const auto result = f.call (id, tool, arguments);
+        INFO (said (result));
+        REQUIRE ((bool)result["isError"]);
+        return said (result);
+    };
+    const auto indexFolder = f.folder.root.getChildFile ("ai/sounds");
+    f.session.getSoundIndex().setFolder (indexFolder);
+    for (auto* tool : { "teach_instrument", "export_instrument_profile", "import_instrument_profile" })
+    {
+        bool listed = false;
+        const auto tools = f.request ("POST", Fixture::rpc ("tools/list"), id).json["result"]["tools"];
+        for (int i = 0; i < tools.size(); ++i)
+            listed = listed || tools[i]["name"].toString() == tool;
+        CHECK (listed);
+    }
+
+    // Two channels with two of Spinus's own instruments, and a third whose bank decides its keys.
+    std::vector<plugins::DeviceList::Entry> instruments;
+    for (auto& entry : f.session.getDeviceList().getEntries())
+        if (entry.instrument && entry.available && entry.device.stockType.isNotEmpty())
+            instruments.push_back (entry);
+    REQUIRE (instruments.size() >= 3);
+    const auto add = [&] (const plugins::DeviceList::Entry& entry, const juce::String& name)
+    {
+        const auto made = f.call (
+            id, "run_commands",
+            stepsOf ({ command (
+                "channel.add", object ({ { "name", name },
+                                         { "instrument", object ({ { "kind", "stock" },
+                                                                   { "stockType", entry.device.stockType } }) } })) }));
+        INFO (said (made));
+        REQUIRE_FALSE ((bool)made["isError"]);
+        REQUIRE (f.session.getProject().channels.back().instrument.has_value());
+        return (int)f.session.getProject().channels.back().instrument->id.value;
+    };
+    const auto guitar = add (instruments[0], "Guitar");
+    const auto other = add (instruments[1], "Other");
+    const auto guitarKey = InstrumentPresets::libraryOf (instruments[0].device);
+    const auto otherKey = InstrumentPresets::libraryOf (instruments[1].device);
+    const auto undoSteps = f.session.getHistory().getUndoDescriptions().strings.size();
+    const auto read = [&] (const juce::String& key)
+    {
+        InstrumentProfiles profiles (indexFolder);
+        profiles.load();
+        REQUIRE (profiles.hasOwn (key));
+        return profiles.get (key).value();
+    };
+
+    // What is wrong is refused, in words, and nothing is kept.
+    CHECK (
+        refused ("teach_instrument", object ({ { "device", 999 }, { "howToPlay", "x" } })).contains ("no device 999"));
+    CHECK (refused ("teach_instrument", object ({ { "device", guitar } })).contains ("give 'howToPlay'"));
+    CHECK (refused ("teach_instrument", object ({ { "device", guitar }, { "howToPlay", 3 } })).contains ("is text"));
+    const auto modesOf = [] (std::initializer_list<juce::var> modes)
+    {
+        juce::Array<juce::var> list;
+        for (auto& m : modes)
+            list.add (m);
+        return juce::var (list);
+    };
+    const auto keysOf = modesOf; // a list either way
+    CHECK (refused ("teach_instrument",
+                    object ({ { "device", guitar }, { "modes", modesOf ({ object ({ { "goodFor", "x" } }) }) } }))
+               .contains ("give the mode's 'name'"));
+    CHECK (
+        refused ("teach_instrument",
+                 object ({ { "device", guitar },
+                           { "howToPlay", "fine" },
+                           { "modes",
+                             modesOf ({ object (
+                                 { { "name", "Strummer" },
+                                   { "keys", keysOf ({ object ({ { "from", 24 }, { "job", "sings" } }) }) } }) }) } }))
+            .contains ("'job' is one of"));
+    CHECK (
+        refused ("teach_instrument",
+                 object ({ { "device", guitar },
+                           { "modes",
+                             modesOf ({ object (
+                                 { { "name", "Strummer" },
+                                   { "keys", keysOf ({ object ({ { "from", 200 }, { "job", "plays" } }) }) } }) }) } }))
+            .contains ("'from' is a whole number from 0 to 127"));
+    CHECK (refused ("teach_instrument",
+                    object ({ { "device", guitar },
+                              { "modes", modesOf ({ object ({ { "name", "Strummer" }, { "voices", "many" } }) }) } }))
+               .contains ("'voices' is"));
+    {
+        InstrumentProfiles profiles (indexFolder);
+        profiles.load();
+        CHECK_FALSE (profiles.hasOwn (guitarKey));
+    }
+    CHECK (refused ("export_instrument_profile", object ({ { "device", other }, { "file", "other.json" } }))
+               .contains ("knows nothing of"));
+
+    // Notes alone: kept, and told to agents.
+    auto taught = answer (
+        "teach_instrument",
+        object ({ { "device", guitar },
+                  { "howToPlay", "The pitch wheel bends up to two semitones.\nThe mod wheel adds vibrato." } }));
+    CHECK ((bool)taught["ok"]);
+    CHECK (taught["changed"].size() == 1);
+    CHECK (taught["keys"]["howToPlay"].toString().contains ("\nThe mod wheel adds vibrato."));
+    CHECK (read (guitarKey).howToPlay.startsWith ("The pitch wheel bends"));
+    REQUIRE (read (guitarKey).modes.size() == 1);
+    auto learned = answer ("learned_instruments", object ({}));
+    REQUIRE (learned.size() == 1);
+    CHECK (learned[0]["howToPlay"].toString().contains ("'keys': true")); // in short: that there are notes
+    learned = answer ("learned_instruments", object ({ { "keys", true } }));
+    CHECK (learned[0]["keys"]["howToPlay"].toString().startsWith ("The pitch wheel bends"));
+    // The channel's keys in song_summary carry them too.
+    bool inSummary = false;
+    const auto channels = answer ("song_summary", object ({}))["channels"];
+    for (int i = 0; i < channels.size(); ++i)
+        inSummary = inSummary || channels[i]["keys"]["howToPlay"].toString().startsWith ("The pitch wheel bends");
+    CHECK (inSummary);
+
+    // A mode added, with its keys.
+    taught = answer (
+        "teach_instrument",
+        object (
+            { { "device", guitar },
+              { "modes",
+                modesOf ({ object (
+                    { { "name", "Strummer" },
+                      { "enter", "the strummer switch in the plugin's window" },
+                      { "enterKey", 97 },
+                      { "goodFor", "strummed rhythm" },
+                      { "voices", "chords" },
+                      { "howToPlay", "Hold a chord, then press a strum key for each stroke." },
+                      { "keys",
+                        keysOf (
+                            { object ({ { "from", 36 }, { "to", 59 }, { "job", "special" }, { "what", "chord keys" } }),
+                              object ({ { "from", 24 },
+                                        { "job", "switches" },
+                                        { "what", "palm mute" },
+                                        { "how", "hold it while the notes play" } }),
+                              object ({ { "from", 60 },
+                                        { "to", 61 },
+                                        { "job", "special" },
+                                        { "what", "strum down" } }) }) } }) }) } }));
+    CHECK ((int)taught["keysSet"] == 27);
+    CHECK ((int)taught["keysLeftAlone"] == 0);
+    CHECK (taught["changed"][0].toString().startsWith ("mode Strummer added"));
+    CHECK (taught["keys"]["modes"][1]["howToPlay"].toString() ==
+           "Hold a chord, then press a strum key for each stroke.");
+    auto profile = read (guitarKey);
+    REQUIRE (profile.modes.size() == 2);
+    CHECK (profile.howToPlay.startsWith ("The pitch wheel bends")); // left out: stays
+    CHECK (profile.modes[1].name == "Strummer");
+    CHECK (profile.modes[1].enterKey == 97);
+    CHECK (profile.modes[1].voices == InstrumentProfiles::Voices::chords);
+    CHECK (profile.modes[1].keys[24].job == Job::switches);
+    CHECK (profile.modes[1].keys[24].what == "palm mute");
+    CHECK (profile.modes[1].keys[24].how == "hold it while the notes play");
+    CHECK (profile.modes[1].keys[24].source == Source::agent);
+    CHECK (profile.modes[1].keys[59].source == Source::agent);
+    CHECK (profile.modes[1].keys[62].job == Job::unknown);
+
+    // The user sets two keys themselves; an agent's later word doesn't change them.
+    {
+        InstrumentProfiles profiles (indexFolder);
+        profiles.load();
+        auto mine = profiles.get (guitarKey).value();
+        mine.modes[1].setKeys (60, 61, { Job::special, "my own strum", Source::user });
+        profiles.set (guitarKey, mine);
+        REQUIRE (profiles.save());
+    }
+    // Merged into the mode by its name, whatever the case: what is given replaces, the rest stays.
+    taught = answer (
+        "teach_instrument",
+        object ({ { "device", guitar },
+                  { "modes",
+                    modesOf ({ object (
+                        { { "name", "strummer" },
+                          { "goodFor", "strummed rhythm, folk and country" },
+                          { "keys",
+                            keysOf ({ object ({ { "from", 60 }, { "to", 62 }, { "job", "unused" } }) }) } }) }) } }));
+    CHECK ((int)taught["keysSet"] == 1);
+    CHECK ((int)taught["keysLeftAlone"] == 2);
+    CHECK (taught["note"].toString().startsWith ("2 keys the user set were left"));
+    profile = read (guitarKey);
+    REQUIRE (profile.modes.size() == 2);
+    CHECK (profile.modes[1].name == "Strummer");
+    CHECK (profile.modes[1].goodFor == "strummed rhythm, folk and country");
+    CHECK (profile.modes[1].enter == "the strummer switch in the plugin's window");
+    CHECK (profile.modes[1].enterKey == 97);
+    CHECK (profile.modes[1].howToPlay.startsWith ("Hold a chord"));
+    CHECK (profile.modes[1].keys[60].what == "my own strum");
+    CHECK (profile.modes[1].keys[60].source == Source::user);
+    CHECK (profile.modes[1].keys[62].job == Job::unused);
+    CHECK (profile.modes[1].keys[62].source == Source::agent);
+    CHECK (profile.modes[1].keys[36].what == "chord keys");
+    // The same again changes nothing; an empty text removes notes.
+    taught = answer ("teach_instrument",
+                     object ({ { "device", guitar },
+                               { "modes", modesOf ({ object ({ { "name", "Strummer" }, { "enterKey", 97 } }) }) } }));
+    CHECK (taught["changed"].size() == 0);
+    taught = answer ("teach_instrument",
+                     object ({ { "device", guitar },
+                               { "modes", modesOf ({ object ({ { "name", "Strummer" }, { "howToPlay", "" } }) }) } }));
+    CHECK (read (guitarKey).modes[1].howToPlay.isEmpty());
+    CHECK (read (guitarKey).howToPlay.isNotEmpty());
+
+    // Exported to a file in the project's folder, as the window's Export... writes it.
+    CHECK (refused ("export_instrument_profile", object ({ { "device", guitar }, { "file", "/etc/guitar.json" } }))
+               .contains ("outside the project"));
+    CHECK (refused ("export_instrument_profile", object ({ { "device", guitar }, { "file", "../guitar.json" } }))
+               .contains ("climbs out"));
+    CHECK (refused ("export_instrument_profile", object ({ { "device", guitar } })).contains ("give 'file'"));
+    const auto exported =
+        answer ("export_instrument_profile", object ({ { "device", guitar }, { "file", "profiles/guitar" } }));
+    const auto file = f.openFolder.getChildFile ("profiles/guitar.json");
+    CHECK (exported["file"].toString() == file.getFullPathName());
+    REQUIRE (file.existsAsFile());
+    const auto shared = juce::JSON::parse (file);
+    CHECK (shared["kind"].toString() == "spinus.instrument-profile");
+    CHECK (shared["instrument"].toString() == instruments[0].name);
+    CHECK (shared["profile"]["howToPlay"].toString().startsWith ("The pitch wheel bends"));
+
+    // Imported into another instrument, where the user set a key already: theirs stays.
+    {
+        InstrumentProfiles profiles (indexFolder);
+        profiles.load();
+        InstrumentProfiles::Mode strummer;
+        strummer.name = "Strummer";
+        strummer.setKeys (24, 24, { Job::switches, "mute, as I call it", Source::user });
+        InstrumentProfiles::Mode normal;
+        profiles.set (otherKey, InstrumentProfiles::Profile { { normal, strummer }, {} });
+        REQUIRE (profiles.save());
+    }
+    CHECK (refused ("import_instrument_profile", object ({ { "device", other }, { "file", "profiles/none.json" } }))
+               .contains ("there is no file"));
+    REQUIRE (f.openFolder.getChildFile ("notes.json").replaceWithText ("{\"kind\": \"notes\"}"));
+    CHECK (refused ("import_instrument_profile", object ({ { "device", other }, { "file", "notes.json" } }))
+               .contains ("it is not an instrument profile Spinus exported"));
+    const auto imported =
+        answer ("import_instrument_profile", object ({ { "device", other }, { "file", "profiles/guitar.json" } }));
+    CHECK ((int)imported["changed"] > 0);
+    CHECK (imported["exportedFor"].toString() == instruments[0].name);
+    CHECK (imported["keys"]["howToPlay"].toString().startsWith ("The pitch wheel bends"));
+    profile = read (otherKey);
+    REQUIRE (profile.modes.size() == 2);
+    CHECK (profile.howToPlay.startsWith ("The pitch wheel bends"));
+    CHECK (profile.modes[1].enterKey == 97);
+    CHECK (profile.modes[1].keys[24].what == "mute, as I call it");
+    CHECK (profile.modes[1].keys[24].source == Source::user);
+    CHECK (profile.modes[1].keys[36].what == "chord keys");
+    CHECK (profile.modes[1].keys[36].source == Source::imported);
+    CHECK (profile.modes[1].keys[60].what == "my own strum"); // the exporter's own marks come as imported
+    CHECK (profile.modes[1].keys[60].source == Source::imported);
+
+    // An instrument whose bank decides its keys: the notes go to the bank its channel plays.
+    const auto playerKey = InstrumentPresets::libraryOf (instruments[2].device);
+    {
+        InstrumentProfiles profiles (indexFolder);
+        profiles.load();
+        InstrumentProfiles::Profile whole;
+        whole.byBank = true;
+        profiles.set (playerKey, whole);
+        REQUIRE (profiles.save());
+    }
+    const auto player = add (instruments[2], "Player");
+    const auto channelId = (int)f.session.getProject().channels.back().id.value;
+    REQUIRE_FALSE ((bool)f.call (
+        id, "run_commands",
+        stepsOf (
+            { command ("channel.set", object ({ { "channel", channelId }, { "bank", "Growlybass" } })) }))["isError"]);
+    taught =
+        answer ("teach_instrument", object ({ { "device", player }, { "howToPlay", "Slides sound best below C3." } }));
+    CHECK (taught["bank"].toString() == "Growlybass");
+    {
+        InstrumentProfiles profiles (indexFolder);
+        profiles.load();
+        const auto banks = profiles.banksOf (playerKey);
+        REQUIRE (banks.size() == 1);
+        CHECK (banks[0].name == "Growlybass");
+        const auto own = profiles.get (playerKey, banks[0]);
+        REQUIRE (own.has_value());
+        CHECK (own.value().howToPlay == "Slides sound best below C3.");
+        CHECK (own.value().bankName == "Growlybass");
+        CHECK (profiles.byBank (playerKey));
+    }
+
+    // None of it changed the song: only the channels added and the bank named are undo steps.
+    CHECK (f.session.getHistory().getUndoDescriptions().strings.size() == undoSteps + 2);
+}
+
 TEST_CASE ("Agents find sounds in the sound index and read an audio file's length, tempo and key", "[ai][agents]")
 {
     Fixture f (false); // both work with AI off

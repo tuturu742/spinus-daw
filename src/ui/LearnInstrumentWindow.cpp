@@ -4,6 +4,7 @@
 #include "ai/AiService.h"
 #include "ai/AnalysisJobs.h"
 #include "session/InstrumentBanks.h"
+#include "session/InstrumentTeaching.h"
 #include "session/KeyProbe.h"
 #include "session/PartSounds.h"
 #include "WindowStacking.h"
@@ -63,6 +64,8 @@ juce::String sourceWords (InstrumentProfiles::Source source)
         return "comes with Spinus";
     case InstrumentProfiles::Source::imported:
         return "from an imported profile";
+    case InstrumentProfiles::Source::agent:
+        return "taught by an agent";
     }
     return {};
 }
@@ -214,6 +217,8 @@ private:
 LearnInstrumentPanel::LearnInstrumentPanel (const juce::String& instrumentName, const std::optional<Profile>& start)
     : name (instrumentName), profile (start.value_or (Profile { { InstrumentProfiles::Mode {} } }))
 {
+    if (profile.modes.empty()) // notes alone, or a setting: the mode it opens in
+        profile.modes.emplace_back();
     keyboard = std::make_unique<Keyboard> (*this);
     intro.setText ("What each key of " + name +
                        " does, mode by mode. Spinus writes notes only on the keys that play, so a song never hits a "
@@ -248,7 +253,23 @@ LearnInstrumentPanel::LearnInstrumentPanel (const juce::String& instrumentName, 
     goodForEditor.setTextToShowWhenEmpty ("which parts it suits, e.g. strummed rhythm, country and folk",
                                           juce::Colours::grey);
     voicesBox.addItemList ({ "Chords or one note: not known", "Plays chords", "Plays one note at a time" }, 1);
-    for (auto* e : { &modeName, &enterEditor, &goodForEditor })
+    howToPlayLabel.setText ("How to play " + name + ":", juce::dontSendNotification);
+    modeHowToPlayLabel.setText ("How to play in this mode:", juce::dontSendNotification);
+    for (auto* e : { &howToPlayEditor, &modeHowToPlayEditor })
+    {
+        e->setMultiLine (true, true);
+        e->setReturnKeyStartsNewLine (true);
+        e->setScrollbarsShown (true);
+    }
+    howToPlayEditor.setTextToShowWhenEmpty ("playing techniques, what the wheels and controllers do, which settings "
+                                            "to set, what suits which genre",
+                                            juce::Colours::grey);
+    howToPlayEditor.setTooltip ("Notes on how to play this instrument and what is possible, in your own words. "
+                                "Agents read them before they write for it, and can add their own");
+    modeHowToPlayEditor.setTextToShowWhenEmpty ("which keys to combine and when, what to watch for in this mode",
+                                                juce::Colours::grey);
+    modeHowToPlayEditor.setTooltip ("Notes on how to play in the mode shown, in your own words");
+    for (auto* e : { &modeName, &enterEditor, &goodForEditor, &howToPlayEditor, &modeHowToPlayEditor })
         e->onTextChange = [this] { fieldsChanged(); };
     enterKeyBox.onChange = [this] { fieldsChanged(); };
     voicesBox.onChange = [this] { fieldsChanged(); };
@@ -335,19 +356,25 @@ LearnInstrumentPanel::LearnInstrumentPanel (const juce::String& instrumentName, 
         if (onRead && ! readingNow && readWhyNot.isEmpty() && ! profile.manuals.empty())
             onRead();
     };
-    for (auto* c : std::initializer_list<juce::Component*> {
-             &intro,         &modeLabel,          &modeBox,         &addModeButton,  &removeModeButton,
-             &modeName,      &enterLabel,         &enterEditor,     &enterKeyBox,    &goodForLabel,
-             &goodForEditor, &voicesBox,          keyboard.get(),   &selectionLabel, &whatEditor,
-             &playsButton,   &switchButton,       &specialButton,   &unusedButton,   &unknownButton,
-             &summary,       &forgetButton,       &cancelButton,    &saveButton,     &listenButton,
-             &askButton,     &heardLabel,         &manualsLabel,    &manualsBox,     &removeManualButton,
-             &manualEditor,  &chooseManualButton, &addManualButton, &readButton,     &exportButton,
-             &importButton,  &bankToggle,         &bankLabel })
+    for (auto* c :
+         std::initializer_list<juce::Component*> { &intro,           &modeLabel,          &modeBox,
+                                                   &addModeButton,   &removeModeButton,   &modeName,
+                                                   &enterLabel,      &enterEditor,        &enterKeyBox,
+                                                   &goodForLabel,    &goodForEditor,      &voicesBox,
+                                                   keyboard.get(),   &selectionLabel,     &whatEditor,
+                                                   &playsButton,     &switchButton,       &specialButton,
+                                                   &unusedButton,    &unknownButton,      &summary,
+                                                   &forgetButton,    &cancelButton,       &saveButton,
+                                                   &listenButton,    &askButton,          &heardLabel,
+                                                   &manualsLabel,    &manualsBox,         &removeManualButton,
+                                                   &manualEditor,    &chooseManualButton, &addManualButton,
+                                                   &readButton,      &exportButton,       &importButton,
+                                                   &bankToggle,      &bankLabel,          &howToPlayLabel,
+                                                   &howToPlayEditor, &modeHowToPlayLabel, &modeHowToPlayEditor })
         addAndMakeVisible (c);
     addChildComponent (applyButton);
     addChildComponent (discardButton);
-    setSize (980, 536);
+    setSize (980, 610);
     updateManuals();
     showMode (0);
 }
@@ -554,11 +581,9 @@ bool LearnInstrumentPanel::importShared (const juce::var& shared, const juce::St
         heardLabel.setText (fileName + " was not imported: " + problem, juce::dontSendNotification);
         return false;
     }
-    manualreading::Reading read;
-    read.modes = imported->modes;
-    read.file = fileName +
-                (exportedAs.isNotEmpty() && exportedAs != name ? " (exported for " + exportedAs + ")" : juce::String());
-    setReading (std::move (read));
+    setReading (teaching::readingOf (*imported, fileName + (exportedAs.isNotEmpty() && exportedAs != name
+                                                                ? " (exported for " + exportedAs + ")"
+                                                                : juce::String())));
     return true;
 }
 
@@ -691,6 +716,18 @@ void LearnInstrumentPanel::markSelected (Job job, const juce::String& what)
     updateFields();
 }
 
+void LearnInstrumentPanel::setHowToPlay (const juce::String& text)
+{
+    howToPlayEditor.setText (text, false);
+    fieldsChanged();
+}
+
+void LearnInstrumentPanel::setModeHowToPlay (const juce::String& text)
+{
+    modeHowToPlayEditor.setText (text, false);
+    fieldsChanged();
+}
+
 void LearnInstrumentPanel::forget()
 {
     forgotten = true;
@@ -751,6 +788,11 @@ void LearnInstrumentPanel::updateFields()
     enterEditor.setText (m.enter, false);
     enterKeyBox.setSelectedId (m.enterKey + 2, juce::dontSendNotification);
     goodForEditor.setText (m.goodFor, false);
+    // Only when they differ: setting the text again would move the caret while the user types.
+    if (howToPlayEditor.getText().trim() != profile.howToPlay)
+        howToPlayEditor.setText (profile.howToPlay, false);
+    if (modeHowToPlayEditor.getText().trim() != m.howToPlay)
+        modeHowToPlayEditor.setText (m.howToPlay, false);
     voicesBox.setSelectedItemIndex ((int)m.voices, juce::dontSendNotification);
     removeModeButton.setEnabled (profile.modes.size() > 1);
     summary.setText (getSummaryText(), juce::dontSendNotification);
@@ -765,6 +807,8 @@ void LearnInstrumentPanel::fieldsChanged()
     m.enterKey = enterKeyBox.getSelectedId() - 2;
     m.goodFor = goodForEditor.getText().trim();
     m.voices = (Voices)juce::jmax (0, voicesBox.getSelectedItemIndex());
+    m.howToPlay = modeHowToPlayEditor.getText().trim();
+    profile.howToPlay = howToPlayEditor.getText().trim();
     modeBox.changeItemText (mode + 1, m.name);
     forgotten = false;
     summary.setText (getSummaryText(), juce::dontSendNotification);
@@ -775,7 +819,8 @@ void LearnInstrumentPanel::paint (juce::Graphics& g)
     const auto& theme = themeOf (*this);
     g.fillAll (theme.get ("panel"));
     heardLabel.setColour (juce::Label::textColourId, theme.get ("textDim"));
-    for (auto* l : { &intro, &modeLabel, &enterLabel, &goodForLabel, &selectionLabel, &manualsLabel })
+    for (auto* l : { &intro, &modeLabel, &enterLabel, &goodForLabel, &selectionLabel, &manualsLabel, &howToPlayLabel,
+                     &modeHowToPlayLabel })
         l->setColour (juce::Label::textColourId, theme.get ("text"));
     summary.setColour (juce::Label::textColourId, theme.get ("accent"));
     // Each button the colour of the keys it marks: the keyboard's legend.
@@ -849,6 +894,18 @@ void LearnInstrumentPanel::resized()
         chooseManualButton.setBounds (r.removeFromRight (110));
         r.removeFromRight (6);
         manualEditor.setBounds (r);
+    }
+    {
+        // The notes on how to play, side by side: the whole instrument's, and the mode's.
+        auto labels = area.removeFromTop (18);
+        auto boxes = row (50);
+        const auto half = (boxes.getWidth() - 8) / 2;
+        howToPlayLabel.setBounds (labels.removeFromLeft (half));
+        howToPlayEditor.setBounds (boxes.removeFromLeft (half));
+        labels.removeFromLeft (8);
+        boxes.removeFromLeft (8);
+        modeHowToPlayLabel.setBounds (labels);
+        modeHowToPlayEditor.setBounds (boxes);
     }
     {
         auto r = area.removeFromBottom (28);

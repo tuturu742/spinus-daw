@@ -430,6 +430,9 @@ juce::Array<juce::var> modesInShort (const InstrumentProfiles::Profile& profile)
     return modes;
 }
 
+/** In the short list, where an instrument's notes on how to play would make it long: that there are some. */
+const char* const notesHint = "there are notes on how to play it: read them with 'keys': true (narrow with 'find')";
+
 bool hasWords (const juce::String& text, const juce::StringArray& words)
 {
     const auto hay = text.toLowerCase();
@@ -473,8 +476,12 @@ juce::var learnedForAgents (const InstrumentProfiles& profiles, Session& session
                 continue;
             o->setProperty ("modes", modesInShort (*profile));
             if (withKeys)
+            {
                 if (auto keys = InstrumentProfiles::describeForAgents (*profile); ! keys.isVoid())
                     o->setProperty ("keys", keys);
+            }
+            else if (profile->hasHowToPlay())
+                o->setProperty ("howToPlay", notesHint);
             learned.add (juce::var (o.get()));
             continue;
         }
@@ -504,8 +511,12 @@ juce::var learnedForAgents (const InstrumentProfiles& profiles, Session& session
                     if (const auto keys = own->modes.front().playable())
                         b->setProperty ("plays", keys->describe());
                 if (withKeys)
+                {
                     if (auto keys = InstrumentProfiles::describeForAgents (*own); ! keys.isVoid())
                         b->setProperty ("keys", keys);
+                }
+                else if (own->hasHowToPlay())
+                    b->setProperty ("howToPlay", notesHint);
             }
             list.add (juce::var (b));
         }

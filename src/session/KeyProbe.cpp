@@ -283,6 +283,7 @@ int rankOf (InstrumentProfiles::Source source)
     case Source::manual:
     case Source::imported:
     case Source::bundled:
+    case Source::agent:
         return 2;
     case Source::plugin:
         return 1;

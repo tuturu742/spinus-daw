@@ -423,12 +423,22 @@ and drums": those three), or empty. Then:
   An instrument can have several **modes** (a sampled guitar's normal and strummer modes): **Add mode**, name
   it, and say how to enter it (in words, or the key that switches to it), what it is good for ("strummed rhythm,
   country and folk") and whether it plays chords. Each mode has its own keyboard. When Spinus writes a song, it
-  picks a mode for each part (see [Write a song](#write-a-song)). Nothing is kept until **Save**; **Forget this instrument**
+  picks a mode for each part (see [Write a song](#write-a-song)).
+
+  **How to play**: two text boxes for notes in your own words, over as many lines as you like. The left one is
+  about the whole instrument: playing techniques, what the pitch wheel, the mod wheel and other MIDI
+  controllers do and how far they go, which of the plugin's settings to set (to turn a strummer on, say), what
+  suits which genre. The right one is about the mode shown: which keys to combine and when. Coding agents read
+  these notes before they write for the instrument, and can add their own
+  ([agents](agents.md#learning-an-instrument)); the notes are saved, exported and imported with the rest.
+
+  Nothing is kept until **Save**; **Forget this instrument**
   removes what Spinus knew of it. It is kept per instrument, beside the sound index, like your roles.
 
-  **Export...** saves what Spinus knows of the instrument as a file you can share (only facts about its keys
-  and modes, and the manuals that are web pages; never the manuals' text). **Import...** reads such a file as
-  a proposal, like a manual's: Apply takes it, and the keys you marked yourself stay yours. Imported keys say
+  **Export...** saves what Spinus knows of the instrument as a file you can share (the facts about its keys
+  and modes, the notes on how to play, and the manuals that are web pages; never the manuals' text).
+  **Import...** reads such a file as a proposal, like a manual's: Apply takes it, the keys you marked yourself
+  stay yours, and its notes on how to play fill only the boxes that are empty. Imported keys say
   "from an imported profile" when you hover them. Spinus's own 3x Osc and Sampler and the free synths it gets
   (Surge XT, OB-Xf, Odin 2, Six Sines) come with a profile already: every key plays, with a few words on what
   they suit.

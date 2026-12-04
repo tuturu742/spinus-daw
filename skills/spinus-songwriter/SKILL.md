@@ -347,8 +347,9 @@ everything you did is ordinary Spinus channels, patterns and clips.
 - Play a learned instrument the way a player would, not only its plain notes. Its modes list their switch
   keys by name: palm mutes for a tight metal or rock rhythm (not shortened notes), slides and hammer-ons in
   a lead, harmonics, and a strummer mode for strummed acoustic chords (enter the mode, hold each chord on
-  its chord keys and press a pattern or strum key, as the mode's `howToPlay` says). Ask
-  `learned_instruments` with `keys: true` for the instrument you chose, read each switch's rule (`how`),
+  its chord keys and press a pattern or strum key, as the mode's `howToPlayChords` says). Ask
+  `learned_instruments` with `keys: true` for the instrument you chose, read its notes on how to play
+  (`howToPlay`, the instrument's and each mode's) and each switch's rule (`how`),
   and write the switch as a short note just before the notes it changes, switching back when the passage
   ends. A mode or a switch with no name was only heard, not explained: leave it alone.
 - Free plugins (`bundled.*`, such as Dragonfly reverbs and Surge XT) work only once the user has downloaded

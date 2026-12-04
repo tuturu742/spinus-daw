@@ -2314,6 +2314,68 @@ TEST_CASE ("Learn this instrument: a profile exported and imported as a proposal
     CHECK (panel.describeKey (24).contains ("(from an imported profile)"));
 }
 
+TEST_CASE ("Learn this instrument: notes on how to play, typed, saved and imported", "[ui][trackcreator]")
+{
+    InstrumentProfiles::Profile mine;
+    InstrumentProfiles::Mode normal, riff;
+    normal.setKeys (40, 76, { InstrumentProfiles::Job::plays, {}, InstrumentProfiles::Source::user });
+    riff.name = "Riff";
+    riff.howToPlay = "One key plays a whole riff.";
+    mine.modes = { normal, riff };
+    mine.howToPlay = "The pitch wheel bends up to two semitones.";
+    LearnInstrumentPanel panel ("Guitar", mine);
+    // The boxes show the instrument's notes and the notes of the mode shown.
+    CHECK (panel.getHowToPlayText() == "The pitch wheel bends up to two semitones.");
+    CHECK (panel.getModeHowToPlayText().isEmpty());
+    panel.showMode (1);
+    CHECK (panel.getModeHowToPlayText() == "One key plays a whole riff.");
+    CHECK (panel.getHowToPlayText() == "The pitch wheel bends up to two semitones.");
+    panel.showMode (0);
+
+    // Typed: over several lines, kept with the profile on Save.
+    panel.setHowToPlay ("The pitch wheel bends up to two semitones.\nThe mod wheel adds vibrato.");
+    panel.setModeHowToPlay ("Press palm mute just before the notes.");
+    std::optional<InstrumentProfiles::Profile> saved;
+    panel.onSave = [&] (std::optional<InstrumentProfiles::Profile> p) { saved = std::move (p); };
+    panel.save();
+    REQUIRE (saved.has_value());
+    CHECK (saved.value().howToPlay == "The pitch wheel bends up to two semitones.\nThe mod wheel adds vibrato.");
+    CHECK (saved.value().modes[0].howToPlay == "Press palm mute just before the notes.");
+    CHECK (saved.value().modes[1].howToPlay == "One key plays a whole riff.");
+    // Exported with it.
+    CHECK (panel.getShared()["profile"]["howToPlay"].toString().contains ("vibrato"));
+
+    // Imported: notes fill what is empty, and never replace what is written here.
+    InstrumentProfiles::Profile theirs;
+    InstrumentProfiles::Mode played;
+    played.howToPlay = "Their notes for the first mode.";
+    theirs.modes = { played };
+    theirs.howToPlay = "Their notes for the instrument.";
+    LearnInstrumentPanel empty ("Guitar", std::nullopt);
+    REQUIRE (empty.importShared (InstrumentProfiles::toShared (theirs, "Guitar"), "guitar.json"));
+    empty.applyHeard();
+    CHECK (empty.getHowToPlayText() == "Their notes for the instrument.");
+    CHECK (empty.getModeHowToPlayText() == "Their notes for the first mode.");
+    REQUIRE (empty.getProfile().has_value());
+    CHECK (empty.getProfile().value().howToPlay == "Their notes for the instrument.");
+    REQUIRE (panel.importShared (InstrumentProfiles::toShared (theirs, "Guitar"), "guitar.json"));
+    panel.applyHeard();
+    CHECK (panel.getHowToPlayText().startsWith ("The pitch wheel"));
+    CHECK (panel.getModeHowToPlayText() == "Press palm mute just before the notes.");
+
+    // A profile that is notes alone opens with the mode the instrument opens in.
+    InstrumentProfiles::Profile notes;
+    notes.howToPlay = "Turn the strummer on first.";
+    LearnInstrumentPanel only ("Guitar", notes);
+    CHECK (only.getHowToPlayText() == "Turn the strummer on first.");
+    CHECK (only.getSummaryText().startsWith ("Which keys play is not known"));
+
+    // Forgotten: the notes go too.
+    panel.forget();
+    CHECK (panel.getHowToPlayText().isEmpty());
+    CHECK (panel.getModeHowToPlayText().isEmpty());
+}
+
 TEST_CASE ("Learn this instrument screenshot for the manual", "[.screenshot][manual]")
 {
     SpinusLookAndFeel look (Theme::dark());

@@ -5,6 +5,18 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Instruments remember how to play them.** What Spinus knows of an instrument used to be facts only: its
+  modes and what each key does. **Learn this instrument** now has two **How to play** boxes for notes in plain
+  words, one for the whole instrument and one for the mode shown: playing techniques, which switch keys to
+  combine, what the pitch wheel, the mod wheel and other controllers do, which of the plugin's settings to
+  set, what suits which genre. The notes are saved, exported and imported with the rest. Agents read them
+  (`learned_instruments` with `keys`, and a channel's `keys`) and can write down what they work out themselves
+  with the new `teach_instrument` tool: notes, modes and keys, added to what is there; keys you marked stay as
+  you set them. `export_instrument_profile` and `import_instrument_profile` do Export... and Import... for
+  agents. For agents, the text Spinus itself gives for a strummer's chord keys is now `howToPlayChords`. See
+  [Track creator](docs/user/track-creator.md#sounds-for-each-part) and
+  [Agents](docs/user/agents.md#learning-an-instrument).
+
 - **Pitch wheel, mod wheel and MIDI controllers as automation.** Bends and vibrato for instruments that do
   them with the wheels (sampled guitars and basses, most synths): right-click a channel's name in the Channel
   Rack › **Create automation clip: pitch wheel**, **mod wheel** or **MIDI controller**, or draw them under a
