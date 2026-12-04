@@ -63,7 +63,7 @@ bool createAutomationClip (juce::Component& from, Session& session, const model:
 }
 
 void addChannelMidiItems (juce::PopupMenu& menu, model::ChannelId channel, const juce::String& prefix,
-                          std::function<void (const model::ParameterTarget&)> choose)
+                          const std::function<void (const model::ParameterTarget&)>& choose)
 {
     using Kind = model::ParameterTarget::Kind;
     auto target = [channel] (Kind kind, int controller)

@@ -26,7 +26,7 @@ juce::PopupMenu makeAutomateParameterMenu (juce::Component& from, Session&, mode
     gets the channelPitchWheel or channelController target picked. `prefix` goes before the two wheels' names
     ("Create automation clip: "). */
 void addChannelMidiItems (juce::PopupMenu& menu, model::ChannelId, const juce::String& prefix,
-                          std::function<void (const model::ParameterTarget&)> choose);
+                          const std::function<void (const model::ParameterTarget&)>& choose);
 /** The same, calling `chosen` with the parameter chosen (while `from` is still there). */
 juce::PopupMenu makeAutomateParameterMenu (juce::Component& from, Session&, model::DeviceId,
                                            std::function<void (const model::ParameterTarget&)> chosen);
