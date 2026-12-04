@@ -40,6 +40,8 @@ const std::pair<ParameterTarget::Kind, const char*> targetKinds[] = {
     { ParameterTarget::Kind::insertPan, "insertPan" },
     { ParameterTarget::Kind::insertSend, "insertSend" },
     { ParameterTarget::Kind::deviceParameter, "deviceParameter" },
+    { ParameterTarget::Kind::channelPitchWheel, "channelPitchWheel" },
+    { ParameterTarget::Kind::channelController, "channelController" },
 };
 
 juce::var write (const Device& d)
@@ -98,8 +100,10 @@ juce::var write (const ParameterTarget& t)
             o.set ("kind", name);
 
     using K = ParameterTarget::Kind;
-    if (t.kind == K::channelVolume || t.kind == K::channelPan)
+    if (t.kind == K::channelVolume || t.kind == K::channelPan || t.kind == K::channelPitchWheel)
         o.set ("channel", id (t.channel));
+    else if (t.kind == K::channelController)
+        o.set ("channel", id (t.channel)).set ("controller", t.controller);
     else if (t.kind == K::insertVolume || t.kind == K::insertPan)
         o.set ("insert", id (t.insert));
     else if (t.kind == K::insertSend)
@@ -337,6 +341,7 @@ struct Reader
         t.sendTo = id<InsertId> (o, "sendTo");
         t.device = id<DeviceId> (o, "device");
         t.parameterId = text (o, "parameterId");
+        t.controller = integer (o, "controller", 0);
         return t;
     }
 

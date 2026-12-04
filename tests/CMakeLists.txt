@@ -126,6 +126,7 @@ add_executable (spinus_tests
     ui/AutomationEditorTests.cpp
     ui/AutomationTests.cpp
     ui/AutomationEdgeTests.cpp
+    ui/PitchWheelTests.cpp
     ui/AutomationTargetTests.cpp
     ui/BrowserTests.cpp
     ui/ChannelRackTests.cpp

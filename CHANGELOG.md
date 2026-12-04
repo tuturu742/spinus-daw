@@ -5,6 +5,13 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Pitch wheel, mod wheel and MIDI controllers as automation.** Bends and vibrato for instruments that do
+  them with the wheels (sampled guitars and basses, most synths): right-click a channel's name in the Channel
+  Rack › **Create automation clip: pitch wheel**, **mod wheel** or **MIDI controller**, or draw them under a
+  pattern in the Piano Roll (**Automate...**). They reach every kind of instrument, Windows plugins included.
+  Agents have the same as the automation targets `channelPitchWheel` and `channelController`. See
+  [Playlist](docs/user/playlist.md#pitch-wheel-and-midi-controllers).
+
 - **Fixed: an export's first sound could come out late and bent in pitch through some effects.** An export
   starts every instrument and effect afresh and gave them half a second of silence before the song began. An
   effect that needs longer to settle (Surge XT Effects' frequency shifter lets its delay glide into place

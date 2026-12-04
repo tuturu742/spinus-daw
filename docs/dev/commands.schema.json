@@ -2020,13 +2020,21 @@
                   "insertVolume",
                   "insertPan",
                   "insertSend",
-                  "deviceParameter"
+                  "deviceParameter",
+                  "channelPitchWheel",
+                  "channelController"
                 ],
-                "description": "channelVolume and channelPan need channel; insertVolume and insertPan need insert; insertSend (a send's level) needs insert and sendTo, and the send must exist; deviceParameter needs device and parameterId"
+                "description": "channelVolume and channelPan need channel; insertVolume and insertPan need insert; insertSend (a send's level) needs insert and sendTo, and the send must exist; deviceParameter needs device and parameterId; channelPitchWheel (the pitch wheel as the channel's instrument hears it: 0.5 is the centre, how far it bends is the instrument's own setting, often 2 semitones each way) needs channel; channelController (a MIDI controller as the channel's instrument hears it) needs channel and controller"
               },
               "channel": {
                 "type": "integer",
-                "description": "Channel ID, for channelVolume and channelPan"
+                "description": "Channel ID, for channelVolume, channelPan, channelPitchWheel and channelController"
+              },
+              "controller": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 119,
+                "description": "For channelController: the MIDI controller's number (1 is the mod wheel, 11 expression, 64 the sustain pedal)"
               },
               "insert": {
                 "type": "integer",
@@ -2161,13 +2169,21 @@
                   "insertVolume",
                   "insertPan",
                   "insertSend",
-                  "deviceParameter"
+                  "deviceParameter",
+                  "channelPitchWheel",
+                  "channelController"
                 ],
-                "description": "channelVolume and channelPan need channel; insertVolume and insertPan need insert; insertSend (a send's level) needs insert and sendTo, and the send must exist; deviceParameter needs device and parameterId"
+                "description": "channelVolume and channelPan need channel; insertVolume and insertPan need insert; insertSend (a send's level) needs insert and sendTo, and the send must exist; deviceParameter needs device and parameterId; channelPitchWheel (the pitch wheel as the channel's instrument hears it: 0.5 is the centre, how far it bends is the instrument's own setting, often 2 semitones each way) needs channel; channelController (a MIDI controller as the channel's instrument hears it) needs channel and controller"
               },
               "channel": {
                 "type": "integer",
-                "description": "Channel ID, for channelVolume and channelPan"
+                "description": "Channel ID, for channelVolume, channelPan, channelPitchWheel and channelController"
+              },
+              "controller": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 119,
+                "description": "For channelController: the MIDI controller's number (1 is the mod wheel, 11 expression, 64 the sustain pedal)"
               },
               "insert": {
                 "type": "integer",

@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "engine/MidiControlPlugin.h"
 #include "engine/Beats.h"
 
 #include "commands/CommandRegistry.h"
@@ -141,6 +142,8 @@ juce::String Session::describeLastMovedControl() const
     {
     case K::channelVolume:
     case K::channelPan:
+    case K::channelPitchWheel:
+    case K::channelController:
         return p.findChannel (lastMoved->channel) != nullptr ? describeTarget (*lastMoved) : juce::String();
     case K::insertVolume:
     case K::insertPan:
@@ -658,10 +661,16 @@ void Session::closeDeviceWindow (model::DeviceId id)
 model::ClipId Session::createAutomationClip (const model::ParameterTarget& target)
 {
     auto* parameter = adapter->findParameter (target);
-    if (parameter == nullptr)
+    // A channel's pitch wheel or controller is only in the engine once something automates it: the clip starts
+    // flat at its resting value.
+    const bool channelMidi = target.isChannelMidi() && getProject().findChannel (target.channel) != nullptr;
+    if (parameter == nullptr && ! channelMidi)
         return {};
 
-    const auto value = juce::jlimit (0.0f, 1.0f, parameter->getCurrentNormalisedValue());
+    const auto value = parameter != nullptr ? juce::jlimit (0.0f, 1.0f, parameter->getCurrentNormalisedValue())
+                       : target.kind == model::ParameterTarget::Kind::channelPitchWheel
+                           ? engine::MidiControlPlugin::wheelRest
+                           : engine::MidiControlPlugin::restingValue (target.controller);
     const auto bar = getProject().settings.timeSignature.barTicks();
 
     // Over the Playlist's selected area when there is one; else four bars from where the song position is.
@@ -707,6 +716,11 @@ juce::String Session::describeTarget (const model::ParameterTarget& target) cons
         if (auto* c = p.findChannel (target.channel))
             return c->name + (target.kind == K::channelVolume ? " volume" : " pan");
         break;
+    case K::channelPitchWheel:
+    case K::channelController:
+        if (auto* c = p.findChannel (target.channel))
+            return c->name + " " + describeChannelMidi (target).toLowerCase();
+        break;
     case K::insertVolume:
     case K::insertPan:
         if (auto* i = p.findInsert (target.insert))
@@ -730,9 +744,24 @@ juce::String Session::describeTarget (const model::ParameterTarget& target) cons
     return "Automation";
 }
 
+juce::String Session::describeChannelMidi (const model::ParameterTarget& target)
+{
+    if (target.kind == model::ParameterTarget::Kind::channelPitchWheel)
+        return "Pitch wheel";
+    return target.controller == 1 ? juce::String ("Mod wheel") : "Controller " + juce::String (target.controller);
+}
+
 juce::String Session::describeTargetValue (const model::ParameterTarget& target, float normalized) const
 {
     normalized = juce::jlimit (0.0f, 1.0f, normalized);
+    // The wheel and controllers read the same whether or not anything plays them yet.
+    if (target.kind == model::ParameterTarget::Kind::channelPitchWheel)
+    {
+        const auto amount = juce::roundToInt ((normalized - 0.5f) * 200.0f);
+        return juce::String (amount > 0 ? "+" : "") + juce::String (amount) + "%";
+    }
+    if (target.kind == model::ParameterTarget::Kind::channelController)
+        return juce::String (juce::roundToInt (normalized * 100.0f)) + "%";
     if (auto* parameter = adapter->findParameter (target))
     {
         const auto value = parameter->valueRange.convertFrom0to1 (normalized);
@@ -754,6 +783,15 @@ std::optional<float> Session::parseTargetValue (const model::ParameterTarget& ta
                 if (auto* parameter = engine::ParameterFinder (*instance).find (target.parameterId))
                     return dsp::param::normalisedForText (*parameter, trimmed);
             }
+
+    // The pitch wheel: "+50%" is halfway up from its centre, whether or not anything plays it yet.
+    if (target.kind == model::ParameterTarget::Kind::channelPitchWheel)
+    {
+        if (! trimmed.containsAnyOf ("0123456789") || ! dsp::param::unitsAgree (trimmed, "0%"))
+            return std::nullopt;
+        return juce::jlimit (0.0f, 1.0f,
+                             0.5f + trimmed.upToFirstOccurrenceOf ("%", false, false).trim().getFloatValue() / 200.0f);
+    }
 
     // Volume and pan: Tracktion's own reading, in the units they show.
     if (auto* parameter = adapter->findParameter (target))
@@ -880,6 +918,8 @@ Session::TargetPlace Session::findTargetPlace (const model::ParameterTarget& tar
     {
     case K::channelVolume:
     case K::channelPan:
+    case K::channelPitchWheel:
+    case K::channelController:
         if (auto* c = p.findChannel (target.channel))
         {
             place.channel = c->id;
@@ -948,6 +988,9 @@ juce::String Session::describeTargetPlace (const model::ParameterTarget& target)
         if (auto* to = getProject().findInsert (target.sendTo))
             return place.where + ": Send to " + to->name;
         return place.where + ": Send";
+    case K::channelPitchWheel:
+    case K::channelController:
+        return place.where + ": " + describeChannelMidi (target);
     case K::deviceParameter:
         break;
     }

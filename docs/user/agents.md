@@ -65,6 +65,11 @@ What the music tools make looks like a song built by hand:
 - **Automation:** a part's automation goes on a track right under the part's own track, in its group, so folding
   the part's track hides its automation too.
 
+**Bends and vibrato:** an agent can move an instrument's pitch wheel, mod wheel and other MIDI controllers the
+way you can, as automation: the commands `clip.addAutomation` and `pattern.setAutomation` take the targets
+`channelPitchWheel` and `channelController` (see
+[Pitch wheel and MIDI controllers](playlist.md#pitch-wheel-and-midi-controllers)).
+
 ## Ready-made requests
 
 Agents that show an MCP server's prompts (in Claude Code, type `/mcp__spinus__` to see them) offer five

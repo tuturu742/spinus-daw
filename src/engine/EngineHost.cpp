@@ -5,6 +5,7 @@
 
 #include "AudioGuardPlugin.h"
 #include "OutputCapturePlugin.h"
+#include "MidiControlPlugin.h"
 #include "MutePlugin.h"
 #include "StemCapturePlugin.h"
 #include "AudioSetup.h"
@@ -210,6 +211,7 @@ EngineHost::EngineHost (const Options& options)
     // Follows every device the Engine Adapter creates.
     engine->getPluginManager().createBuiltInType<engine::AudioGuardPlugin>();
     engine->getPluginManager().createBuiltInType<engine::OutputCapturePlugin>();
+    engine->getPluginManager().createBuiltInType<engine::MidiControlPlugin>();
     engine->getPluginManager().createBuiltInType<engine::MutePlugin>();
     engine->getPluginManager().createBuiltInType<engine::StemCapturePlugin>();
 

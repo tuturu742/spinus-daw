@@ -147,7 +147,9 @@ An **automation clip** changes a setting over time: a fade-in, a filter sweep, a
 
 - a mixer strip's name, and choose **Create automation clip: volume** or **pan**;
 - a send's knob in the Mixer, and choose **Create automation clip: send level** (for example, more reverb in the chorus);
-- a channel's name in the Channel Rack, for the channel's **volume**, **pan**, or any **instrument** setting;
+- a channel's name in the Channel Rack, for the channel's **volume**, **pan**, any **instrument** setting, or the
+  instrument's **pitch wheel**, **mod wheel** or another **MIDI controller** (see
+  [Pitch wheel and MIDI controllers](#pitch-wheel-and-midi-controllers));
 - an effect in the Mixer's slots, and choose **Create automation clip** and the setting.
 
 **The easy way** (FL's "last tweaked"): move the knob or fader you want to automate, in a plugin's
@@ -173,6 +175,25 @@ its last point's value to its end. Make a clip shorter and it stops where its li
 longer again and the rest of the line comes back. If two clips for the same setting overlap (on different
 tracks), the one that starts later plays until it ends; then the other one goes on from where its line is by
 then.
+
+### Pitch wheel and MIDI controllers
+
+Many instruments, sampled guitars and basses above all, bend notes with the **pitch wheel** and add vibrato
+with the **mod wheel**. Both can be drawn as automation for a channel's instrument, and so can any other
+**MIDI controller** (expression, the sustain pedal...): right-click the channel's name in the Channel Rack and
+choose **Create automation clip: pitch wheel**, **mod wheel** or **MIDI controller**. In the Piano Roll they are
+under **Automate...** as [pattern automation](piano-roll.md#pattern-automation), which is the handier place
+for a bend that belongs to one riff.
+
+- **Pitch wheel:** the middle of the lane (0%) is no bend, the top (+100%) is all the way up and the bottom
+  (-100%) all the way down. How far that bends is the instrument's own setting, very often two semitones each
+  way; look for "pitch bend range" in the instrument's window. Spinus's own 3x Osc and Sampler bend two
+  semitones.
+- **Mod wheel and other controllers:** 0% to 100%. What they do is up to the instrument.
+- After the last clip, the wheel goes back to the middle and a controller to where it rests (0%; volume and
+  expression 100%). Between two clips the value holds, as for other automation.
+- They work with every kind of instrument (Spinus's own, CLAP, VST3, LV2, VST2 and Windows plugins). An
+  instrument that does not listen to a controller ignores it.
 
 ### The Automation editor
 

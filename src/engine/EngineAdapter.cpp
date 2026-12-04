@@ -5,6 +5,7 @@
 
 #include "AudioGuardPlugin.h"
 #include "OutputMix.h"
+#include "MidiControlPlugin.h"
 #include "MutePlugin.h"
 #include "ParameterIds.h"
 #include "model/Automation.h"
@@ -462,8 +463,49 @@ te::AutomatableParameter* EngineAdapter::findParameter (const ParameterTarget& t
         if (auto it = devicePlugins.find (target.device); it != devicePlugins.end())
             return it->second->getAutomatableParameterByID (target.parameterId).get();
         return nullptr;
+    case K::channelPitchWheel:
+    case K::channelController:
+        if (auto it = midiControls.find (target.channel); it != midiControls.end())
+            if (auto* controls = dynamic_cast<MidiControlPlugin*> (it->second.get()))
+                return target.kind == K::channelPitchWheel ? controls->getPitchWheel()
+                                                           : controls->getController (target.controller);
+        return nullptr;
     }
     return nullptr;
+}
+
+void EngineAdapter::syncMidiControls (const Project& project)
+{
+    // Only channels whose pitch wheel or a controller is automated somewhere get the plugin that plays them: it
+    // sits first on the channel's track, so its messages reach the instrument with the notes. Once there it
+    // stays while the channel does: when its last automation goes, it still has to put the wheel back.
+    std::set<ChannelId> wanted;
+    auto note = [&] (const model::ParameterTarget& target)
+    {
+        if (target.isChannelMidi() && channelTracks.contains (target.channel))
+            wanted.insert (target.channel);
+    };
+    for (auto& pattern : project.patterns)
+        for (auto& lane : pattern.automation)
+            note (lane.target);
+    for (auto& clip : project.playlist.clips)
+        if (auto* automation = std::get_if<AutomationClip> (&clip.content))
+            note (automation->target);
+
+    std::erase_if (midiControls, [this] (auto& entry) { return ! channelTracks.contains (entry.first); });
+    for (auto channel : wanted)
+    {
+        auto& plugin = midiControls[channel];
+        if (plugin == nullptr)
+            plugin = edit.getPluginCache().createNewPlugin (MidiControlPlugin::xmlTypeName, {});
+        auto& list = channelTracks.at (channel)->pluginList;
+        if (plugin != nullptr && list.indexOf (plugin.get()) != 0)
+        {
+            if (list.indexOf (plugin.get()) > 0)
+                plugin->removeFromParent();
+            list.insertPlugin (plugin, 0, nullptr);
+        }
+    }
 }
 
 void EngineAdapter::syncAutomation (const Project& project)
@@ -475,6 +517,7 @@ void EngineAdapter::syncAutomation (const Project& project)
         a.parameter->getCurve().clear (nullptr);
     automated.clear();
     knobFollower.follow (*this);
+    syncMidiControls (project);
 
     std::map<te::AutomatableParameter*, std::vector<Automated::Span>> spansOf;
     auto add = [this, &spansOf] (const model::ParameterTarget& target, Automated::Span span)
@@ -1376,7 +1419,7 @@ void EngineAdapter::syncChannel (const Channel& channel)
     if (channel.instrument && frozen.channels.contains (channel.id))
         dropDevice (channel.instrument->id); // frozen: unloaded until unfrozen
     else if (channel.instrument && ensureDevice (*channel.instrument) != nullptr)
-        placeDevice (track.pluginList, channel.instrument->id, 0);
+        placeDevice (track.pluginList, channel.instrument->id, midiControls.contains (channel.id) ? 1 : 0);
 
     if (auto* volume = track.getVolumePlugin())
     {

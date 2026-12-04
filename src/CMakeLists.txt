@@ -127,6 +127,8 @@ add_library (spinus_core STATIC
     engine/AudioGuardPlugin.h
     engine/OutputCapturePlugin.cpp
     engine/OutputCapturePlugin.h
+    engine/MidiControlPlugin.cpp
+    engine/MidiControlPlugin.h
     engine/MutePlugin.cpp
     engine/MutePlugin.h
     engine/ParameterIds.cpp

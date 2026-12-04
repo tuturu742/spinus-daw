@@ -3241,6 +3241,11 @@ bool targetExists (const Project& p, const ParameterTarget& t)
                 if (slot.device.id == t.device)
                     return true;
         return false;
+    case K::channelPitchWheel:
+        return p.findChannel (t.channel) != nullptr;
+    case K::channelController:
+        return p.findChannel (t.channel) != nullptr && t.controller >= ParameterTarget::firstController &&
+               t.controller <= ParameterTarget::lastController;
     }
     return false;
 }
@@ -4597,8 +4602,9 @@ void addPlaylistCommands (std::vector<CommandInfo>& list)
         "curve": {"type": "number", "minimum": -1, "maximum": 1, "description": "Shape of the segment that starts here; 0 = straight"}},
         "required": ["time", "value"], "additionalProperties": false}})json");
     const auto targetSchema = juce::JSON::parse (R"json({"type": "object", "properties": {
-        "kind": {"enum": ["channelVolume", "channelPan", "insertVolume", "insertPan", "insertSend", "deviceParameter"], "description": "channelVolume and channelPan need channel; insertVolume and insertPan need insert; insertSend (a send's level) needs insert and sendTo, and the send must exist; deviceParameter needs device and parameterId"},
-        "channel": {"type": "integer", "description": "Channel ID, for channelVolume and channelPan"},
+        "kind": {"enum": ["channelVolume", "channelPan", "insertVolume", "insertPan", "insertSend", "deviceParameter", "channelPitchWheel", "channelController"], "description": "channelVolume and channelPan need channel; insertVolume and insertPan need insert; insertSend (a send's level) needs insert and sendTo, and the send must exist; deviceParameter needs device and parameterId; channelPitchWheel (the pitch wheel as the channel's instrument hears it: 0.5 is the centre, how far it bends is the instrument's own setting, often 2 semitones each way) needs channel; channelController (a MIDI controller as the channel's instrument hears it) needs channel and controller"},
+        "channel": {"type": "integer", "description": "Channel ID, for channelVolume, channelPan, channelPitchWheel and channelController"},
+        "controller": {"type": "integer", "minimum": 1, "maximum": 119, "description": "For channelController: the MIDI controller's number (1 is the mod wheel, 11 expression, 64 the sustain pedal)"},
         "insert": {"type": "integer", "description": "Mixer insert ID, 1 for the master, for insertVolume, insertPan and insertSend (the insert that sends)"},
         "sendTo": {"type": "integer", "description": "For insertSend: the insert the send goes to"},
         "device": {"type": "integer", "description": "Device ID, for deviceParameter"},

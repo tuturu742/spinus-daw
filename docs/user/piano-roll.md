@@ -240,7 +240,9 @@ The same corner menu also draws **automation that belongs to the pattern**: a li
 setting over the pattern, and plays wherever the pattern is placed on the Playlist (and in pattern mode).
 
 - Under **Pattern automation**, **Automate...** lists what you can move: the channel's volume and pan,
-  the instrument's knobs, the mixer track's volume and pan, and the knobs of the effects on that track.
+  the instrument's knobs, its **pitch wheel**, **mod wheel** and other **MIDI controllers** (for bends and
+  vibrato; see [Pitch wheel and MIDI controllers](playlist.md#pitch-wheel-and-midi-controllers)), the mixer
+  track's volume and pan, and the knobs of the effects on that track.
   Pick one and the lane shows its line for this pattern.
 - Click in the lane to add a point and drag it into place (it snaps to the grid; hold **Alt** to place
   it freely). Drag a point to move it, right-click a point to delete it. Each change is one undo step.

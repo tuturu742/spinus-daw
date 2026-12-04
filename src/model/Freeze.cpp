@@ -234,8 +234,14 @@ FreezePlan makeFreezePlan (const Project& original, FreezeTarget target, std::op
         // The instrument alone, before the channel's volume and pan (they stay live).
         const auto devices = devicesOf (original, { *channelId }, {});
         auto plan = prune (
-            original, { *channelId }, {}, [&] (const ParameterTarget& t)
-            { return t.kind == ParameterTarget::Kind::deviceParameter && devices.contains (t.device); }, pattern);
+            original, { *channelId }, {},
+            [&] (const ParameterTarget& t)
+            {
+                // What plays the instrument: its settings, and its pitch wheel and controllers.
+                return (t.kind == ParameterTarget::Kind::deviceParameter && devices.contains (t.device)) ||
+                       (t.isChannelMidi() && t.channel == *channelId);
+            },
+            pattern);
 
         auto& c = plan.project.channels.front();
         c.volumeDb = 0.0f;
@@ -283,6 +289,9 @@ FreezePlan makeFreezePlan (const Project& original, FreezeTarget target, std::op
                 return t.insert != insertId && inserts.contains (t.insert) && inserts.contains (t.sendTo);
             case K::deviceParameter:
                 return devices.contains (t.device);
+            case K::channelPitchWheel:
+            case K::channelController:
+                return channels.contains (t.channel);
             }
             return false;
         },
