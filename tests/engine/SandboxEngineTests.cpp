@@ -188,6 +188,36 @@ TEST_CASE ("Exports wait for plugins in their own process", "[engine][sandbox]")
     }
 }
 
+TEST_CASE ("An export's first sound goes through effects that need a moment after they start", "[engine][export]")
+{
+    // An effect whose settings glide into place when it starts (a delay line settling, a filter opening) is
+    // long settled when the song is played; an export starts a fresh one, so it runs it on silence first.
+    Fixture f;
+    f.run ("device.setParameters", R"({"device": )" + juce::String (f.device.value) + R"(, "values": {"5": 1.0}})");
+    f.session->setMode (Session::Mode::song);
+    engine::ExportSettings settings;
+    settings.format = engine::ExportSettings::Format::wav32Float;
+    settings.tailSeconds = 0.0;
+    std::optional<engine::ExportJob::Result> result;
+    const auto file = f.root.getChildFile ("Song.wav");
+    auto job = f.session->createExportJob (file, settings, [&] (const engine::ExportJob::Result& r) { result = r; });
+    job->start();
+    for (int i = 0; i < 1200 && ! result; ++i)
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (50);
+    REQUIRE (result.has_value());
+    INFO (result.value_or (engine::ExportJob::Result {}).error);
+    REQUIRE (result.value_or (engine::ExportJob::Result {}).ok);
+
+    juce::WavAudioFormat wav;
+    std::unique_ptr<juce::AudioFormatReader> reader (wav.createReaderFor (new juce::FileInputStream (file), true));
+    REQUIRE (reader != nullptr);
+    juce::AudioBuffer<float> audio (1, (int)reader->lengthInSamples);
+    reader->read (&audio, 0, audio.getNumSamples(), 0, true, false);
+    // The tone at 50 % from the first instant of the file.
+    const auto expected = 0.5f * 0.5f / std::sqrt (2.0f);
+    CHECK (std::abs (audio.getRMSLevel (0, 0, (int)(0.1 * rate)) - expected) < expected * 0.25f);
+}
+
 TEST_CASE ("An export waits for an instrument in its own process that loads its sounds in the background",
            "[engine][sandbox][export]")
 {

@@ -41,3 +41,11 @@ spinus_patch_file ("model/export/tracktion_RenderManager.cpp"
             // runs) or running. Take it out of the queue, or wait for it while it runs, or the pool would read it
             // after it's deleted.
             if (! engine.getBackgroundJobs().removeJob (this, false, 0) || isRunning())")
+
+# A render plays half a second of silence through the plugins before it starts, "to give plugins time to warm
+# up". Some effects need longer: Surge XT's frequency shifter lets its delay time glide into place for more than
+# a second after it starts, so an export's first hit came out about 60 ms late and bent in pitch, while playback
+# (where the effect has long been running) had it right. Three seconds; rendered faster than real time.
+spinus_patch_file ("playback/graph/tracktion_NodeRenderContext.cpp"
+    "    numPreRenderBlocks = (int) ((r.sampleRateForAudio / 2) / r.blockSizeForAudio + 1);"
+    "    numPreRenderBlocks = (int) ((r.sampleRateForAudio * 3) / r.blockSizeForAudio + 1); // Spinus: 3 s, not 0.5")

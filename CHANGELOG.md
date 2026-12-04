@@ -5,6 +5,12 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Fixed: an export's first sound could come out late and bent in pitch through some effects.** An export
+  starts every instrument and effect afresh and gave them half a second of silence before the song began. An
+  effect that needs longer to settle (Surge XT Effects' frequency shifter lets its delay glide into place
+  for over a second) was still moving at bar 1, so a hit there came out about 60 ms late and sounded
+  different from playback, where the effect has long been running. Exports, renders and Listen now give
+  every plugin three seconds first.
 - **Playlist: insert empty bars.** Right-click the ruler › **Insert bars before bar N...** makes room in the
   middle of a song: every clip, marker and tempo change from that bar on moves later, and a clip that lies
   across it is cut there. One undo step. Agents have the same as the command `playlist.insertTime`. See

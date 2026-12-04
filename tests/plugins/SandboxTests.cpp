@@ -98,7 +98,7 @@ TEST_CASE ("A plugin in its own process: audio, parameters, text and state", "[p
     CHECK (instance->getTotalNumInputChannels() == 2);
     CHECK (instance->getTotalNumOutputChannels() == 2);
     const auto& parameters = instance->getParameters();
-    REQUIRE (parameters.size() == 5);
+    REQUIRE (parameters.size() == 6);
     CHECK (parameters[0]->getName (100) == "Gain");
     CHECK (juce::approximatelyEqual (parameters[0]->getValue(), 1.0f));
     CHECK (parameters[0]->getText (0.5f, 100) == "50 %");

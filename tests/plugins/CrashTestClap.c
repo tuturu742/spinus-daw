@@ -18,7 +18,7 @@
     #define CRASH() raise (SIGSEGV)
 #endif
 
-enum { paramGain, paramCrash, paramHang, paramStall, paramLate, paramCount };
+enum { paramGain, paramCrash, paramHang, paramStall, paramLate, paramWarm, paramCount };
 enum { lateBy = 480 };
 
 typedef struct
@@ -27,6 +27,8 @@ typedef struct
     const clap_host_t* host;
     double values[paramCount];
     int stalled, played;
+    double rate;
+    uint64_t processed; /* frames since it was made */
 } CrashTest;
 
 static const char* const features[] = { CLAP_PLUGIN_FEATURE_AUDIO_EFFECT, NULL };
@@ -73,7 +75,8 @@ static bool params_info (const clap_plugin_t* p, uint32_t index, clap_param_info
                         : index == paramCrash ? "Crash"
                         : index == paramHang  ? "Hang"
                         : index == paramStall ? "Stall"
-                                              : "Late");
+                        : index == paramLate  ? "Late"
+                                              : "Warm");
     info->min_value = 0.0;
     info->max_value = 1.0;
     info->default_value = index == paramGain ? 1.0 : 0.0;
@@ -158,7 +161,7 @@ static const clap_plugin_state_t state = { state_save, state_load };
 //==============================================================================
 static bool init (const clap_plugin_t* p) { (void) p; return true; }
 static void destroy (const clap_plugin_t* p) { free (self (p)); }
-static bool activate (const clap_plugin_t* p, double sr, uint32_t min, uint32_t max) { (void) p; (void) sr; (void) min; (void) max; return true; }
+static bool activate (const clap_plugin_t* p, double sr, uint32_t min, uint32_t max) { self (p)->rate = sr; (void) min; (void) max; return true; }
 static void deactivate (const clap_plugin_t* p) { (void) p; }
 static bool start_processing (const clap_plugin_t* p) { (void) p; return true; }
 static void stop_processing (const clap_plugin_t* p) { (void) p; }
@@ -199,7 +202,10 @@ static clap_process_status process (const clap_plugin_t* p, const clap_process_t
         return CLAP_PROCESS_ERROR;
     const clap_audio_buffer_t* in = &process->audio_inputs[0];
     const clap_audio_buffer_t* out = &process->audio_outputs[0];
-    const float gain = (float) t->values[paramGain];
+    /* Warm: silent until it has played for 1.5 s (an effect whose settings glide into place when it starts). */
+    const int cold = t->values[paramWarm] > 0.5 && (double) t->processed < 1.5 * (t->rate > 0.0 ? t->rate : 48000.0);
+    t->processed += process->frames_count;
+    const float gain = cold ? 0.0f : (float) t->values[paramGain];
     for (uint32_t ch = 0; ch < out->channel_count; ++ch)
         for (uint32_t i = 0; i < process->frames_count; ++i)
             out->data32[ch][i] = in->data32[ch < in->channel_count ? ch : 0][i] * gain;
