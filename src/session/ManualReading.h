@@ -19,6 +19,7 @@ struct Reading
     juce::String notes, by;     // the AI's one-sentence note, and which model read it
     juce::StringArray problems; // the manuals that could not be read, and why
     juce::String file;          // an imported profile's file name (Import...): what it says, not a manual
+    juce::String howToPlay;     // an imported profile's notes on how to play the instrument (Profile::howToPlay)
 };
 
 /** The service's answer as a reading; nullopt when it holds no mode. */
@@ -34,7 +35,8 @@ int fitOctaves (Reading&, const InstrumentProfiles::Profile&);
 int matchingMode (const InstrumentProfiles::Profile&, const InstrumentProfiles::Mode& proposed);
 
 /** Takes the reading into the profile: a mode not there is added; a mode there gets what it lacks (how to enter
-    it, what it suits, chords or one note; the first mode's name while it is still "Normal") and the keys the
+    it, what it suits, chords or one note, the notes on how to play; the first mode's name while it is still
+    "Normal"; the instrument's own notes on how to play when it has none) and the keys the
     manuals name, the keys the user set staying theirs (keyprobe::merge). Returns how many things changed. */
 int apply (InstrumentProfiles::Profile&, const Reading&);
 

@@ -180,7 +180,8 @@ numbers, and `playsInWords`: "E2 to G6") and its `switches` and `special` keys b
 do ("palm mute"). Write notes only on keys that play: a note on a switch key changes the instrument instead of
 sounding. A mode that plays chords from chord keys (a guitar's strummer) has no `plays`: it has `chordKeys` (the
 lowest and highest), its `patterns` (the keys that play the chord held, by number, name and what they do) and
-`howToPlay`, which says how to hold each chord and press a pattern key with it. Instruments that play every key (Spinus's own synths, Surge XT, OB-Xf, Odin 2) have no `keys`.
+`howToPlayChords`, which says how to hold each chord and press a pattern key with it. Notes on how to play,
+written by you or an agent in Learn this instrument, are under `howToPlay` (the instrument's, and each mode's). Instruments that play every key (Spinus's own synths, Surge XT, OB-Xf, Odin 2) have no `keys`.
 Outside agents get the same in `song_summary`.
 
 ## Rendering

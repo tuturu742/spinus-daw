@@ -20,6 +20,7 @@
 #include "session/InstrumentBanks.h"
 #include "session/InstrumentLearning.h"
 #include "session/InstrumentProfiles.h"
+#include "session/InstrumentTeaching.h"
 #include "session/PartSounds.h"
 #include "session/SoundDescriptors.h"
 #include "session/SoundIndex.h"
@@ -1201,8 +1202,9 @@ juce::var AgentInterface::nativeTools() const
         "on the instrument (or add_part's 'preset'), after which the channel's 'keys' are that bank's. These are "
         "the instruments Spinus knows best: look here before choosing sounds. 'keys': true adds every mode's and "
         "bank's keys in full (every switch key with its rule, chord and pattern keys, drum names); narrow it with "
-        "'find' "
-        "then. Works with Spinus's AI off.",
+        "'find' then, and the notes on how to play ('howToPlay', for the instrument and for a mode: techniques, "
+        "what the wheels and controllers do, which settings to set), written by the user or by an agent with "
+        "teach_instrument; read them before writing for the instrument. Works with Spinus's AI off.",
         schema ({ { "find", property ("string", "Words the instrument's or the bank's name must all have") },
                   { "keys", property ("boolean", "Every mode's and bank's keys in full too") } },
                 {}),
@@ -1217,6 +1219,85 @@ juce::var AgentInterface::nativeTools() const
         schema ({ { "device", property ("integer", "The instrument's device id, as song_summary shows it") } },
                 { "device" }),
         Does::adds));
+    {
+        const auto key = schema (
+            { { "from", property ("integer", "The first key, a MIDI key number from 0 to 127") },
+              { "to", property ("integer", "The last key (the same key when left out)") },
+              { "job", object ({ { "type", "string" },
+                                 { "enum", juce::Array<juce::var> { "plays", "switches", "special", "unused" } },
+                                 { "description",
+                                   "plays: sounds as a note. switches: changes the articulation or the mode instead "
+                                   "of sounding. special: another job (a chord key, a strum or pattern key). unused: "
+                                   "does nothing" } }) },
+              { "what", property ("string", "What the keys do, in a few words (\"palm mute\", a drum's name)") },
+              { "how", property ("string", "Their rule, when there is more to say (\"hold it while the notes "
+                                           "play; a low velocity mutes more\")") } },
+            { "from", "job" });
+        const auto mode =
+            schema ({ { "name", property ("string", "The mode's name: an existing mode's (whatever the case) to change "
+                                                    "it, a new name to add a mode") },
+                      { "enter", property ("string", "How to enter it, in words (a button or setting of the plugin)") },
+                      { "enterKey", property ("integer", "The key that enters it, if one does (-1: none)") },
+                      { "goodFor", property ("string", "Which parts and genres it suits") },
+                      { "voices", object ({ { "type", "string" },
+                                            { "enum", juce::Array<juce::var> { "chords", "one" } },
+                                            { "description", "Whether it plays chords or one note at a time" } }) },
+                      { "octaves", property ("integer", "How many octaves from their numbers its keys sound (-1: an "
+                                                        "octave lower), -3 to 3") },
+                      { "howToPlay", property ("string", "How to play in this mode, in your own words (an empty text "
+                                                         "removes the notes)") },
+                      { "keys", object ({ { "type", "array" },
+                                          { "items", key },
+                                          { "description", "What its keys do, as runs of keys; each run replaces what "
+                                                           "those keys were" } }) } },
+                    { "name" });
+        tools.add (tool (
+            "teach_instrument",
+            "Write down what you worked out of an instrument (from its manual, the preset files it ships with, or "
+            "trying it), so that you and other agents can play it well later: learned_instruments and the "
+            "channel's 'keys' in song_summary then show it, and the user sees and can edit it in Learn this "
+            "instrument. 'howToPlay' is free text over as many lines as it takes, in plain words of your own "
+            "(never text copied from a manual): playing techniques, which switch keys to combine and when, what "
+            "the pitch wheel, the mod wheel and other MIDI controllers do and their range, which of the plugin's "
+            "settings to set (to turn a strummer on), what suits which genre. 'modes' adds playing modes or "
+            "changes them, with what their keys do. It is a merge: what you give replaces what was there, what "
+            "you leave out stays. The keys the user set stay as they set them (the answer says how many were left "
+            "alone). For an instrument whose loaded bank decides its keys, it is the bank this channel plays that "
+            "is taught. It doesn't change the song. Works with Spinus's AI off.",
+            schema ({ { "device", property ("integer", "The instrument's device id, as song_summary shows it") },
+                      { "howToPlay", property ("string", "How to play the instrument and what is possible, in "
+                                                         "your own words (an empty text removes the notes)") },
+                      { "modes", object ({ { "type", "array" },
+                                           { "items", mode },
+                                           { "description", "Playing modes to add or change" } }) } },
+                    { "device" }),
+            Does::adds));
+    }
+    tools.add (
+        tool ("export_instrument_profile",
+              "Save what Spinus knows of an instrument (its modes, keys and the notes on how to play it) as a file to "
+              "share, as Export... in Learn this instrument does: a .json file another Spinus can import. For an "
+              "instrument whose loaded bank decides its keys, it is the profile of the bank this channel plays. It "
+              "doesn't change the song.",
+              schema ({ { "device", property ("integer", "The instrument's device id, as song_summary shows it") },
+                        { "file", property ("string", "Where to write it: a path in the project's folder (or a full "
+                                                      "path in it or in the user's sample folders); .json is added "
+                                                      "when it has no ending") } },
+                      { "device", "file" }),
+              Does::adds));
+    tools.add (
+        tool ("import_instrument_profile",
+              "Read an instrument profile file someone exported (Export... in Learn this instrument, or "
+              "export_instrument_profile) into what Spinus knows of an instrument, as Import... then Apply and Save "
+              "do there: modes it lacks are added, what is empty is filled (how to enter a mode, what it suits, the "
+              "notes on how to play), and the file's keys are taken except the keys the user set. For an instrument "
+              "whose loaded bank decides its keys, it goes into the profile of the bank this channel plays. It "
+              "doesn't change the song.",
+              schema ({ { "device", property ("integer", "The instrument's device id, as song_summary shows it") },
+                        { "file", property ("string", "The profile file: a path in the project's folder (or a full "
+                                                      "path in it or in the user's sample folders)") } },
+                      { "device", "file" }),
+              Does::adds));
     tools.add (tool ("undo_last", "Undo your last change (only if it is still the newest undo step).", noInput,
                      Does::replaces));
     tools.add (tool ("what_changed",
@@ -2197,6 +2278,51 @@ void AgentInterface::callTool (const juce::String& sessionId, const juce::String
                                                  { reply (text (juce::JSON::toString (result), ! ok)); });
             });
         return;
+    }
+    if (name == "teach_instrument" || name == "export_instrument_profile" || name == "import_instrument_profile")
+    {
+        const auto indexFolder = session.getSoundIndex().getFolder();
+        const auto target =
+            teaching::targetOf (session, model::DeviceId { (uint32_t)(int)arguments["device"] },
+                                indexFolder != juce::File() ? indexFolder : SoundIndex::getDefaultFolder());
+        if (name == "teach_instrument")
+        {
+            if (! target.ok())
+                return reply (text ("Not taught: " + target.problem, true));
+            const auto taught = teaching::teach (target, arguments);
+            if (! taught.ok())
+                return reply (text ("Not taught: " + taught.problem, true));
+            return reply (text (juce::JSON::toString (teaching::toVar (taught, target))));
+        }
+        const auto exporting = name == "export_instrument_profile";
+        const auto notDone = exporting ? juce::String ("Not exported: ") : juce::String ("Not imported: ");
+        if (! target.ok())
+            return reply (text (notDone + target.problem, true));
+        auto path = arguments["file"].toString().trim();
+        if (path.isEmpty())
+            return reply (text (notDone + "give 'file', a path in the project's folder.", true));
+        if (auto e = checkPaths (arguments); e.isNotEmpty())
+            return reply (text (notDone + e + ".", true));
+        // A path that isn't full is in the project's folder (checkPaths keeps it from climbing out).
+        const auto folder = host.projectFolder ? host.projectFolder() : juce::File();
+        if (! juce::File::isAbsolutePath (path) && folder == juce::File())
+            return reply (text (notDone + "the project isn't saved yet, so it has no folder (save_project saves "
+                                          "it).",
+                                true));
+        auto file = juce::File::isAbsolutePath (path) ? juce::File (path) : folder.getChildFile (path);
+        if (exporting)
+        {
+            if (file.getFileExtension().isEmpty())
+                file = file.withFileExtension ("json");
+            if (const auto failed = teaching::exportTo (target, file); failed.isNotEmpty())
+                return reply (text (notDone + failed, true));
+            return reply (text (juce::JSON::toString (
+                object ({ { "ok", true }, { "instrument", target.name }, { "file", file.getFullPathName() } }))));
+        }
+        const auto imported = teaching::importFrom (target, file);
+        if (! imported.ok())
+            return reply (text (notDone + imported.problem, true));
+        return reply (text (juce::JSON::toString (teaching::toVar (imported, target))));
     }
     if (name == "learned_instruments")
     {

@@ -39,7 +39,9 @@ channel has now), ask the plugin, or read its manual with the AI. What you set i
 every channel and in every project that uses it, and you can export it as a file to share. Scripts and coding
 agents can learn an instrument too, without the window: `spinus --learn` on the
 [command line](command-line.md#learning-an-instrument), and the `learn_instrument` tool for
-[agents](agents.md). The window is the same
+[agents](agents.md). The window also has two **How to play** boxes for notes in your own words (techniques,
+what the wheels do, which settings to set); agents read them, and can write down what they work out with
+`teach_instrument`. The window is the same
 as in the Track creator; [Learn this instrument](track-creator.md#sounds-for-each-part) there explains it in
 full. Spinus's own instruments that play every key (3x Osc, the Sampler) and the free synths it gets (Surge XT,
 OB-Xf, Odin 2, Six Sines) come with what it knows of them: every key plays, with a few words on what they suit.

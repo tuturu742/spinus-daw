@@ -142,6 +142,11 @@ int fitOctaves (Reading& reading, const InstrumentProfiles::Profile& profile)
 int apply (InstrumentProfiles::Profile& profile, const Reading& reading)
 {
     int changed = 0;
+    if (profile.howToPlay.isEmpty() && reading.howToPlay.isNotEmpty())
+    {
+        profile.howToPlay = reading.howToPlay;
+        ++changed;
+    }
     for (const auto& proposed : reading.modes)
     {
         const auto i = matchingMode (profile, proposed);
@@ -169,6 +174,7 @@ int apply (InstrumentProfiles::Profile& profile, const Reading& reading)
         fill (mode.enterKey, proposed.enterKey, -1);
         fill (mode.goodFor, proposed.goodFor, juce::String());
         fill (mode.voices, proposed.voices, InstrumentProfiles::Voices::unknown);
+        fill (mode.howToPlay, proposed.howToPlay, juce::String());
         changed += keyprobe::merge (mode, proposed.keys);
     }
     return changed;

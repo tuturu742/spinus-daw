@@ -23,7 +23,9 @@ namespace spinus::ui
     coloured by job (plays, switch, special, unused, not known). Drag across keys to select them, then mark them;
     hovering a key says what it does and where Spinus learned it. Each mode has a name, how to enter it (in words,
     or the key that switches to it), what it suits and whether it plays chords. Add mode / Remove mode for an
-    instrument with several (a sampled guitar's normal and strummer modes). Export... saves the profile as a file to
+    instrument with several (a sampled guitar's normal and strummer modes). Two text boxes hold the notes on how to
+    play, in the user's own words: one for the whole instrument, one for the mode shown (agents read them, and write
+    them with teach_instrument). Export... saves the profile as a file to
     share, and Import... reads one as a proposal. Listen to every key hears the mode's
     keys (KeyProbe, in the sound index's helper), and Ask the plugin reads the names the plugin gives its keys
     (pluginkeys, there too); either shows what it found as a proposal: the keys that would change are marked, and
@@ -54,6 +56,11 @@ public:
     void selectKeys (int from, int to);
     /** Marks the selected keys (Plays, Switch... buttons), with what they do for switch and special keys. */
     void markSelected (Job, const juce::String& what = {});
+    /** The notes on how to play, as typed into their text boxes: the whole instrument's, and the mode shown's. */
+    void setHowToPlay (const juce::String&);
+    void setModeHowToPlay (const juce::String&);
+    juce::String getHowToPlayText() const { return howToPlayEditor.getText(); }
+    juce::String getModeHowToPlayText() const { return modeHowToPlayEditor.getText(); }
     void forget();
     void save();
     /** The loaded bank decides what the keys do (Profile::byBank): the tick box, and the bank the channel plays,
@@ -134,10 +141,10 @@ private:
     bool forgotten = false;
     int mode = 0, selectedFrom = -1, selectedTo = -1;
 
-    juce::Label intro, modeLabel, enterLabel, goodForLabel, selectionLabel, summary;
+    juce::Label intro, modeLabel, enterLabel, goodForLabel, selectionLabel, summary, howToPlayLabel, modeHowToPlayLabel;
     juce::ComboBox modeBox, enterKeyBox, voicesBox;
     juce::TextButton addModeButton { "Add mode" }, removeModeButton { "Remove mode" };
-    juce::TextEditor modeName, enterEditor, goodForEditor, whatEditor;
+    juce::TextEditor modeName, enterEditor, goodForEditor, whatEditor, howToPlayEditor, modeHowToPlayEditor;
     std::unique_ptr<Keyboard> keyboard;
     juce::TextButton playsButton { "Plays" }, switchButton { "Switch" }, specialButton { "Special" },
         unusedButton { "Unused" }, unknownButton { "Not known" };
