@@ -425,8 +425,17 @@ private:
                               createAutomationClip (rack, rack.session, target);
                           });
         if (const auto* channel = rack.session.getProject().findChannel (id); channel != nullptr && channel->instrument)
+        {
             menu.addSubMenu ("Create automation clip: instrument",
                              makeAutomateParameterMenu (rack, rack.session, channel->instrument->id));
+            addChannelMidiItems (
+                menu, id, "Create automation clip: ",
+                [safe = juce::Component::SafePointer<ChannelRack> (&rack)] (const model::ParameterTarget& target)
+                {
+                    if (safe != nullptr)
+                        createAutomationClip (*safe, safe->session, target);
+                });
+        }
         if (hasSlices (rack.session, id))
         {
             menu.addSeparator();

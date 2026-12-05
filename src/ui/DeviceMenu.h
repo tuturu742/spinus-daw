@@ -21,6 +21,12 @@ bool createAutomationClip (juce::Component& from, Session&, const model::Paramet
 /** A submenu of a device's parameters (in groups of 40 for big plugins); choosing one creates an
     automation clip for it. */
 juce::PopupMenu makeAutomateParameterMenu (juce::Component& from, Session&, model::DeviceId);
+
+/** Adds "Pitch wheel", "Mod wheel" and a "MIDI controller" submenu for a channel's instrument to `menu`; `choose`
+    gets the channelPitchWheel or channelController target picked. `prefix` goes before the two wheels' names
+    ("Create automation clip: "). */
+void addChannelMidiItems (juce::PopupMenu& menu, model::ChannelId, const juce::String& prefix,
+                          const std::function<void (const model::ParameterTarget&)>& choose);
 /** The same, calling `chosen` with the parameter chosen (while `from` is still there). */
 juce::PopupMenu makeAutomateParameterMenu (juce::Component& from, Session&, model::DeviceId,
                                            std::function<void (const model::ParameterTarget&)> chosen);

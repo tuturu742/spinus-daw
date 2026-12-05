@@ -62,6 +62,46 @@ bool createAutomationClip (juce::Component& from, Session& session, const model:
     return true;
 }
 
+void addChannelMidiItems (juce::PopupMenu& menu, model::ChannelId channel, const juce::String& prefix,
+                          const std::function<void (const model::ParameterTarget&)>& choose)
+{
+    using Kind = model::ParameterTarget::Kind;
+    auto target = [channel] (Kind kind, int controller)
+    {
+        model::ParameterTarget t;
+        t.kind = kind;
+        t.channel = channel;
+        t.controller = controller;
+        return t;
+    };
+    const auto lower = [&prefix] (const char* text)
+    { return prefix.isEmpty() ? juce::String (text) : prefix + juce::String (text).toLowerCase(); };
+    menu.addItem (lower ("Pitch wheel"), [choose, t = target (Kind::channelPitchWheel, 0)] { choose (t); });
+    menu.addItem (lower ("Mod wheel"), [choose, t = target (Kind::channelController, 1)] { choose (t); });
+
+    // The ones instruments most often listen to by name, then every other number.
+    static const std::pair<int, const char*> named[] = {
+        { 2, "Breath" },         { 4, "Foot pedal" }, { 7, "Volume" },      { 10, "Pan" },       { 11, "Expression" },
+        { 64, "Sustain pedal" }, { 66, "Sostenuto" }, { 67, "Soft pedal" }, { 71, "Resonance" }, { 74, "Brightness" }
+    };
+    juce::PopupMenu controllers;
+    for (auto [number, name] : named)
+        controllers.addItem (juce::String (number) + ": " + name,
+                             [choose, t = target (Kind::channelController, number)] { choose (t); });
+    controllers.addSeparator();
+    for (int from = 0; from <= model::ParameterTarget::lastController; from += 20)
+    {
+        juce::PopupMenu range;
+        const int first = juce::jmax (from, model::ParameterTarget::firstController + 1); // 1 is the mod wheel
+        const int last = juce::jmin (from + 19, model::ParameterTarget::lastController);
+        for (int number = first; number <= last; ++number)
+            range.addItem (juce::String (number),
+                           [choose, t = target (Kind::channelController, number)] { choose (t); });
+        controllers.addSubMenu (juce::String (first) + " to " + juce::String (last), range);
+    }
+    menu.addSubMenu (prefix.isEmpty() ? juce::String ("MIDI controller") : prefix + "MIDI controller", controllers);
+}
+
 juce::PopupMenu makeAutomateParameterMenu (juce::Component& from, Session& session, model::DeviceId device)
 {
     return makeAutomateParameterMenu (from, session, device, [&from, &session] (const model::ParameterTarget& target)

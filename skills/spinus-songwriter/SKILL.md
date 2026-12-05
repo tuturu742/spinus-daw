@@ -320,7 +320,9 @@ everything you did is ordinary Spinus channels, patterns and clips.
   for a high-pass). A wrong name is refused with the list in the error.
 - Automation targets: `{"kind": "deviceParameter", "device": <id>, "parameterId": "<id>"}`,
   `{"kind": "channelVolume", "channel": <id>}`, `{"kind": "channelPan", ...}`,
-  `{"kind": "insertVolume", "insert": <id>}` (`spinus --commands` documents each). Give automation points
+  `{"kind": "insertVolume", "insert": <id>}`, and for an instrument's pitch wheel and MIDI controllers
+  (bends, vibrato) `{"kind": "channelPitchWheel", "channel": <id>}` and
+  `{"kind": "channelController", "channel": <id>, "controller": 1}` (`spinus --commands` documents each). Give automation points
   as text in real units, `{"time": 0, "text": "-12 dB"}`, `"1.2 kHz"`, `"30% L"`, rather than 0–1 values.
 - Instruments and effects in commands are `{"kind": "stock", "stockType": "spinus.3x-osc"}`.
 - Audio files for `loadSamples` or audio clips: give absolute paths. They're copied into the project's

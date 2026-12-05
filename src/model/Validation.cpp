@@ -66,6 +66,11 @@ bool targetFound (const Project& project, const std::set<DeviceId>& devices, con
         return false;
     case K::deviceParameter:
         return devices.contains (t.device) && t.parameterId.isNotEmpty();
+    case K::channelPitchWheel:
+        return project.findChannel (t.channel) != nullptr;
+    case K::channelController:
+        return project.findChannel (t.channel) != nullptr && t.controller >= ParameterTarget::firstController &&
+               t.controller <= ParameterTarget::lastController;
     }
     return false;
 }

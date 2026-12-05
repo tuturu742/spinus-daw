@@ -206,8 +206,13 @@ struct ParameterTarget
         channelPan,
         insertVolume,
         insertPan,
-        insertSend,     // the level of an insert's send to another insert (sendTo)
-        deviceParameter // a parameter of an instrument or effect, by the plugin's parameter ID
+        insertSend,      // the level of an insert's send to another insert (sendTo)
+        deviceParameter, // a parameter of an instrument or effect, by the plugin's parameter ID
+        /** The pitch wheel as the channel's instrument hears it (MIDI pitch bend): 0.5 is the centre, 0 and 1 all
+            the way down and up. How far that bends the pitch is the instrument's own setting (often 2 semitones). */
+        channelPitchWheel,
+        /** A MIDI controller as the channel's instrument hears it (`controller`: 1 is the mod wheel). */
+        channelController
     };
 
     Kind kind = Kind::channelVolume;
@@ -215,7 +220,12 @@ struct ParameterTarget
     InsertId insert;
     DeviceId device;
     juce::String parameterId;
-    InsertId sendTo; // insertSend: the insert the send goes to
+    InsertId sendTo;    // insertSend: the insert the send goes to
+    int controller = 0; // channelController: the MIDI controller's number, firstController..lastController
+
+    static constexpr int firstController = 1, lastController = 119;
+    /** True for the kinds that play MIDI to a channel's instrument (the pitch wheel, a controller). */
+    bool isChannelMidi() const noexcept { return kind == Kind::channelPitchWheel || kind == Kind::channelController; }
 
     bool operator== (const ParameterTarget&) const = default;
 };

@@ -260,7 +260,15 @@ Make it look like a song a person built in Spinus, so the user can find their wa
   and the error lists the right ones.
 - **Automation targets:**
   - `{"kind": "deviceParameter", "device": <id>, "parameterId": "<id>"}`;
-  - `channelVolume`, `channelPan`, `insertVolume`.
+  - `channelVolume`, `channelPan`, `insertVolume`;
+  - `{"kind": "channelPitchWheel", "channel": <id>}`: the pitch wheel as the channel's instrument hears it.
+    0.5 is the centre (`"text": "0%"`), 1 all the way up (`"+100%"`), 0 all the way down. How far that bends
+    is the instrument's own setting, often 2 semitones each way (3x Osc and the Sampler: 2). Use it for bends,
+    slides into a note and drawn vibrato, best as pattern automation (`pattern.setAutomation`) so it stays with
+    the riff. End every bend with a point back at the centre;
+  - `{"kind": "channelController", "channel": <id>, "controller": <1-119>}`: a MIDI controller (1 is the mod
+    wheel, which on many sampled instruments adds vibrato; 11 expression; 64 the sustain pedal). What a
+    controller does is up to the instrument: read what was learned of it, or its manual, before using one.
 - **Room for a new part:** `playlist.insertTime` with `at` (a bar's start, in ticks) and `length` moves every clip,
   marker and tempo change from there on later, and cuts a clip that lies across `at`. It is what **Insert bars**
   in the Playlist's ruler does. Don't move the clips one by one.

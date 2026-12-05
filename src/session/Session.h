@@ -199,6 +199,8 @@ public:
     /** An automation value (0..1) as the control shows it, e.g. "-6.0 dB" or "1.20 kHz" (a percentage
         when the target cannot be found). */
     juce::String describeTargetValue (const model::ParameterTarget&, float normalized) const;
+    /** "Pitch wheel", "Mod wheel" or "Controller 11", for a channelPitchWheel or channelController target. */
+    static juce::String describeChannelMidi (const model::ParameterTarget&);
     /** A typed value as 0..1, by the rule in dsp/ParameterText.h: in the units the control shows ("-6",
         "-6 dB", "35%", "220 ms", "1.2 kHz"; a choice by its name). Nothing if it cannot be read so, e.g. a unit of
         another kind ("50%" for a control in dB). A target that cannot be found reads as describeTargetValue

@@ -248,6 +248,7 @@ private:
     static void applyPlayback (tracktion::WaveAudioClip&, const model::AudioClip&);
     void syncAudioClips (const model::Project&, bool force);
     void syncAutomation (const model::Project&);
+    void syncMidiControls (const model::Project&);
     void syncNoteSources (const model::Project&, bool force);
     void syncFrozenClips (const model::Project&, bool force);
     void syncLauncherClips (const model::Project&, bool force);
@@ -306,7 +307,9 @@ private:
     std::shared_ptr<bool> alive = std::make_shared<bool> (true); // for messages posted from other threads
     std::map<model::DeviceId, tracktion::Plugin::Ptr> guards;    // AudioGuardPlugin right after each device
     std::map<model::DeviceId, tracktion::Plugin::Ptr> probes;    // AudioGuardPlugin (probe) right before each device
-    std::map<model::DeviceId, juce::MemoryBlock> savedStates;    // not yet applied, or plugin missing
+    // MidiControlPlugin, first on the track of each channel whose pitch wheel or a controller is automated
+    std::map<model::ChannelId, tracktion::Plugin::Ptr> midiControls;
+    std::map<model::DeviceId, juce::MemoryBlock> savedStates; // not yet applied, or plugin missing
     std::set<model::DeviceId> statesFromSave; // of savedStates, those given by setSavedDeviceStates (a save's)
     std::set<model::DeviceId> reportedFailures;
     // Settings set through commands, as last applied, and what each was before.

@@ -1115,8 +1115,11 @@ public:
                 automate.addItem (text, [show, target] { show (target); });
             }
             if (channel->instrument)
+            {
                 automate.addSubMenu ("Instrument: " + channel->name,
                                      makeAutomateParameterMenu (roll, session, channel->instrument->id, show));
+                addChannelMidiItems (automate, channel->id, {}, show);
+            }
             if (const auto* insert = project.findInsert (channel->targetInsert))
             {
                 for (auto [kind, text] : { std::pair { Kind::insertVolume, "Mixer track volume" },
