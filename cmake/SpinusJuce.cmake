@@ -327,3 +327,79 @@ else()
         target_compile_options (spinus_warnings INTERFACE -Werror)
     endif()
 endif()
+
+# JUCE 9's VST3 host can crash (SIGSEGV) just after a plugin instance is deleted: a plugin that asked for a
+# restart (restartComponent) shortly before is answered later, on the message thread, by the host context.
+# When the plugin still holds a reference to that context, the context outlives the instance and calls into
+# it after it is gone. Seen with a bridged Windows guitar right after loading one of its presets, which
+# swaps the instance. Every build compiles against a copy of juce_VST3PluginFormatImpl.h in which the
+# instance tells its host context that it is gone, and a late restart is then dropped quietly. The copy sits
+# in a folder that comes first on spinus_juce's include path, under the same relative name; the submodule
+# stays untouched. Should be reported to JUCE; remove once JUCE fixes it itself.
+set (vst3HostHeader "juce_audio_processors_headless/format_types/juce_VST3PluginFormatImpl.h")
+set (vst3HostShadow "${CMAKE_BINARY_DIR}/generated/juce_shadow")
+file (READ "${PROJECT_SOURCE_DIR}/external/JUCE/modules/${vst3HostHeader}" vst3HostPatched)
+# Replaces `from` with `to` in vst3HostPatched; fails loudly when JUCE no longer has `from` exactly once.
+function (spinus_patch_vst3_host from to)
+    string (FIND "${vst3HostPatched}" "${from}" found)
+    string (FIND "${vst3HostPatched}" "${from}" foundLast REVERSE)
+    if (found EQUAL -1 OR NOT found EQUAL foundLast)
+        message (FATAL_ERROR "external/JUCE changed: re-check the VST3 late restart fix in cmake/SpinusJuce.cmake")
+    endif()
+    string (REPLACE "${from}" "${to}" patched "${vst3HostPatched}")
+    set (vst3HostPatched "${patched}" PARENT_SCOPE)
+endfunction()
+
+spinus_patch_vst3_host ([=[
+    void setPlugin (VST3PluginInstanceHeadless* instance)
+    {
+        jassert (plugin == nullptr);
+        plugin = instance;
+    }
+]=] [=[
+    void setPlugin (VST3PluginInstanceHeadless* instance)
+    {
+        jassert (plugin == nullptr);
+        plugin = instance;
+    }
+
+    // Spinus: the instance is gone; nothing may reach it through this context any more (see SpinusJuce.cmake).
+    void pluginIsGone() { plugin = nullptr; }
+]=])
+spinus_patch_vst3_host ([=[
+        editController2 = nullptr;
+        editController = nullptr;
+    }
+]=] [=[
+        editController2 = nullptr;
+        editController = nullptr;
+
+        if (holder != nullptr && holder->host != nullptr)
+            holder->host->pluginIsGone();
+    }
+]=])
+spinus_patch_vst3_host ([=[
+void VST3HostContextHeadless::restartComponentOnMessageThread (int32 flags)
+{
+    if (plugin == nullptr)
+    {
+        jassertfalse;
+        return;
+    }
+]=] [=[
+void VST3HostContextHeadless::restartComponentOnMessageThread (int32 flags)
+{
+    if (plugin == nullptr)
+        return;
+]=])
+spinus_patch_vst3_host ([=[
+    if (needsSave)
+        plugin->updateHostDisplay (AudioPluginInstance::ChangeDetails{}.withNonParameterStateChanged (true));
+]=] [=[
+    if (needsSave && plugin != nullptr)
+        plugin->updateHostDisplay (AudioPluginInstance::ChangeDetails{}.withNonParameterStateChanged (true));
+]=])
+# Written as is, and only touched when the text changes, so nothing rebuilds needlessly.
+file (WRITE "${vst3HostShadow}/${vst3HostHeader}.new" "${vst3HostPatched}")
+configure_file ("${vst3HostShadow}/${vst3HostHeader}.new" "${vst3HostShadow}/${vst3HostHeader}" COPYONLY)
+target_include_directories (spinus_juce BEFORE PRIVATE "${vst3HostShadow}")

@@ -5,6 +5,11 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Fixed: Spinus could crash just after a VST3 plugin's preset was loaded.** Loading a preset swaps the
+  plugin for a fresh one. A plugin that had just asked Spinus to restart it (some do while they load their
+  sounds) was answered a moment later, after it was already gone, and Spinus closed. Seen with a Windows
+  guitar instrument right after `device.loadPreset`. A plugin that is gone is no longer answered.
+
 - **Instruments remember how to play them.** What Spinus knows of an instrument used to be facts only: its
   modes and what each key does. **Learn this instrument** now has two **How to play** boxes for notes in plain
   words, one for the whole instrument and one for the mode shown: playing techniques, which switch keys to
