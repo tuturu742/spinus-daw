@@ -1017,6 +1017,16 @@ Owner decision 2026-11-14 (distribution, below in Later, waits):
   Test songs: the owner's own songs (made with Suno, and recordings of their old band whose original files are
   lost), used on the owner's computer only, never committed; the tests in the repository use short generated
   audio.
+- **Guitars through a separate amp** (owner, 2026-12-06; not started): a guitar instrument's plain sound (a preset
+  with its own effects bypassed) goes into an amp-modelling effect on the channel's Mixer insert, instead of the
+  instrument's built-in amps, so the amount of drive, the amp and the cabinet are chosen per song and per side
+  (the guitar instruments tried for the 0.2.0 songs offer clean and high-gain sounds, nothing in between). First:
+  **Spinus learns the amp effect the owner installed** (TONE3000, a native CLAP, VST3 and LV2 plugin) with Learn
+  this effect (§12.10): how an amp model is chosen and loaded, what its gain, tone and cabinet settings do, and
+  notes in plain words on which sounds suit which genre, which agents read and can write as they do for
+  instruments (`teach_instrument`; effects get the same if they lack it). Then the guitars' how-to-play notes
+  name their plain presets and how to pair them with the amp, and agents use the pair through MCP like any
+  other effect. Whether it sounds better than the built-in amps is the owner's call by ear.
 - **What rc.1 left partly done:** tempo glides (tempo changes and loops that stretch to the tempo: done; send levels: done; finding missing audio files: done, §11.3); and automation that belongs to a pattern
   and plays wherever it is placed (done: drawn in the Piano Roll's lane). Plugins in a separate process on Windows moved to
   Later (owner, 2026-11-19).
