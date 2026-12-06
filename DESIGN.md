@@ -644,7 +644,11 @@ live interface (§12.12).
   they show, so they work on any instrument whose settings are named that way, never by a maker's name.
 - **Checks:** notes outside the key, judged against each section's own key when it clearly changes key; held parts
   in one register (masking); more than one low part besides a sub; sections off 4-bar phrases; no limiter on the
-  master; and, after a render by the live interface, peaks, flat loudness across sections and silent parts.
+  master; and, after a render by the live interface, peaks, flat loudness across sections, silent parts and a
+  part tuned away from the others. Spinus adds its own findings to the context (`songChecks`, from
+  `session/SongChecks`, §12.12 "Whether the instruments play what is written"); `check` says them while the
+  working copy has no edits of its own, since they describe the project as Spinus has it. They replace the
+  harness's own shorter check of a learned instrument's keys then.
 - Sections are the stretches between the Playlist's markers.
 
 ### 12.12 Live interface for outside coding agents
@@ -730,6 +734,38 @@ analyses).
     adds, or may replace what is there. Spinus's own are set in C++; the harness's come with
     `ai.v1.project.tools` (`project_harness.READS`/`ADDS`/`REPLACES`, a test keeps every tool in one of them).
     Clients can then run the read-only ones without asking.
+- **Whether the instruments play what is written** (after 31 songs agents wrote, in which the owner heard
+  guitars "out of tune", "cacophony", "a high-pitched mistake"). An agent cannot hear, so Spinus finds it,
+  generically (no plugin's name anywhere):
+  - **A stem's tuning** (`mixmeasure::tuningOf`, in `render` with stems and `--render --stems`): the weighted
+    median of how far the stem's strong partials between 100 Hz and 1 kHz are from the nearest note at
+    A = 440 Hz, over 16384-sample windows; cents go round, so their middle is found on a circle first. Told as
+    `tuningCents` only when the partials gather (resultant 0.4 or more, spread 18 cents or less: tones, with
+    vibrato or chorus, do; drums and noise do not). `tuningProblems` names a part 10 cents or more from the
+    median of the others, the one further from the scale when two differ, with the `pitchCents` to add.
+  - **A sound that plays away from its keys** (`session/SoundPitch`): four keys in the middle (a learned
+    mode's own playing keys) are played on a copy of the instrument nobody hears (`HiddenInstrument` with the
+    live plugin's state), each key's pitch is heard (`sounds::detectPitch`), and most must agree on the
+    semitones; the cents are `tuningOf` of the same notes. **The value is not kept in the project or in the
+    learned profile:** it depends on the plugin's state, so it is kept in memory only, by instrument and
+    SHA-256 of that state, for as long as Spinus runs; another sound is heard again. It is measured where
+    agents load presets and nowhere a person waits: after a `device.loadPreset` step in `--run` (`sound` in
+    the step's line) and in the live interface's `run_commands` and harness tools (a line in the answer), in
+    the harness's `check`, in `song_summary` with `sounds`, and in `--check`; `song_summary` without `sounds`
+    and the assistant only read what is known. At most about ten seconds a call: the rest wait for the next.
+    Not measured (said, with why) when the copy makes no sound or no single pitch. An octave the learned
+    mode already records (`Mode::octaves`) is not said again, and the channel's own `pitchCents` counts, so a
+    sound corrected there is fine. The window's preset loading never measures.
+  - **The notes** (`session/SongChecks`, plain data): notes on keys that do not play notes in the mode in
+    use (the first mode, then the one whose entering key was pressed last; a key with a job in a mode entered
+    another way is left alone; a chord mode's chord and pattern keys are how it is played; a switch key
+    counts only when no note follows it); pairs of pitched parts a semitone apart for 20% or more of the 16th
+    steps both play in a section of 4 bars or more (a note of one against the neighbour note of the other,
+    neither part holding the other's note, where each sounds with its measured transposition); and the pitch
+    wheel left away from the centre while a later note starts before another curve takes over, or bent while
+    two or more notes sound.
+  They are told as `lookAt` in `song_summary` and `--check` (never under `problems`: the exit code is what is
+  missing) and by `check`. Thresholds were set on synthetic tones (tests) and two rendered songs.
 - **The user's edits while an agent works:** the interface keeps the undo steps as the agent last saw them
   (`markSeen`: when it connects, calls song_summary, song_overview or what_changed, after each change of its
   own and after its own `undo_last`). `what_changed` lists the user's steps since then, another agent's, the

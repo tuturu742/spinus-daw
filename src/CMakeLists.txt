@@ -248,6 +248,8 @@ add_library (spinus_core STATIC
     session/Session.cpp
     session/SlicesToPattern.cpp
     session/StemSamples.cpp
+    session/SongChecks.cpp
+    session/SongChecks.h
     session/SongSections.cpp
     session/SongSections.h
     session/StemParts.cpp
@@ -265,6 +267,8 @@ add_library (spinus_core STATIC
     session/HiddenInstrument.cpp
     session/OfflineInstrument.cpp
     session/OfflineInstrument.h
+    session/SoundPitch.cpp
+    session/SoundPitch.h
     session/SoundDescriptors.cpp
     session/SoundDescriptors.h
     session/SoundIndex.cpp

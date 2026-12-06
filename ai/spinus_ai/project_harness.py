@@ -422,7 +422,11 @@ TOOLS = [
         "check",
         "Spinus's checks of the song (as it is with your edits so far): notes outside the key, parts in one "
         "register masking each other, too much in the low end, empty or unused parts, sections off 4-bar phrases, "
-        "the master's limiter, and loudness per section when the song was rendered. Fix what matters.",
+        "the master's limiter, and loudness per section when the song was rendered. Also where an instrument may "
+        "not be playing what is written: a sound that plays some semitones or an octave away from its keys (each "
+        "instrument's sound is listened to), notes on keys that do not play notes on a learned instrument, two "
+        "parts a semitone apart for much of a section, the pitch wheel left bent or bent under a chord, and after "
+        "a render with stems, a part tuned away from the others. Fix what matters.",
         schema({"bars": BARS}, []),
     ),
 ]
@@ -479,6 +483,12 @@ class ProjectHarness:
         self.learned_instruments: list[dict[str, Any]] = [
             i for i in (context.get("learnedInstruments") or []) if isinstance(i, dict)
         ]
+        # Where an instrument may not play what is written, as Spinus found it in the project as it was when the
+        # tool was called (SongChecks): [{text, bars?: [first, last]}]; None when Spinus sent none (the assistant).
+        checks = context.get("songChecks")
+        self.song_checks: list[dict[str, Any]] | None = (
+            [c for c in checks if isinstance(c, dict) and c.get("text")] if isinstance(checks, list) else None
+        )
         self.moved = 0  # notes the last parse moved onto keys that play
         self.steps: list[dict[str, Any]] = []
         self.changes: list[str] = []  # in words, one per edit
@@ -1650,7 +1660,8 @@ class ProjectHarness:
             for name, (c, notes) in pitched.items():
                 if not notes:
                     continue
-                if plays := self.plays(c):
+                # Spinus's own check of the keys says more (the mode in use, what each key was learned as).
+                if (plays := self.plays(c)) and not self.spinus_checked():
                     named = set(self.switch_keys(c).values()) | self.entered_keys(c, set())
                     off = [n for n in notes if n.pitch not in plays and n.pitch not in named]
                     if off:
@@ -1704,8 +1715,20 @@ class ProjectHarness:
             "limit" in self.device_name(e.get("device")).lower() for e in master.get("effects", [])
         ):
             out.append("master: no limiter (add_effect to master, 'Limiter', with a ceiling of '-1 dB')")
+        if self.spinus_checked():
+            first, last = start // self.bar_ticks + 1, max(1, math.ceil(end / self.bar_ticks))
+            for check in self.song_checks or []:
+                at = check.get("bars")
+                if bars and isinstance(at, list) and len(at) == 2 and (int(at[1]) < first or int(at[0]) > last):
+                    continue
+                out.append(str(check["text"]))
         out += self.measured_issues()
         return out
+
+    def spinus_checked(self) -> bool:
+        """Whether Spinus's own findings (song_checks) still describe the song: they were made before this tool
+        call, so not once it has made edits of its own."""
+        return self.song_checks is not None and not self.steps
 
     def measured_issues(self) -> list[str]:
         """From a render Spinus made (the live interface's render tool): peaks and loudness per section."""
@@ -1722,6 +1745,8 @@ class ProjectHarness:
                     + ", ".join(f"{s['name']} {s['lufs']:.1f}" for s in sections)
                     + " LUFS): thin the verses or build the choruses"
                 )
+        for apart in self.measured.get("tuning") or []:
+            out.append(str(apart))
         for stem in self.measured.get("silentParts") or []:
             out.append(f"{stem}: has notes but made no sound in the render (its sound may still be loading or muted)")
         return out

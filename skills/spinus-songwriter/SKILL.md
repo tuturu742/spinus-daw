@@ -174,6 +174,16 @@ to mind is rarely the right one. For every part:
   read the part's `tone` and `level`. A bass with little under 200 Hz, a pad with most of its energy under
   200 Hz, or a lead with nothing from 2 to 6 kHz is the wrong sound: swap it with `set_sound` (its notes
   stay) and render again.
+- **Check where the sound plays, right after loading it.** A preset can hold a capo, a transposition or an
+  octave shift, and then every note you write sounds somewhere else: one rhythm guitar played 3 semitones
+  above its double for a whole song. Loading a preset answers with what Spinus heard (`sound` in a `--run`
+  step, a line in `run_commands`' answer, `sound` on the channel in `song_summary`): "this sound plays 3
+  semitones above its keys". Then write the part that much lower, change the setting that causes it, or pick
+  another sound. Never leave it and hope.
+- **Keep every note inside the instrument's playing keys.** A learned instrument's `keys` say which keys play
+  notes. Keys above or below them are often loud noises, built-in riffs or switches that change the
+  instrument without a sound. If a melody needs a note outside the range, move the phrase by an octave or
+  give it to another instrument.
 - **A lead that stands in for the vocal** is a sustained, voice-like sound (a soft lead, a choir or voice
   preset), in the range a singer would have, named "Vocal" so the user knows. Not a bell or a pluck.
 - **One preset, one role.** Don't use the same preset for two parts, and don't leave an instrument on the
@@ -251,8 +261,17 @@ After every big piece:
     far its loud passages are above its quiet ones: a song whose sections all read the same has no shape).
     A mix with far more `sub` and `bass` than `presence` and `air` is dull or boomy; a stem's `tone` shows
     where to cut it to make room for another.
+  - **Tuning:** each pitched stem has `tuningCents`, and `tuning` names a part that is 10 cents or more from
+    the others. A part 20 cents sharp is heard as "the guitar is out of tune with the song" even when every
+    note is right. Correct it with the channel's `pitchCents` (`channel.set`), as the message says, or choose
+    another sound, and render again.
   - **Energy:** the energy per section (render sections, or measure the stems over time) follows your
     curve.
+- Read `lookAt` in `spinus --check` (or `check` and `song_summary` in the live interface) and settle every
+  line: a sound that plays away from its keys, notes on keys that don't play notes, parts a semitone apart,
+  the pitch wheel left bent. Two parts a semitone apart for a third of a section is a mistake nearly every
+  time (a wrong chord in one part, or a transposed sound): resolve it. If you mean a clash, keep it short
+  and say so in your notes.
 - With `--stems`, one render writes the mix and a file per mixer insert, `NN <insert>.<ext>`, into the
   stems folder. Every file reports `soundingSeconds`, the time it actually plays.
 - If you can analyze audio (ffmpeg, Python with numpy), also check:
@@ -330,6 +349,12 @@ everything you did is ordinary Spinus channels, patterns and clips.
 - `text` in automation points works in `--run` scripts only (the schema itself lists `value`).
 - An automation value stays where its clip left it after the clip ends: add a point back to the resting
   value if the sweep shouldn't last.
+- The pitch wheel is automation too, and it stays where its curve left it: end every bend back at the centre
+  (0.5) before the next note starts, or the notes after it play out of tune. Bend single notes, not chords:
+  on many instruments only one note of a chord follows the wheel.
+- In a strumming mode (chord keys pick the chord, stroke or pattern keys play it), put the chord key a few
+  ticks **before** the beat and the stroke exactly **on** the beat. Never move the stroke late to make room
+  for the chord key: the whole part then drags by 30 to 40 ms and sounds out of time with the drums.
 - The Drum Machine's factory kits all use the Synth Kit's layout (`--describe spinus.drum-machine` shows
   it): kick on pad 1 (60), snare on pad 2 (61), closed and open hi-hat on 4 and 5, and so on.
 

@@ -19,6 +19,9 @@ Spinus, while you watch and play it here:
   songs as a reference, it measures that song's kept stems the same way and says where the mix differs: "5 dB
   more under 60 Hz than the reference", "Drums together are 6 dB quieter in the mix than the reference's
   drums". Ask it to "mix this against <a song you analyzed>".
+- **Whether the instruments play what it wrote:** an agent can't hear a guitar that is out of tune or a note
+  that turned into a noise, so Spinus tells it (see
+  [When an instrument doesn't play what was written](#when-an-instrument-doesnt-play-what-was-written)).
 
 It uses the same music tools as Spinus's [assistant](assistant.md), plus Spinus's commands, through
 **Spinus's live interface**. It's off until you turn it on.
@@ -233,6 +236,47 @@ staying as they are: quantize, strum, arpeggiate, chop, legato, humanize, transp
 velocities, turn each note or chord into a named chord (a power chord, a minor seventh...), or remove them.
 For example "bars 9 to 12 of the guitar as power chords" or "remove the hi-hats under 30% velocity". Each
 change is one undo step.
+
+## When an instrument doesn't play what was written
+
+Notes can be right on paper and wrong to the ear. Spinus finds four ways this happens and tells the agent in
+plain words, with the bars. They are things to look at, not errors: a passing semitone or a held bend can be
+meant.
+
+- **A sound that plays away from its keys.** A preset can hold a capo or a transposition, so every key sounds
+  a few semitones higher or lower; many bass sounds play an octave down; some sampled sounds are tuned a few
+  cents sharp or flat. When an agent loads a preset (`device.loadPreset`, or the music tools' `add_part` and
+  `set_sound`), Spinus plays four keys on a copy of the instrument that nobody hears and says what it found
+  with the answer: "Rhythm Guitar (device 12): this sound plays 3 semitones above its keys (a capo or a
+  transposition saved in the sound): write the part 3 semitones lower, or change the setting that causes it".
+  This takes a second or two. `song_summary` keeps it for the channel under `sound` and lists it under
+  `lookAt`; with `"sounds": true` it listens to every playing instrument that wasn't listened to yet (a sound
+  you set up in the plugin's window, a project just opened), and so does `check`. When the instrument can't be
+  heard that way (a sampler still loading, a sound that plays chords from one key), it says "not measured"
+  and why. An octave that the instrument's [learned keys](channel-rack.md#learn-this-instrument) already tell
+  of isn't said again. What was heard is kept only while Spinus runs, for that sound: change the sound and it
+  is heard again.
+- **A part tuned away from the others.** A render with stems (`render` with `"stems": true`) measures each
+  stem's tuning against the notes of the scale at A = 440 Hz (`tuningCents`; none for drums and noise) and says
+  when a part is 10 cents or more from the others: "Recorder sounds 21 cents sharp of the other parts: tune it
+  with its channel's pitch (channel.set with pitchCents -21 added to what it has; the channel's Pitch setting
+  in the window) or choose another sound". `check` repeats it until the song changes.
+- **Notes on keys that don't play notes.** For a [learned instrument](channel-rack.md#learn-this-instrument),
+  `song_summary`'s `lookAt` and `check` list the notes on keys that are learned as something else: "Guitar: 9
+  notes on keys that do not play notes on its instrument (it plays E3 to E7): key 102 (F#8) x7 from bar 17:
+  learned as 'a noise'; key 30 (F#2) x2 from bar 3: learned as doing nothing". It says "heard as" where Spinus
+  only knows the key from **Listen to every key**, the least sure way of learning one. A switch key just before a
+  note is as it should be; one that no note follows is listed. In a mode that plays chords from chord and
+  pattern keys, those keys are how it's played. Nothing is said of an instrument Spinus hasn't learned.
+- **Two parts a semitone apart.** For each pair of pitched parts and each section of 4 bars or more: "Rhythm
+  and Double, Verse (bars 1-4): a semitone apart for 31% of the time they both play (first G# against G in bar
+  1)", from a fifth of the time up, the worst first. Drums don't count, nor a chord that holds both notes
+  itself (a major seventh).
+- **The pitch wheel.** A wheel curve that ends away from the centre while new notes start ("return the wheel
+  to the centre (0.5) before the next note"), and a bend drawn while two or more notes sound ("bend single
+  notes; on many instruments only one note of a chord follows the wheel").
+
+`lookAt` is separate from `problems` (what is missing on this computer), and works with Spinus's AI off.
 
 ## Finding sounds and reading audio files
 

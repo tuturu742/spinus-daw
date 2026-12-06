@@ -103,6 +103,7 @@ add_executable (spinus_tests
     session/PluginKeyNamesTests.cpp
     session/ManualReadingTests.cpp
     session/MixMeasureTests.cpp
+    session/SongChecksTests.cpp
     session/PartModesTests.cpp
     session/OfflineInstrumentTests.cpp
     session/SongWriterTests.cpp

@@ -12,6 +12,11 @@ class Session;
 class ProjectDocument;
 } // namespace spinus
 
+namespace spinus::model
+{
+struct Project;
+}
+
 /** Spinus from the command line, for scripts and AI agents (docs/user/command-line.md): no window, no audio
     device. The app's `--run`, `--check`, `--render`, `--describe` and `--commands` call these.
 
@@ -80,8 +85,24 @@ private:
     `problems`. `projectFolder` is where its audio/ folder is (none for an unsaved project). A channel whose
     instrument Spinus has learned (Learn this instrument) has `keys`: its modes, the keys that play and its switch
     keys (InstrumentProfiles::describeForAgents), from the profiles beside `profilesFolder` (the sound index's
-    folder; SoundIndex::getDefaultFolder() when empty). */
-juce::var summarize (Session&, const juce::File& projectFolder, const juce::File& profilesFolder = {});
+    folder; SoundIndex::getDefaultFolder() when empty). A channel whose instrument was heard with the sound it has
+    (SoundPitch) has `sound`: {measured, semitones, cents, note?} when it plays away from its keys; with
+    `playSounds`, the instruments of the channels that play are heard now (a second or two each, about ten in all at
+    most), without it only what was heard before is told. `lookAt` lists, in plain words with bars, where an
+    instrument may not play what is written (SongChecks): sounds that play away from their keys, notes on keys that
+    do not play notes, parts a semitone apart, the pitch wheel left bent. They are not `problems`. */
+juce::var summarize (Session&, const juce::File& projectFolder, const juce::File& profilesFolder = {},
+                     bool playSounds = false);
+
+/** The stems (as the render names them, "<insert's name>") that channels play straight into: the parts whose
+    tuning is compared (mixmeasure::tuningProblems); a reverb's or a bus's stem only carries other parts' sound. */
+std::set<juce::String> stemsChannelsPlay (const model::Project&);
+
+/** After a step that loaded a preset on a channel's instrument (device.loadPreset): whether the sound now plays
+    away from its keys, heard on a copy (SoundPitch): {measured, semitones, cents, note?} or {measured: false,
+    notMeasured}. Void when `device` is not a channel's instrument that plays notes. `profilesFolder` as for
+    summarize. */
+juce::var soundAfterPreset (Session&, int device, const juce::File& profilesFolder = {});
 
 /** A device for --describe: its parameters (ID, name, the value it shows at 0, 0.25, 0.5, 0.75 and 1, and for
     a choice or switch every value by name, `choices`), its
@@ -113,7 +134,8 @@ juce::String unknownOption (const juce::StringArray& args);
 juce::var measureFile (const juce::File&);
 
 /** Renders the open project (the song, as File > Export does) to `out` (.wav, .flac, .opus or .mp3 by its
-    extension), and one file per insert into `stems` when that is set; says a JSON line with what it measured.
+    extension), and one file per insert into `stems` when that is set; says a JSON line with what it measured (each
+    stem with its `tuningCents` when it has clear pitches, and `tuning`: the parts tuned away from the others).
     0 on success. With `loop` the files are exactly as long as the song, the ring-out (`tailSeconds` of it) mixed
     into their start. */
 int render (Session&, const juce::File& audioFolder, const juce::File& out, const juce::File& stems, double tailSeconds,

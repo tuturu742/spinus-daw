@@ -7,6 +7,7 @@
 #include "session/InstrumentPresets.h"
 #include "session/InstrumentProfiles.h"
 #include "session/Session.h"
+#include "session/SongChecks.h"
 #include "session/SoundIndex.h"
 
 namespace spinus::ai
@@ -61,6 +62,10 @@ juce::var projectContext (Session& session, const ContextOptions& options)
             if (auto keys = instrumentbanks::keysForAgents (profiles, session, channel); ! keys.isVoid())
                 instrumentKeys->setProperty (juce::String ((int)channel.instrument->id.value), keys);
     context->setProperty ("instrumentKeys", juce::var (instrumentKeys));
+    // Where an instrument may not play what is written (SongChecks), for the harness's check: from the notes and
+    // what was heard of the sounds before; nothing is played here (the live interface's check listens first).
+    if (options.project)
+        context->setProperty ("songChecks", songchecks::toVar (songchecks::find (session, profiles, false)));
     // The instruments the user taught Spinus, to choose from first.
     if (options.deviceChoices)
         context->setProperty ("learnedInstruments", instrumentbanks::learnedInShort (profiles, session));

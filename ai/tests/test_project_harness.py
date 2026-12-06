@@ -397,6 +397,29 @@ def test_the_checks_find_masking_and_a_missing_limiter() -> None:
     assert "master: no limiter" in issues
 
 
+def test_the_checks_say_what_spinus_found_of_instruments_not_playing_what_is_written() -> None:
+    found = [
+        {"text": "Bass: this sound plays 3 semitones above its keys: write the part 3 semitones lower"},
+        {"text": "Bass: 7 notes on keys that do not play notes on its instrument: key 102 (F#8) x7", "bars": [17, 18]},
+        {"text": "Keys and Pad, Verse (bars 1-4): a semitone apart for 31% of the time", "bars": [1, 4]},
+    ]
+    measured = {"tuning": ["Pad sounds 21 cents sharp of the other parts: tune it with its channel's pitch"]}
+    h = harness(instrumentKeys={"31": GUITAR_KEYS}, songChecks=found, measured=measured)
+    issues = h.call("check", {})[0]
+    for each in found:
+        assert each["text"] in issues
+    assert "Pad sounds 21 cents sharp" in issues
+    # Spinus's own check of the keys is the one said: not the harness's shorter one beside it.
+    assert "doesn't play as notes" not in issues
+    # Only the bars asked for; what is about the whole song stays.
+    some = h.call("check", {"bars": "1-4"})[0]
+    assert "a semitone apart" in some and "key 102" not in some and "3 semitones above" in some
+    # After an edit of its own the song is no longer as Spinus checked it: its findings are left out.
+    assert not h.call("write_part", {"part": "Bass", "bars": "1", "notes": "0 52 4"})[1]
+    after = h.call("check", {})[0]
+    assert "a semitone apart" not in after and "3 semitones above" not in after
+
+
 def test_a_mistake_changes_nothing_and_says_how() -> None:
     h = harness()
     text, failed = h.call("write_part", {"part": "Bass", "bars": "1", "notes": "zero C5 4"})

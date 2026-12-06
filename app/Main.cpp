@@ -493,7 +493,8 @@ private:
             if (const auto opened = scratchDocument.open (project); opened.failed())
                 return failed (opened.getErrorMessage());
             session->getEdit().dispatchPendingUpdatesSynchronously();
-            auto summary = cli::summarize (*session, scratchDocument.getFolder());
+            // A script waits, not a person: the instruments' sounds are listened to (whether they play at their keys).
+            auto summary = cli::summarize (*session, scratchDocument.getFolder(), {}, true);
             const bool clean = summary["problems"].size() == 0;
             summary.getDynamicObject()->setProperty ("ok", clean);
             say (juce::JSON::toString (summary, true));

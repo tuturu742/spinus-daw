@@ -23,6 +23,7 @@
 #include "session/InstrumentProfiles.h"
 #include "session/InstrumentTeaching.h"
 #include "session/PartSounds.h"
+#include "session/SongChecks.h"
 #include "session/SoundDescriptors.h"
 #include "session/SoundIndex.h"
 #include "model/Tempo.h"
@@ -1070,9 +1071,17 @@ juce::var AgentInterface::nativeTools() const
         tool ("song_summary",
               "The open project as Spinus sees it: tempo, key, length, channels (instruments, kits), mixer "
               "inserts (effects, sends, sidechains), patterns, Playlist lanes with their clips (each clip's id, bar, "
-              "length and what it plays; clip.set moves one to another lane), markers, and what is "
-              "missing on this computer.",
-              noInput, Does::reads));
+              "length and what it plays; clip.set moves one to another lane), markers, what is "
+              "missing on this computer ('problems'), and 'lookAt': where an instrument may not be playing what is "
+              "written, in plain words with bars (a sound that plays some semitones or an octave away from its keys "
+              "or is tuned off the scale, notes on keys that do not play notes on a learned instrument, two parts a "
+              "semitone apart for much of a section, the pitch wheel left bent or bent under a chord). A channel "
+              "whose sound was listened to has 'sound' ({measured, semitones, cents, note}); sounds are listened to "
+              "when a preset is loaded, by check, and here with 'sounds'.",
+              schema ({ { "sounds", property ("boolean", "Also listen to each playing instrument's sound now (a few "
+                                                         "keys on a copy nobody hears; a second or two each): "
+                                                         "whether it plays away from its keys") } }),
+              Does::reads));
     const auto step =
         object ({ { "type", "object" },
                   { "properties",
@@ -1149,7 +1158,10 @@ juce::var AgentInterface::nativeTools() const
               "share of its energy at the sides: 0 is mono) and tone (each band's level against the whole, in dB: "
               "sub under 60 Hz, bass to 200, lowMid to 500, mid to 2 kHz, presence to 6 kHz, air above), and each "
               "section's loudness (between the Playlist's markers, and before the first). With stems: the same "
-              "for each mixer insert, its 'level' against the mix, and 'clashes' (parts strong in the same band). "
+              "for each mixer insert, its 'level' against the mix, 'clashes' (parts strong in the same band), each "
+              "stem's 'tuningCents' (how far its pitches are from the scale's notes at A = 440 Hz; none for drums "
+              "and noise) and 'tuning' (a part tuned 10 cents or more away from the others, with how to correct "
+              "it). "
               "With a reference (an analyzed song): its mix and parts measured the same way, and "
               "'againstReference', where yours differs, in words, the largest differences first. Mix by these "
               "numbers: render, change, render again. Takes as long as the song does to render.",
@@ -2061,8 +2073,9 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
     if (name == "song_summary")
     {
         markSeen (*agent);
-        return reply (text (juce::JSON::toString (cli::summarize (
-            session, host.projectFolder ? host.projectFolder() : juce::File(), session.getSoundIndex().getFolder()))));
+        return reply (text (
+            juce::JSON::toString (cli::summarize (session, host.projectFolder ? host.projectFolder() : juce::File(),
+                                                  session.getSoundIndex().getFolder(), (bool)arguments["sounds"]))));
     }
     if (name == "list_analyzed_songs" || name == "song_analysis")
     {
@@ -2590,7 +2603,8 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
         if (steps.isString()) // a list sent as text
             steps = juce::JSON::parse (steps.toString());
         const auto error = apply (sessionId, steps, arguments["summary"].toString());
-        return reply (error.isEmpty() ? text ("Done, as one undo step.") : text ("Not done: " + error, true));
+        return reply (error.isEmpty() ? text ("Done, as one undo step." + soundNotes())
+                                      : text ("Not done: " + error, true));
     }
     if (name == "undo_last")
     {
@@ -2637,6 +2651,13 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
     auto context = host.context ? host.context() : juce::var();
     if (auto* o = context.getDynamicObject(); o != nullptr && lastRender.isObject())
         o->setProperty ("measured", lastRender);
+    // check also says where an instrument may not play what is written (SongChecks), the sounds listened to now.
+    if (auto* o = context.getDynamicObject(); o != nullptr && name == "check")
+    {
+        InstrumentProfiles profiles (session.getSoundIndex().getFolder());
+        profiles.load();
+        o->setProperty ("songChecks", songchecks::toVar (songchecks::find (session, profiles, true)));
+    }
     auto stillAlive = alive;
     host.callHarnessTool (
         name, arguments, context,
@@ -2660,7 +2681,7 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
                 const auto failure = apply (sessionId, proposal["steps"], proposal["summary"].toString());
                 if (failure.isNotEmpty())
                     return reply (text (said + "\nBut Spinus could not do it: " + failure, true));
-                said << "\n(Done, as one undo step.)";
+                said << "\n(Done, as one undo step.)" << soundNotes();
             }
             reply (text (said));
         });
@@ -2779,6 +2800,16 @@ juce::String AgentInterface::apply (const juce::String& sessionId, const juce::v
     const auto read = cli::readStepTexts (session, normalised, textError);
     if (textError.isNotEmpty())
         return textError;
+    // The instruments as they are, when a step loads a preset: those it changes are listened to after.
+    afterPreset.clear();
+    std::map<uint32_t, model::Device> before;
+    bool loadsPreset = false;
+    for (const auto& step : normalised)
+        loadsPreset = loadsPreset || step["command"].toString() == "device.loadPreset";
+    if (loadsPreset)
+        for (const auto& channel : session.getProject().channels)
+            if (channel.instrument)
+                before[channel.instrument->id.value] = *channel.instrument;
     const auto label = summary.isNotEmpty() ? summary : juce::String ("changes");
     auto proposal = Proposal::prepare (object ({ { "summary", label }, { "steps", read } }), session.getHistory());
     if (! proposal.canApply())
@@ -2795,9 +2826,31 @@ juce::String AgentInterface::apply (const juce::String& sessionId, const juce::v
     agent->own.insert (session.getHistory().getStateId());
     markSeen (*agent);        // the agent knows the song as its own change left it
     lastRender = juce::var(); // the song changed: the last render's numbers no longer hold
+    // A preset can make an instrument play away from its keys (a capo, a transposition, an octave): heard now,
+    // on a copy, and said with the result so the part is written where it will sound.
+    if (loadsPreset)
+        for (const auto& channel : session.getProject().channels)
+            if (channel.instrument)
+                if (const auto was = before.find (channel.instrument->id.value);
+                    was == before.end() || ! (was->second == *channel.instrument))
+                {
+                    const auto id = (int)channel.instrument->id.value;
+                    const auto sound = cli::soundAfterPreset (session, id, session.getSoundIndex().getFolder());
+                    const auto who = channel.name + " (device " + juce::String (id) + "): ";
+                    if (const auto note = sound["note"].toString(); note.isNotEmpty())
+                        afterPreset.add (who + note);
+                    else if (sound.isObject() && ! (bool)sound["measured"])
+                        afterPreset.add (who + "whether this sound plays at its keys was not measured (" +
+                                         sound["notMeasured"].toString() + ")");
+                }
     core::Logs::info ("agents", agent->name + ": " + label);
     changed();
     return {};
+}
+
+juce::String AgentInterface::soundNotes() const
+{
+    return afterPreset.isEmpty() ? juce::String() : "\n" + afterPreset.joinIntoString ("\n");
 }
 
 void AgentInterface::markSeen (AgentSession& agent)
@@ -2986,8 +3039,8 @@ void AgentInterface::render (bool stems, const juce::String& reference, const To
     auto stillAlive = alive;
     *job = session.createExportJob (
         scratch.getChildFile ("Mix.wav"), settings,
-        [this, reply, scratch, marks, weakJob, stillAlive, families, buses, library,
-         referenceKey] (const engine::ExportJob::Result& result)
+        [this, reply, scratch, marks, weakJob, stillAlive, families, buses, library, referenceKey,
+         played = cli::stemsChannelsPlay (project)] (const engine::ExportJob::Result& result)
         {
             struct Cleanup
             {
@@ -3023,6 +3076,7 @@ void AgentInterface::render (bool stems, const juce::String& reference, const To
             }
             juce::Array<juce::var> stemList, silent;
             std::vector<mixmeasure::Part> parts; // the stems that are not buses, for what is said of the mix
+            std::vector<mixmeasure::TunedPart> tuned;
             for (size_t i = 1; i < result.files.size(); ++i)
             {
                 const auto stemMeasure = mixmeasure::measure ({ result.files[i] });
@@ -3035,12 +3089,20 @@ void AgentInterface::render (bool stems, const juce::String& reference, const To
                     silent.add (stemName);
                 else if (mixMeasure.ok) // how far under the mix it sits
                     o->setProperty ("level", std::round ((stemMeasure.lufs - mixMeasure.lufs) * 10.0) / 10.0);
+                // How far its pitches are from the scale's notes, when it has clear ones.
+                const auto tuning = mixmeasure::tuning (result.files[i]);
+                if (tuning.measured)
+                    o->setProperty ("tuningCents", std::round (tuning.cents * 10.0) / 10.0);
+                tuned.push_back ({ stemName, tuning, played.contains (stemName) });
                 if (! buses.contains (stemName))
                     parts.push_back ({ stemName, families.contains (stemName) ? families.at (stemName) : juce::String(),
                                        stemMeasure });
                 stemList.add (measured);
             }
             lastRender = object ({ { "mix", mix }, { "sections", sections }, { "silentParts", silent } });
+            // The parts tuned away from the others: said here, and by check until the song changes.
+            if (const auto apart = mixmeasure::tuningProblems (tuned); ! apart.isEmpty())
+                lastRender.getDynamicObject()->setProperty ("tuning", juce::var (apart));
             auto out = lastRender.clone();
             if (const auto clashing = mixmeasure::clashes (mixMeasure, parts); ! clashing.isEmpty())
                 out.getDynamicObject()->setProperty ("clashes", juce::var (clashing));

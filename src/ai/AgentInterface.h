@@ -200,6 +200,9 @@ private:
     juce::var nativeTools() const;
     /** Performs steps as one undo step of the agent's; an error text (empty when done). */
     juce::String apply (const juce::String& sessionId, const juce::var& steps, const juce::String& summary);
+    /** What the last apply's device.loadPreset steps made their instruments sound like, when away from their keys
+        (SoundPitch), as lines to add to the tool's answer; empty when there is nothing to say. */
+    juce::String soundNotes() const;
     // Spinus Tune for agents: a vocal clip's notes (and a channel's melody over it), and matching it to the melody.
     juce::var vocalNotes (const juce::var& arguments) const;
     juce::var matchVocal (const juce::String& sessionId, const juce::var& arguments);
@@ -242,6 +245,7 @@ private:
     int changes = 0;
     int undoMark = 0;                      // undo steps there were when the first agent connected
     juce::var lastRender;                  // the last render's numbers, for the harness's check
+    juce::StringArray afterPreset;         // what the last apply's loaded presets sound like, when not at their keys
     cli::DeviceProblemNews deviceProblems; // plugin problems the agents were told already
     std::vector<std::shared_ptr<std::unique_ptr<engine::ExportJob>>> renders; // running renders, ours to free
     juce::var harnessTools;

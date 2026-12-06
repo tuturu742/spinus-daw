@@ -34,7 +34,8 @@ struct ContextOptions
         be added has its `keys` (InstrumentProfiles::describeForAgents). The effect profiles beside them (Learn this
         effect) give `effectGoodFor` by device id, `goodFor` on each effect that can be added, and on a learned
         effect's settings in `deviceParameters` what each does, its safe range, whether it matters and the
-        plugin's own range. */
+        plugin's own range. `songChecks` lists where an instrument may not play what is written (SongChecks:
+        [{text, bars?}]), for the harness's check. */
     juce::File profilesFolder;
 };
 
