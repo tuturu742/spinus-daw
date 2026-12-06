@@ -7,7 +7,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
 
+#include <chrono>
 #include <mutex>
+#include <thread>
 
 namespace spinus::plugins::sandbox
 {
@@ -135,6 +137,16 @@ public:
     void handleConnectionLost() override
     {
         juce::MessageManager::callAsync ([] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
+        // Spinus has gone, or given up on the plugin: a plugin that holds the message thread (it stopped
+        // answering) never lets the line above run, and this process would stay for ever, with whatever it
+        // inherited from Spinus still open. It gets ten seconds to close in good order.
+        std::thread (
+            []
+            {
+                std::this_thread::sleep_for (std::chrono::seconds (10));
+                endThisProcess();
+            })
+            .detach();
     }
 
 private:

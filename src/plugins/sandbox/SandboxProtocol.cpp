@@ -3,6 +3,8 @@
 #if JUCE_WINDOWS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#include <tlhelp32.h>
 #else
 #include <cerrno>
 #include <csignal>
@@ -226,6 +228,28 @@ bool ProcessWatch::hasEnded() const noexcept { return false; }
 
 #endif
 
+namespace
+{
+/** Every process started by `processId` and by those, parents before children, given each process's parent. */
+std::vector<int64_t> startedBy (const std::multimap<int64_t, int64_t>& children, int64_t processId)
+{
+    std::vector<int64_t> result;
+    if (processId <= 1)
+        return result;
+    std::vector<int64_t> todo { processId };
+    for (size_t i = 0; i < todo.size() && todo.size() < 4096; ++i)
+    {
+        const auto [first, last] = children.equal_range (todo[i]);
+        for (auto it = first; it != last; ++it)
+        {
+            result.push_back (it->second);
+            todo.push_back (it->second);
+        }
+    }
+    return result;
+}
+} // namespace
+
 #if JUCE_LINUX
 std::vector<int64_t> processesStartedBy (int64_t processId)
 {
@@ -244,21 +268,7 @@ std::vector<int64_t> processesStartedBy (int64_t processId)
         if (fields.size() >= 2)
             children.emplace (fields[1].getLargeIntValue(), name.getLargeIntValue());
     }
-
-    std::vector<int64_t> result;
-    if (processId <= 1)
-        return result;
-    std::vector<int64_t> todo { processId };
-    for (size_t i = 0; i < todo.size() && todo.size() < 4096; ++i)
-    {
-        const auto [first, last] = children.equal_range (todo[i]);
-        for (auto it = first; it != last; ++it)
-        {
-            result.push_back (it->second);
-            todo.push_back (it->second);
-        }
-    }
-    return result;
+    return startedBy (children, processId);
 }
 
 void endProcessTree (int64_t processId, bool andItself)
@@ -273,9 +283,50 @@ void endProcessTree (int64_t processId, bool andItself)
     for (auto child : started)
         ::kill ((pid_t)child, SIGKILL);
 }
+
+void endThisProcess() noexcept { _exit (1); }
+#elif JUCE_WINDOWS
+std::vector<int64_t> processesStartedBy (int64_t processId)
+{
+    // Every process's parent, from a snapshot of the processes there are now.
+    std::multimap<int64_t, int64_t> children;
+    auto* snapshot = CreateToolhelp32Snapshot (TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return {};
+    PROCESSENTRY32W entry {};
+    entry.dwSize = sizeof (entry);
+    if (Process32FirstW (snapshot, &entry) != FALSE)
+    {
+        do
+        {
+            if (entry.th32ProcessID != 0 && entry.th32ProcessID != entry.th32ParentProcessID)
+                children.emplace ((int64_t)entry.th32ParentProcessID, (int64_t)entry.th32ProcessID);
+        } while (Process32NextW (snapshot, &entry) != FALSE);
+    }
+    CloseHandle (snapshot);
+    return startedBy (children, processId);
+}
+
+void endProcessTree (int64_t processId, bool andItself)
+{
+    // Only the process itself: a plugin's process starts none of its own here (no Wine side), and Windows
+    // keeps a parent's number in its children after the parent has gone and the number is used again, so
+    // "started by" could name a stranger's processes. Ended without its cooperation (a process whose message
+    // thread a plugin holds never reads the connection's request to end).
+    if (! andItself || processId <= 0 || processId == (int64_t)GetCurrentProcessId())
+        return;
+    if (auto* process = OpenProcess (PROCESS_TERMINATE, FALSE, (DWORD)processId))
+    {
+        TerminateProcess (process, 1);
+        CloseHandle (process);
+    }
+}
+
+void endThisProcess() noexcept { TerminateProcess (GetCurrentProcess(), 1); }
 #else
 std::vector<int64_t> processesStartedBy (int64_t) { return {}; }
 void endProcessTree (int64_t, bool) {}
+void endThisProcess() noexcept { _exit (1); }
 #endif
 
 } // namespace spinus::plugins::sandbox

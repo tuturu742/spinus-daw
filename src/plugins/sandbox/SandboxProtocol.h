@@ -124,13 +124,20 @@ private:
 int64_t currentProcessId() noexcept;
 
 /** The processes `processId` started and theirs (a Windows plugin's Wine side under spinus-plugin-host), parents
-    before children. Linux only (read from /proc); empty elsewhere. Not for the audio thread. */
+    before children. On Linux (from /proc) and Windows (from a snapshot of the processes; a parent's number may
+    there be a later process's, so only this process's own children are sure); empty elsewhere. Not for the
+    audio thread. */
 std::vector<int64_t> processesStartedBy (int64_t processId);
 
 /** Ends the processes `processId` started and theirs, then (with `andItself`) the process too. They get no
-    chance to object (SIGKILL): for a process that no longer answers. Linux only; nothing elsewhere, where the
-    connection ends the host process itself. Not for the audio thread. */
+    chance to object (SIGKILL): for a process that no longer answers. On Windows only the process itself
+    (TerminateProcess). The connection's own way of ending the host is a request the host reads on its message
+    thread, which a plugin that stopped answering holds: it would never end. Not for the audio thread. */
 void endProcessTree (int64_t processId, bool andItself);
+
+/** Ends this process at once, without tidying up (the plugin host, when Spinus has gone or given up on it and
+    its plugin holds the message thread). */
+void endThisProcess() noexcept;
 
 /** Spinus watching the host's process. On Windows the pipe stays open on Spinus's side when the host
     crashes (Spinus would notice only when its pings time out, seconds later); the process itself shows it
