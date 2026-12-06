@@ -134,6 +134,9 @@ private:
 //==============================================================================
 std::atomic<int> unattendedCalls { 0 };
 
+static_assert (std::is_trivially_copyable_v<juce::AudioPlayHead::PositionInfo>);
+static_assert (sizeof (juce::AudioPlayHead::PositionInfo) <= positionBytes);
+
 /** Looks for a window of the plugin's own, for as long as one wait lasts. */
 class OwnWindowLook
 {
@@ -247,7 +250,7 @@ public:
         : juce::AudioPluginInstance (layoutFor (info)), connection (std::move (c)), memory (std::move (m)),
           description (std::move (d)), real (std::move (r)), name (info["name"].toString()),
           numIn ((int)info["inputs"]), numOut ((int)info["outputs"]), numMainOut (mainOutputOf (info).size()),
-          midiIn ((bool)info["acceptsMidi"]), midiOut ((bool)info["producesMidi"]), editor ((bool)info["hasEditor"]),
+          midiIn ((bool)info["acceptsMidi"]), midiOut ((bool)info["producesMidi"]),
           pluginLatency ((int)info["latency"]), tail ((double)info["tail"]), hostProcess ((juce::int64)info["process"]),
           watch ((juce::int64)info["process"])
     {
@@ -346,7 +349,15 @@ public:
 
     /** Goes across with the next block (this may be the audio thread): the plugin drops what still sounds, as it
         does inside Spinus (an export resets after the test notes it plays to wake an instrument). */
-    void reset() override { resetWanted.store (true, std::memory_order_release); }
+    void reset() override
+    {
+        // From the message thread (an export, after its test notes): now, once the plugin has played the
+        // blocks sent so far. From the audio thread: with the next block.
+        if (juce::MessageManager::existsAndIsCurrentThread())
+            ask ("reset", {}, SandboxPluginFormat::patience().answer);
+        else
+            resetWanted.store (true, std::memory_order_release);
+    }
 
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
     {
@@ -366,10 +377,16 @@ public:
     double getTailLengthSeconds() const override { return tail; }
     bool acceptsMidi() const override { return midiIn; }
     bool producesMidi() const override { return midiOut; }
+    /** Asked of the plugin when first wanted (its window is about to open), not while it loads: finding out
+        makes a VST3 create its window's view, which a plugin inside Spinus is not asked for until its window
+        opens either, and a Windows plugin loading a second copy of itself was seen to never answer that. */
     bool hasEditor() const override
     {
 #if JUCE_LINUX || JUCE_BSD
-        return editor;
+        if (! editor.has_value() && juce::MessageManager::existsAndIsCurrentThread())
+            editor = (bool)const_cast<RemoteInstance*> (this)->ask (
+                "hasEditor", {}, SandboxPluginFormat::patience().prepare)["hasEditor"];
+        return editor.value_or (true);
 #else
         return false;
 #endif
@@ -422,6 +439,21 @@ public:
         const juce::ScopedLock sl (askLock);
         if (failure != Failure::none || ! settleUnanswered())
             return {};
+        // Settings changed since the plugin last played go first: they travel with the blocks it plays, and
+        // while nothing plays (a script, a song being put together, no sound card) they never would, so the
+        // state saved for the song, and what the plugin shows, were without them.
+        if (op != "setValues" && anyChanged.exchange (false, std::memory_order_acq_rel))
+        {
+            juce::Array<juce::var> changes;
+            const auto& all = getParameters();
+            for (size_t i = 0; i < changedCount; ++i)
+                if (changed[i].exchange (false, std::memory_order_acq_rel))
+                    changes.add (object ({ { "index", (int)i }, { "value", all.getUnchecked ((int)i)->getValue() } }));
+            if (! changes.isEmpty())
+                ask ("setValues", object ({ { "changes", changes } }), SandboxPluginFormat::patience().answer);
+            if (failure != Failure::none || unanswered != nullptr)
+                return {};
+        }
         auto pending = connection->send (op, parameters);
         switch (waitForAnswer (*pending, timeoutMs, hostProcess))
         {
@@ -464,10 +496,17 @@ private:
     /** The plugin's values as it has them now, shown by the parameters here (a state sets them too). */
     void showValues()
     {
+        // What the plugin told of its values before this is older than the answer: not shown after it.
+        auto& s = memory->get();
+        const auto told = s.ringWrite.load (std::memory_order_acquire);
         if (auto answer = ask ("values", {}, SandboxPluginFormat::patience().answer); answer["values"].isArray())
+        {
             for (int i = 0; i < answer["values"].size() && i < getParameters().size(); ++i)
                 if (auto* p = dynamic_cast<RemoteParameter*> (getParameters()[i]))
                     p->receive ((float)(double)answer["values"][i]);
+            if (juce::MessageManager::existsAndIsCurrentThread()) // the thread that reads the ring
+                s.ringRead.store (told, std::memory_order_release);
+        }
     }
 
     /** The call the plugin is still inside (it showed a window of its own, and the caller was not kept
@@ -618,6 +657,25 @@ private:
                 }
 
             slot.reset = resetWanted.exchange (false, std::memory_order_acq_rel) ? 1 : 0;
+            slot.hasPosition = 0;
+            if (auto* head = getPlayHead())
+                if (auto position = head->getPosition())
+                {
+                    // A block past the first of a long one given in parts starts later.
+                    if (offset > 0 && position->getIsPlaying())
+                    {
+                        const auto later = (double)offset / juce::jmax (1.0, getSampleRate());
+                        if (const auto samples = position->getTimeInSamples())
+                            position->setTimeInSamples (*samples + offset);
+                        if (const auto time = position->getTimeInSeconds())
+                            position->setTimeInSeconds (*time + later);
+                        if (const auto ppq = position->getPpqPosition())
+                            if (const auto bpm = position->getBpm())
+                                position->setPpqPosition (*ppq + later * *bpm / 60.0);
+                    }
+                    std::memcpy (slot.position, &*position, sizeof (*position));
+                    slot.hasPosition = 1;
+                }
             slot.numChanges = 0;
             if (anyChanged.exchange (false, std::memory_order_acq_rel))
             {
@@ -645,7 +703,9 @@ private:
         if (isNonRealtime())
             while (fifoCount < n && posted != collected && failure == Failure::none)
             {
-                if (! memory->waitForFinished (5000))
+                // As long as its state may take: an instrument loading its sounds holds its first blocks, and
+                // inside Spinus a render simply waits for it.
+                if (! memory->waitForFinished (SandboxPluginFormat::patience().state))
                     giveUp(); // a render's thread, not a sound card's
                 collect();
             }
@@ -744,7 +804,13 @@ private:
         const auto& parameters = getParameters();
         for (; read != write; ++read)
         {
+            // A setting Spinus has set since and not yet sent keeps Spinus's value: what the plugin said of it
+            // is older (after a preset it tells every setting, a moment later), and showing that would send
+            // the old value back to the plugin in the new one's place.
             const auto change = s.ring[read % ringSize];
+            if (change.index >= 0 && (size_t)change.index < changedCount &&
+                changed[(size_t)change.index].load (std::memory_order_acquire))
+                continue;
             if (auto* p = dynamic_cast<RemoteParameter*> (parameters[change.index]))
                 p->receive (change.value);
         }
@@ -784,7 +850,8 @@ private:
     juce::PluginDescription description, real;
     juce::String name;
     int numIn = 0, numOut = 0, numMainOut = 0;
-    bool midiIn = false, midiOut = false, editor = false;
+    bool midiIn = false, midiOut = false;
+    mutable std::optional<bool> editor; // whether the plugin has a window of its own, once asked
     std::atomic<bool> killed { false }, reportedFailure { false };
     int pluginLatency = 0, bufferedLatency = 0;
     double tail = 0.0;
@@ -890,7 +957,7 @@ private:
     bool opened = false;
 };
 
-juce::AudioProcessorEditor* RemoteInstance::createEditor() { return editor ? new RemoteEditor (*this) : nullptr; }
+juce::AudioProcessorEditor* RemoteInstance::createEditor() { return hasEditor() ? new RemoteEditor (*this) : nullptr; }
 #else
 juce::AudioProcessorEditor* RemoteInstance::createEditor() { return nullptr; }
 #endif

@@ -501,3 +501,104 @@ TEST_CASE ("A plugin in its own process that shows a window of its own is waited
         CHECK (sandboxed (*instance)->getFailure() == Failure::hung);
     }
 }
+
+//==============================================================================
+namespace
+{
+/** A song at 137 BPM, playing, a given number of beats in. */
+struct TestPlayHead final : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (137.0);
+        info.setIsPlaying (playing);
+        info.setPpqPosition (beats);
+        info.setTimeInSamples ((int64_t)(beats * 60.0 / 137.0 * 48000.0));
+        info.setTimeSignature (juce::AudioPlayHead::TimeSignature { 3, 4 });
+        return info;
+    }
+    bool playing = true;
+    double beats = 0.0;
+};
+} // namespace
+
+TEST_CASE ("A plugin in its own process is told where the song is and how fast", "[plugins][sandbox]")
+{
+    // Without it a plugin's tempo-synced parts stay off: a sampled guitar's echo did, so its notes ended
+    // 13 dB quieter in a separate process than inside Spinus.
+    const ScopedEnvironment transport ("SPINUS_CRASH_TEST_PLAYS", "transport");
+    Fixture f;
+    auto instance = f.load();
+    instance->setNonRealtime (true);
+    instance->prepareToPlay (48000.0, Fixture::block);
+
+    juce::AudioBuffer<float> buffer (2, Fixture::block);
+    juce::MidiBuffer midi;
+    const auto playBlocks = [&] (int blocks)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            buffer.clear();
+            instance->processBlock (buffer, midi);
+        }
+        return std::pair { buffer.getSample (0, Fixture::block - 1), buffer.getSample (1, Fixture::block - 1) };
+    };
+
+    // No play head: the plugin is told nothing.
+    CHECK (std::abs (playBlocks (4).first) < 1.0e-9f);
+
+    TestPlayHead head;
+    head.beats = 12.5;
+    instance->setPlayHead (&head);
+    auto heard = playBlocks (4);
+    CHECK (std::abs (heard.first - 0.137f) < 1.0e-6f);   // the tempo, playing
+    CHECK (std::abs (heard.second - 0.0125f) < 1.0e-6f); // where the song is
+
+    // Each block carries the position of its own start (answers come one block late).
+    head.beats = 40.0;
+    playBlocks (1);
+    head.beats = 41.0;
+    heard = playBlocks (1);
+    CHECK (std::abs (heard.second - 0.040f) < 1.0e-6f);
+    heard = playBlocks (1);
+    CHECK (std::abs (heard.second - 0.041f) < 1.0e-6f);
+
+    head.playing = false;
+    CHECK (std::abs (playBlocks (4).first - 0.0685f) < 1.0e-6f); // stopped
+    instance->setPlayHead (nullptr);
+}
+
+TEST_CASE ("A setting changed while a plugin in its own process plays nothing is in its state and its texts",
+           "[plugins][sandbox]")
+{
+    // Changes travel with the blocks a plugin plays. With nothing playing (a script, a song being put together)
+    // they never arrived: the song was saved with the plugin's state as it was before them.
+    Fixture f;
+    auto instance = f.load();
+    instance->getParameters()[0]->setValue (0.25f); // Gain, never played
+    juce::MemoryBlock state;
+    instance->getStateInformation (state);
+
+    auto second = f.load();
+    second->setStateInformation (state.getData(), (int)state.getSize());
+    CHECK (std::abs (second->getParameters()[0]->getValue() - 0.25f) < 1.0e-6f);
+
+    // Set again right after a state was loaded: what the plugin tells of its values for that state (a moment
+    // later, as some do for a preset) does not take the newer value's place.
+    second->getParameters()[0]->setValue (0.75f);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    CHECK (std::abs (second->getParameters()[0]->getValue() - 0.75f) < 1.0e-6f);
+    second->getStateInformation (state);
+    auto third = f.load();
+    third->setStateInformation (state.getData(), (int)state.getSize());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    CHECK (std::abs (third->getParameters()[0]->getValue() - 0.75f) < 1.0e-6f);
+    second->getParameters()[0]->setValue (0.25f);
+
+    // And it plays with it.
+    second->setNonRealtime (true);
+    second->prepareToPlay (48000.0, Fixture::block);
+    const auto out = f.play (*second, 8, false);
+    CHECK (std::abs (Fixture::peak (out, (size_t)Fixture::block * 2, (size_t)Fixture::block * 8) - 0.125f) < 0.01f);
+}

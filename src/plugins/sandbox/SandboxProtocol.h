@@ -33,7 +33,8 @@ inline constexpr int maxBlock = 4096;
 inline constexpr int slotCount = 8;
 inline constexpr int maxMidiEvents = 512;
 inline constexpr int maxParameterChanges = 256;
-inline constexpr int ringSize = 1024; // plugin -> Spinus parameter changes
+inline constexpr int ringSize = 1024;     // plugin -> Spinus parameter changes
+inline constexpr int positionBytes = 160; // room for a juce::AudioPlayHead::PositionInfo
 
 static_assert (std::atomic<uint32_t>::is_always_lock_free);
 
@@ -56,6 +57,11 @@ struct Slot
     int32_t numMidi = 0;
     int32_t numChanges = 0;
     int32_t reset = 0; // 1: the plugin is reset before this block (sounding notes and tails are dropped)
+    // Where the song is at this block's start, as Spinus's play head says (tempo, bar, playing or not): the
+    // bytes of a juce::AudioPlayHead::PositionInfo, the same type in both processes. A plugin's tempo-synced
+    // parts (an echo, an arpeggio, a strummer) read it; without it they stay off or run at their own tempo.
+    int32_t hasPosition = 0;
+    alignas (8) unsigned char position[positionBytes];
     MidiEvent midi[maxMidiEvents];
     ParameterChange changes[maxParameterChanges];
     float audio[maxChannels][maxBlock]; // input, replaced by the output

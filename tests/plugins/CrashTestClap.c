@@ -6,7 +6,8 @@
    Two environment variables make it go silent on the main thread, as a Windows plugin whose Wine side died or
    deadlocked does: SPINUS_CRASH_TEST_LOAD=silent (it never finishes being made) and SPINUS_CRASH_TEST_TEXT=silent
    (asked for a setting's text, it never answers) or =slow (the first such answer takes two seconds: a plugin
-   that asked something in a window of its own, and was answered). */
+   that asked something in a window of its own, and was answered). SPINUS_CRASH_TEST_PLAYS=transport makes it
+   play the song's tempo and position as its host tells them, instead of its input. */
 
 #include <clap/clap.h>
 #include <signal.h>
@@ -231,6 +232,22 @@ static clap_process_status process (const clap_plugin_t* p, const clap_process_t
     const int cold = t->values[paramWarm] > 0.5 && (double) t->processed < 1.5 * (t->rate > 0.0 ? t->rate : 48000.0);
     t->processed += process->frames_count;
     const float gain = cold ? 0.0f : (float) t->values[paramGain];
+    /* Transport: instead of its input it plays what its host tells it of the song: the tempo / 1000 on the left
+       (half of that while the song is stopped), the position in beats / 1000 on the right; silence when the host
+       tells it nothing. */
+    if (asked_to ("SPINUS_CRASH_TEST_PLAYS", "transport"))
+    {
+        const clap_event_transport_t* transport = process->transport;
+        const int tempo = transport != NULL && (transport->flags & CLAP_TRANSPORT_HAS_TEMPO) != 0;
+        const int playing = transport != NULL && (transport->flags & CLAP_TRANSPORT_IS_PLAYING) != 0;
+        const int beats = transport != NULL && (transport->flags & CLAP_TRANSPORT_HAS_BEATS_TIMELINE) != 0;
+        const float left = tempo ? (float) (transport->tempo / (playing ? 1000.0 : 2000.0)) : 0.0f;
+        const float right = beats ? (float) ((double) transport->song_pos_beats / (double) CLAP_BEATTIME_FACTOR / 1000.0) : 0.0f;
+        for (uint32_t ch = 0; ch < out->channel_count; ++ch)
+            for (uint32_t i = 0; i < process->frames_count; ++i)
+                out->data32[ch][i] = ch == 0 ? left : right;
+        return CLAP_PROCESS_CONTINUE;
+    }
     for (uint32_t ch = 0; ch < out->channel_count; ++ch)
         for (uint32_t i = 0; i < process->frames_count; ++i)
             out->data32[ch][i] = in->data32[ch < in->channel_count ? ch : 0][i] * gain;

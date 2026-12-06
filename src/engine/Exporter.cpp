@@ -104,6 +104,16 @@ void waitUntilAudible (te::Edit& edit, const EngineAdapter& adapter, const Proje
             midi.addEvent (juce::MidiMessage::noteOff (1, held), 0);
         midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
         instance->processBlock (buffer, midi);
+        // The test note rings out here, not into the start of the file: a reset stops an instrument's notes but
+        // not always what it adds after them (an echo, a release sound loaded a moment later). Until it has
+        // been quiet for a tenth of a second, five seconds of sound at most.
+        midi.clear();
+        for (int blocks = 0, quiet = 0; audible && blocks < (int)(5.0 * rate) / block && quiet < 10; ++blocks)
+        {
+            buffer.clear();
+            instance->processBlock (buffer, midi);
+            quiet = buffer.getMagnitude (0, block) < 1.0e-6f ? quiet + 1 : 0;
+        }
         instance->reset();
         instance->setNonRealtime (false); // the render sets it again
         // An instrument's delay may be known only once it has played (one that moves hits about in time holds

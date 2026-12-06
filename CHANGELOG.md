@@ -25,6 +25,13 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
   the export"). Its outputs are turned on as they are inside Spinus. A render now tells such a plugin that it
   is rendering, and the export's test note is let go before the render starts (it could ring into the start
   of the file).
+- **A plugin in a separate process sounds the same as inside Spinus.** It was not told the song's tempo and
+  position, so tempo-synced parts of an instrument stayed off: a sampled guitar's echo did, and its notes
+  ended much quieter. Settings changed while nothing played (by a script or an agent, before the song first
+  plays) were missing from the plugin's saved state, so the song opened without them, and settings changed
+  right after a preset was loaded could go back to the preset's. These are fixed, and an
+  export lets its test note ring out before it starts. Renders of sampled Windows guitars and a bass are now
+  the same, sample for sample, both ways.
 
 - **Fixed: Spinus could crash just after a VST3 plugin's preset was loaded.** Loading a preset swaps the
   plugin for a fresh one. A plugin that had just asked Spinus to restart it (some do while they load their
