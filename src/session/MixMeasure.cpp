@@ -18,6 +18,11 @@ namespace
 constexpr std::array<double, numBands - 1> edges { 60.0, 200.0, 500.0, 2000.0, 6000.0 };
 constexpr int fftOrder = 12; // 4096 samples: 11 Hz a bin at 44.1 kHz, enough to tell the sub from the bass
 
+// A part's pitches are told when its partials gather this closely about one tuning (tuningOf): tones, held or
+// plucked, with vibrato or chorus, do (0.6 and more, a spread of 15 cents at most, in the tests); drums and noise
+// do not (under 0.2, a spread near 25).
+constexpr double tuningGathered = 0.4, tuningSpread = 18.0;
+
 double round1 (double v) { return std::isfinite (v) ? std::round (v * 10.0) / 10.0 : -100.0; }
 double round2 (double v) { return std::isfinite (v) ? std::round (v * 100.0) / 100.0 : 0.0; }
 double toDb (double power) { return power > 1.0e-12 ? 10.0 * std::log10 (power) : -100.0; }
@@ -228,6 +233,174 @@ juce::StringArray clashes (const Measure& mix, const std::vector<Part>& parts)
             found.add (levels[0].second + " and " + levels[1].second + " are both strong " + bandWords (b) + " (" +
                        juce::String (levels[0].first, 1) + " and " + juce::String (levels[1].first, 1) +
                        " LUFS there): one should give way (EQ, another octave, or ducking)");
+    }
+    return found;
+}
+
+Tuning tuningOf (const float* samples, int count, double rate)
+{
+    Tuning result;
+    if (samples == nullptr || rate <= 0.0)
+        return result;
+    // Windows of about a third of a second: 2.7 Hz a bin at 44.1 kHz, so a partial's frequency is read (between the
+    // bins, by the parabola through its peak) to a cent or two from 100 Hz up.
+    const int order = rate > 50000.0 ? 15 : 14;
+    juce::dsp::FFT fft (order);
+    const int size = fft.getSize(), hop = size / 2;
+    if (count < size)
+        return result;
+    juce::dsp::WindowingFunction<float> window ((size_t)size, juce::dsp::WindowingFunction<float>::hann);
+    const int low = juce::jmax (2, (int)std::ceil (100.0 * size / rate));
+    const int high = juce::jmin (size / 2 - 2, (int)std::floor (1000.0 * size / rate));
+    struct Partial
+    {
+        double cents, weight;
+    };
+    struct Frame
+    {
+        double rms = 0.0;
+        std::vector<Partial> partials;
+    };
+    std::vector<Frame> frames;
+    std::vector<float> work ((size_t)size * 2);
+    std::vector<std::pair<float, int>> peaks;
+    double loudest = 0.0;
+    for (int at = 0; at + size <= count; at += hop)
+    {
+        Frame frame;
+        double sum = 0.0;
+        for (int i = 0; i < size; ++i)
+            sum += (double)samples[at + i] * samples[at + i];
+        frame.rms = std::sqrt (sum / size);
+        loudest = juce::jmax (loudest, frame.rms);
+        if (frame.rms > 1.0e-4)
+        {
+            std::fill (work.begin(), work.end(), 0.0f);
+            std::copy_n (samples + at, size, work.begin());
+            window.multiplyWithWindowingTable (work.data(), (size_t)size);
+            fft.performFrequencyOnlyForwardTransform (work.data(), true);
+            // Its strongest partials: the peaks within 12 dB of the strongest, five at most.
+            peaks.clear();
+            float top = 0.0f;
+            for (int bin = low; bin <= high; ++bin)
+                if (work[(size_t)bin] > work[(size_t)bin - 1] && work[(size_t)bin] >= work[(size_t)bin + 1])
+                {
+                    peaks.emplace_back (work[(size_t)bin], bin);
+                    top = juce::jmax (top, work[(size_t)bin]);
+                }
+            std::sort (peaks.begin(), peaks.end(), [] (const auto& a, const auto& b) { return a.first > b.first; });
+            for (size_t p = 0; p < peaks.size() && p < 5 && peaks[p].first > 0.25f * top; ++p)
+            {
+                const auto bin = peaks[p].second;
+                const auto a = std::log ((double)work[(size_t)bin - 1] + 1.0e-12);
+                const auto b = std::log ((double)work[(size_t)bin] + 1.0e-12);
+                const auto c = std::log ((double)work[(size_t)bin + 1] + 1.0e-12);
+                const auto bend = a - 2.0 * b + c;
+                const auto between = bend < 0.0 ? juce::jlimit (-0.5, 0.5, 0.5 * (a - c) / bend) : 0.0;
+                const auto note = 69.0 + 12.0 * std::log2 ((bin + between) * rate / size / 440.0);
+                frame.partials.push_back ({ 100.0 * (note - std::round (note)), (double)peaks[p].first });
+            }
+        }
+        frames.push_back (std::move (frame));
+    }
+    // Only where it sounds: the windows within 30 dB of its loudest.
+    std::vector<Partial> all;
+    int sounding = 0;
+    for (const auto& frame : frames)
+        if (frame.rms > 0.03 * loudest && ! frame.partials.empty())
+        {
+            ++sounding;
+            all.insert (all.end(), frame.partials.begin(), frame.partials.end());
+        }
+    if (sounding < 6 || loudest < 1.0e-3) // about a second and a half of sound, above -60 dB
+        return result;
+    // Cents from the nearest note go round (50 sharp is 50 flat of the next): their middle on that circle first.
+    // Pitches gather there; a drum's or a noise's partials are anywhere, so they pull no way.
+    double x = 0.0, y = 0.0, total = 0.0;
+    for (const auto& p : all)
+    {
+        const auto angle = juce::MathConstants<double>::twoPi * p.cents / 100.0;
+        x += p.weight * std::cos (angle);
+        y += p.weight * std::sin (angle);
+        total += p.weight;
+    }
+    if (total <= 0.0)
+        return result;
+    const auto gathered = std::hypot (x, y) / total; // 1: all at one place; 0: anywhere
+    const auto centre = std::atan2 (y, x) * 100.0 / juce::MathConstants<double>::twoPi;
+    for (auto& p : all)
+        p.cents = centre + std::remainder (p.cents - centre, 100.0);
+    std::sort (all.begin(), all.end(), [] (const Partial& a, const Partial& b) { return a.cents < b.cents; });
+    double passed = 0.0, median = centre;
+    for (const auto& p : all)
+    {
+        passed += p.weight;
+        if (passed >= 0.5 * total)
+        {
+            median = p.cents;
+            break;
+        }
+    }
+    double apart = 0.0;
+    for (const auto& p : all)
+        apart += p.weight * std::abs (p.cents - median);
+    result.cents = std::remainder (median, 100.0);
+    result.spread = apart / total;
+    result.measured = gathered >= tuningGathered && result.spread <= tuningSpread;
+    return result;
+}
+
+Tuning tuning (const juce::File& file)
+{
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader (formats.createReaderFor (file));
+    // At most 20 minutes: a song's stem, not a recording of a whole evening.
+    if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0 ||
+        (double)reader->lengthInSamples / reader->sampleRate > 1200.0)
+        return {};
+    const auto count = (int)reader->lengthInSamples;
+    std::vector<float> mono ((size_t)count);
+    const int block = 65536;
+    juce::AudioBuffer<float> buffer (2, block);
+    for (int at = 0; at < count; at += block)
+    {
+        const auto n = juce::jmin (block, count - at);
+        reader->read (&buffer, 0, n, at, true, true); // a mono file plays in both
+        const auto* l = buffer.getReadPointer (0);
+        const auto* r = buffer.getReadPointer (1);
+        for (int i = 0; i < n; ++i)
+            mono[(size_t)at + (size_t)i] = 0.5f * (l[i] + r[i]);
+    }
+    return tuningOf (mono.data(), count, reader->sampleRate);
+}
+
+juce::StringArray tuningProblems (const std::vector<TunedPart>& parts)
+{
+    juce::StringArray found;
+    for (size_t i = 0; i < parts.size(); ++i)
+    {
+        const auto& part = parts[i];
+        if (! part.tuning.measured || ! part.played)
+            continue;
+        std::vector<double> others;
+        for (size_t o = 0; o < parts.size(); ++o)
+            if (o != i && parts[o].tuning.measured && parts[o].played)
+                others.push_back (parts[o].tuning.cents);
+        if (others.empty())
+            continue;
+        std::sort (others.begin(), others.end());
+        const auto middle = others.size() % 2 == 1 ? others[others.size() / 2]
+                                                   : 0.5 * (others[others.size() / 2 - 1] + others[others.size() / 2]);
+        const auto away = part.tuning.cents - middle;
+        // Of two parts apart, the one further from the scale's notes is the one to tune.
+        if (std::abs (away) < tuningApart || std::abs (part.tuning.cents) < std::abs (middle))
+            continue;
+        const auto cents = juce::roundToInt (std::abs (away));
+        found.add (part.name + " sounds " + juce::String (cents) + " cents " + (away > 0 ? "sharp" : "flat") +
+                   " of the other parts: tune it with its channel's pitch (channel.set with pitchCents " +
+                   (away > 0 ? "-" : "") + juce::String (cents) +
+                   " added to what it has; the channel's Pitch setting in the window) or choose another sound");
     }
     return found;
 }
