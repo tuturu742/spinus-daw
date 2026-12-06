@@ -374,9 +374,10 @@ double loudnessOf (juce::AudioFormatReader& reader, double from, double to)
 } // namespace
 
 //==============================================================================
-AgentInterface::AgentInterface (Session& s, const juce::File& settingsFolder, Host h)
+AgentInterface::AgentInterface (Session& s, const juce::File& settingsFolder, Host h, int portForThisRun)
     : juce::Thread ("Spinus agent interface"), session (s),
-      settingsFile (settingsFolder.getChildFile ("agent-interface.json")), host (std::move (h))
+      settingsFile (settingsFolder.getChildFile ("agent-interface.json")), host (std::move (h)),
+      startPort (portForThisRun >= 1024 && portForThisRun <= 65535 ? portForThisRun : 0)
 {
     load();
     // Another project opened, or a new one started (the history starts again): only then is everything changed.
@@ -484,12 +485,29 @@ void AgentInterface::load()
     enabled = (bool)json["enabled"];
     port = juce::jlimit (1024, 65535, json.hasProperty ("port") ? (int)json["port"] : defaultPort);
     token = json["token"].toString();
+    savedEnabled = enabled;
+    savedPort = port;
+    if (startPort != 0)
+    {
+        // For this run only: on, at the port given at start, with the saved token (made now if there is none
+        // yet, and saved, so every Spinus on these settings shares it). The file keeps its own port and switch.
+        enabled = true;
+        port = startPort;
+        if (token.isEmpty())
+        {
+            token = ai::newToken();
+            save();
+        }
+    }
 }
 
 void AgentInterface::save() const
 {
     settingsFile.getParentDirectory().createDirectory();
-    const auto json = juce::JSON::toString (object ({ { "enabled", enabled }, { "port", port }, { "token", token } }));
+    // With a port given at start, what is on and where is this run's alone: the file keeps what it had.
+    const auto json = juce::JSON::toString (object ({ { "enabled", startPort != 0 ? savedEnabled : enabled },
+                                                      { "port", startPort != 0 ? savedPort : port },
+                                                      { "token", token } }));
 #if JUCE_WINDOWS
     settingsFile.replaceWithText (json); // the user's own settings folder: other users can't read it
 #else
@@ -542,7 +560,7 @@ void AgentInterface::setEnabled (bool on)
 void AgentInterface::setPort (int p)
 {
     p = juce::jlimit (1024, 65535, p);
-    if (p == port)
+    if (p == port || startPort != 0)
         return;
     port = p;
     save();

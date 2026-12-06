@@ -126,6 +126,11 @@ juce::var notInstalled (Session&);
 /** The command-line usage, one option per line, for --help. */
 juce::String usage();
 
+/** The port for the live interface for agents, for this run only (a second Spinus on the same settings): the
+    value after `--agent-port`, else `environment` (the SPINUS_AGENT_PORT variable's value). 0 when neither is
+    given; a value that is not a port from 1024 to 65535 sets `error` (and gives 0). */
+int agentPortAtStart (const juce::StringArray& args, const juce::String& environment, juce::String& error);
+
 /** The first argument that looks like an option ("--x", "-h") but is not one of Spinus's; empty when there is
     none. Values after an option (a file, a number) are not options. */
 juce::String unknownOption (const juce::StringArray& args);

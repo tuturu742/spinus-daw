@@ -189,6 +189,23 @@ public:
         }
         const auto snapshotIndex = args.indexOf ("--snapshot");
 
+        // A second Spinus beside the user's own, for an agent: the live interface on at a port of its own for
+        // this run (the option, else the variable, for where the command line is fixed). A value that is no
+        // port is refused before anything opens.
+        if (snapshotIndex < 0 && ! agent)
+        {
+            juce::String portError;
+            agentPort = cli::agentPortAtStart (
+                args, juce::SystemStats::getEnvironmentVariable ("SPINUS_AGENT_PORT", {}), portError);
+            if (portError.isNotEmpty())
+            {
+                std::cerr << "spinus: " << portError << '\n' << std::flush;
+                setApplicationReturnValue (1);
+                quit();
+                return;
+            }
+        }
+
         // This run's log (Help > Open log folder); not for snapshots, which are made by tools.
         const auto started = juce::Time::getMillisecondCounter();
         if (snapshotIndex < 0 && ! agent)
@@ -869,6 +886,7 @@ private:
     std::unique_ptr<core::FileDialog> checkDialog;
     std::unique_ptr<ui::WindowIcons> windowIcons;
     std::unique_ptr<ai::AgentInterface> agentInterface;
+    int agentPort = 0; // --agent-port or SPINUS_AGENT_PORT: the live interface's port for this run (0: as saved)
     std::shared_ptr<bool> agentJobsAlive = std::make_shared<bool> (true);
 
     /** The live interface for coding agents: the open project, the user's sample folders, and the project
@@ -975,7 +993,7 @@ private:
             host.analysisProgress = [this]
             { return agentSongs != nullptr ? agentSongs->describe() : juce::var (juce::Array<juce::var>()); };
         }
-        return std::make_unique<ai::AgentInterface> (*session, getSettingsFolder(), std::move (host));
+        return std::make_unique<ai::AgentInterface> (*session, getSettingsFolder(), std::move (host), agentPort);
     }
 };
 

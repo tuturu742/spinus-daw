@@ -1097,6 +1097,7 @@ const std::map<juce::String, bool>& knownOptions()
         { "--part", true },
         { "--from", true },
         { "--to", true },
+        { "--agent-port", true },
     };
     return options;
 }
@@ -1106,6 +1107,8 @@ juce::String usage()
 {
     return "Spinus DAW, from the command line (no window, no sound card):\n"
            "  spinus [<project.spn or folder>]           Open Spinus (with that project)\n"
+           "  spinus --agent-port <1024-65535>           Open Spinus with its live interface for agents on at this\n"
+           "                                              port, for this run only (a second Spinus beside yours)\n"
            "  spinus --run <script.json> [--open <project>] [--save <folder>] [--keep-going]\n"
            "                                              Run a script of commands; without --save, a dry run\n"
            "  spinus --check <project>                   What a project holds, and what is missing here\n"
@@ -1128,6 +1131,31 @@ juce::String usage()
            "  spinus --help                              This\n"
            "Each option prints JSON lines. The manual's page \"Spinus from the command line\" (command-line.md)\n"
            "explains scripts, with an example song.\n";
+}
+
+int agentPortAtStart (const juce::StringArray& args, const juce::String& environment, juce::String& error)
+{
+    juce::String said, from;
+    if (const auto at = args.indexOf ("--agent-port"); at >= 0)
+    {
+        said = at + 1 < args.size() ? args[at + 1].unquoted().trim() : juce::String();
+        from = "--agent-port";
+    }
+    else if (environment.trim().isNotEmpty())
+    {
+        said = environment.trim();
+        from = "SPINUS_AGENT_PORT";
+    }
+    if (from.isEmpty())
+        return 0;
+    const auto port = said.containsOnly ("0123456789") && said.length() <= 5 ? said.getIntValue() : 0;
+    if (port < 1024 || port > 65535)
+    {
+        error =
+            from + " needs a port from 1024 to 65535" + (said.isEmpty() ? juce::String() : ", not \"" + said + "\"");
+        return 0;
+    }
+    return port;
 }
 
 juce::String unknownOption (const juce::StringArray& args)

@@ -667,6 +667,15 @@ analyses).
   only before the token is written. Requests carrying an `Origin` other than this computer's own
   (`http(s)://localhost`, `127.0.0.1` or `[::1]`, exactly, with any port) are refused. A native and a Flatpak
   Spinus share the settings folder, so the file and the port too: only one can listen.
+- **More than one Spinus on one computer** (several hidden instances, each serving one agent, all on the
+  user's settings folder): `spinus --agent-port <1024-65535>`, or the `SPINUS_AGENT_PORT` variable where the
+  command line is fixed (the option wins; `cli::agentPortAtStart`), starts the window as usual with the
+  interface on at that port **for this run only**, with the saved token (made and saved if there is none).
+  Starting it so is the user turning it on. `AgentInterface` keeps what the file had (`savedEnabled`,
+  `savedPort`) and writes those back whenever it saves, so neither the port nor the forced "on" ever reaches
+  `agent-interface.json`; `setPort` does nothing then, and Options shows the port read-only with where it came
+  from. A port that is taken gives the usual "Port N is in use". The instances don't know of each other: a
+  project is to be open in one of them only.
 - **Transport:** MCP over HTTP: JSON-RPC 2.0 POSTed to `/mcp` (with a `Content-Length` or chunked; 411
   without either), with one JSON answer each, and a session from `initialize` (`Mcp-Session-Id`). The version
   asked for is answered when Spinus speaks it (2025-11-25, 2025-06-18), else Spinus's newest. The server's

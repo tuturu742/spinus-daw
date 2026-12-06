@@ -89,8 +89,14 @@ void AgentInterfacePage::refresh()
 {
     const bool on = agents.isEnabled();
     onOff.setToggleState (on, juce::dontSendNotification);
-    if (! portField.hasKeyboardFocus (true))
+    // A port given when Spinus started is this run's alone: shown, never edited (or saved by accident).
+    const bool atStart = agents.isPortSetAtStart();
+    if (atStart || ! portField.hasKeyboardFocus (true))
         portField.setText (juce::String (agents.getPort()), juce::dontSendNotification);
+    portField.setReadOnly (atStart);
+    portField.setHelpText (atStart ? "The port this Spinus was started with (--agent-port or SPINUS_AGENT_PORT): for "
+                                     "this run only, and not saved"
+                                   : "The port agents connect to (127.0.0.1 only)");
     tokenField.setText (on ? agents.getToken() : juce::String(), juce::dontSendNotification);
     for (auto& s : setups)
     {
@@ -112,6 +118,9 @@ void AgentInterfacePage::refresh()
                  juce::String (agents.getAgentChanges()) + " changes.";
     else
         status = "On, at http://127.0.0.1:" + juce::String (agents.getPort()) + "/mcp. No agent connected.";
+    if (atStart)
+        status << " The port was set when this Spinus started, for this run only: your saved port and switch "
+                  "stay as they were.";
     statusText.setText (status, juce::dontSendNotification);
     disconnectButton.setVisible (agents.isAgentConnected());
     undoButton.setVisible (agents.isAgentConnected());

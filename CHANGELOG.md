@@ -5,6 +5,11 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **More than one Spinus for agents.** `spinus --agent-port <port>` (or the environment variable
+  `SPINUS_AGENT_PORT`) starts Spinus with its live interface for agents on at that port for this run only,
+  with the same token, so several Spinus can run on one computer, each serving one coding agent. Nothing is
+  saved: your own Spinus keeps its port and its on/off switch, and Options shows the port as set at start.
+  See [Coding agents](docs/user/agents.md).
 - **Agents are told when an instrument isn't playing what they wrote.** An agent can't hear, and in the songs
   agents wrote, guitars came out "out of tune" and "out of sync" with every note right on paper. Spinus now
   finds the causes and says them in plain words, with the bars:

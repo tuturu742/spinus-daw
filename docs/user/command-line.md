@@ -31,6 +31,7 @@ A few more options, for checking and for tools:
 |---|---|
 | `spinus --version` | Prints Spinus's version and ends. |
 | `spinus --no-audio` | Opens Spinus's window as usual, but without a sound card: nothing plays out loud. Useful when the sound card stops Spinus from starting. Add a project to open it too. |
+| `spinus --agent-port <port>` | Opens Spinus's window as usual with the [live interface for agents](agents.md) on at this port (1024 to 65535) for this run only, with the saved token: for a second Spinus beside your own, each agent with its own. Nothing is saved: your own Spinus keeps its port and switch. The environment variable `SPINUS_AGENT_PORT` does the same where the command line is fixed; the option wins. A value that isn't such a port is refused, exit code 1. |
 | `spinus --snapshot <file.png>` | Draws an empty Spinus main window (1280 by 800, with the Mixer and Piano Roll open) into a picture and ends, without showing the window or opening a sound card. For screenshots and tools. |
 | `spinus --self-test [<folder>]` | Checks that Spinus works on this computer ([Troubleshooting](troubleshooting.md)). |
 

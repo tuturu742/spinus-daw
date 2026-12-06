@@ -102,15 +102,23 @@ public:
         std::function<juce::var()> analysisProgress;
     };
 
-    /** `settingsFolder` keeps agent-interface.json (on or off, the port, the token). */
-    AgentInterface (Session&, const juce::File& settingsFolder, Host);
+    /** `settingsFolder` keeps agent-interface.json (on or off, the port, the token).
+
+        `portForThisRun` (1024 to 65535; 0: none) is for a second Spinus on the same computer and settings
+        (`spinus --agent-port`, SPINUS_AGENT_PORT): the interface is on at that port with the saved token for as
+        long as this Spinus runs, and neither that port nor that it is on is ever written to the file, so the
+        user's own Spinus keeps its port and its switch. */
+    AgentInterface (Session&, const juce::File& settingsFolder, Host, int portForThisRun = 0);
     ~AgentInterface() override;
 
     bool isEnabled() const noexcept { return enabled; }
     /** Turning it on starts the server (and makes a token the first time); off stops it and disconnects. */
     void setEnabled (bool);
     int getPort() const noexcept { return port; }
+    /** Sets and saves the port; nothing when the port was set at start (isPortSetAtStart). */
     void setPort (int);
+    /** The port was given when this Spinus started, for this run only: it can't be changed or saved here. */
+    bool isPortSetAtStart() const noexcept { return startPort != 0; }
     juce::String getToken() const { return token; }
     /** A new token: agents set up with the old one can't connect any more. */
     void newToken();
@@ -234,6 +242,9 @@ private:
     Host host;
     bool enabled = false;
     int port = defaultPort;
+    int startPort = 0;         // the port given at start for this run (0: none)
+    bool savedEnabled = false; // with a port given at start: what the file has, and keeps
+    int savedPort = defaultPort;
     juce::String token;
     std::atomic<bool> listening { false };
     juce::String problem;

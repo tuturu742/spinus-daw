@@ -6,6 +6,7 @@
 
 #include "ai/AgentInterface.h"
 #include "ai/ProjectContext.h"
+#include "session/AgentCommandLine.h"
 #include "session/AnalysisForAgents.h"
 #include "session/EffectProfiles.h"
 #include "session/InstrumentPresets.h"
@@ -561,6 +562,78 @@ TEST_CASE ("Options > AI > Coding agents shows how to set an agent up, and who i
     CHECK (page.getStatusText().startsWith ("Test Agent is connected"));
     page.getOnOff().setToggleState (false, juce::sendNotificationSync);
     CHECK_FALSE (f.agents->isAgentConnected());
+}
+
+TEST_CASE ("A port given at start is used for that run and never saved", "[ai][agents][ui]")
+{
+    Fixture f;
+    TempFolder settings;
+    const auto file = settings.root.getChildFile ("agent-interface.json");
+    const auto saved = [&file] { return juce::JSON::parse (file.loadFileAsString()); };
+    REQUIRE (file.replaceWithText (R"({"enabled": false, "port": 41234, "token": "the-saved-token"})"));
+
+    // The option, else the variable; the option wins; anything that is no port is refused.
+    juce::String error;
+    CHECK (cli::agentPortAtStart ({ "--agent-port", "50123" }, "50999", error) == 50123);
+    CHECK (cli::agentPortAtStart ({ "Song.spn" }, "50999", error) == 50999);
+    CHECK (cli::agentPortAtStart ({ "Song.spn" }, {}, error) == 0);
+    CHECK (error.isEmpty());
+    CHECK (cli::unknownOption ({ "--agent-port", "50123" }).isEmpty());
+    CHECK (cli::agentPortAtStart ({ "--agent-port", "80" }, {}, error) == 0);
+    CHECK (error == "--agent-port needs a port from 1024 to 65535, not \"80\"");
+    error.clear();
+    CHECK (cli::agentPortAtStart ({}, "seven", error) == 0);
+    CHECK (error.startsWith ("SPINUS_AGENT_PORT needs a port"));
+    error.clear();
+    CHECK (cli::agentPortAtStart ({ "--agent-port" }, {}, error) == 0);
+    CHECK (error.isNotEmpty());
+
+    const auto port = 40000 + juce::Random::getSystemRandom().nextInt (20000);
+    {
+        // On at the port given, with the saved token, though the file says off at another port.
+        ai::AgentInterface second (f.session, settings.root, {}, port);
+        CHECK (second.isEnabled());
+        CHECK (second.getPort() == port);
+        CHECK (second.isPortSetAtStart());
+        CHECK (second.getToken() == "the-saved-token");
+        CHECK (second.setupFor ("claude").contains ("127.0.0.1:" + juce::String (port) + "/mcp"));
+        // If another program has the port, the usual words say so.
+        if (! second.isListening())
+            CHECK (second.getProblem() == "Port " + juce::String (port) + " is in use; choose another.");
+
+        // Options shows the port in use, says where it came from, and doesn't let it be changed.
+        ui::AgentInterfacePage page (second);
+        page.setSize (640, 600);
+        CHECK (page.getStatusText().contains ("The port was set when this Spinus started"));
+        second.setPort (port + 1);
+        CHECK (second.getPort() == port);
+
+        // Whatever is saved meanwhile (a new token, the switch), the file keeps its own port and switch.
+        second.newToken();
+        second.setEnabled (false);
+        second.setEnabled (true);
+        CHECK (saved()["token"].toString() == second.getToken());
+        CHECK (second.getToken() != "the-saved-token");
+        CHECK_FALSE ((bool)saved()["enabled"]);
+        CHECK ((int)saved()["port"] == 41234);
+    }
+    // The user's own Spinus, started as usual, is as it was: off, at its port.
+    ai::AgentInterface usual (f.session, settings.root, {});
+    CHECK_FALSE (usual.isEnabled());
+    CHECK (usual.getPort() == 41234);
+    CHECK_FALSE (usual.isPortSetAtStart());
+
+    // With no token saved yet, the run makes one and saves it (every Spinus on these settings shares it), still
+    // without its port or switch.
+    TempFolder fresh;
+    {
+        ai::AgentInterface first (f.session, fresh.root, {}, port);
+        CHECK (first.getToken().isNotEmpty());
+        const auto kept = juce::JSON::parse (fresh.root.getChildFile ("agent-interface.json").loadFileAsString());
+        CHECK (kept["token"].toString() == first.getToken());
+        CHECK_FALSE ((bool)kept["enabled"]);
+        CHECK ((int)kept["port"] == ai::AgentInterface::defaultPort);
+    }
 }
 
 namespace

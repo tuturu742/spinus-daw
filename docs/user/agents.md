@@ -60,6 +60,16 @@ doesn't show them, reconnect it: in Claude Code, type
 token. Only one of them can have the interface on at a time: the other one says the port is in use. Close one,
 or give one another port.
 
+**More than one Spinus.** To give each of several agents a Spinus of its own, start the second (third...) one
+with a port of its own: `spinus --agent-port 47301`, or set the environment variable `SPINUS_AGENT_PORT=47301`
+where the command line is fixed (a Flatpak launcher); the option wins when both are there. That Spinus has
+the interface on at that port for as long as it runs, with the same token as your own. Nothing of this is
+saved: your own Spinus keeps its port and its on/off switch, and **Options › AI › Coding agents** in the
+second one shows the port, says it was set at start, and doesn't let you change it. Give each Spinus a
+different port (from 1024 to 65535); one that gets a port already taken says "Port 47301 is in use". Set each
+agent up with its Spinus's port (the address in its setup is `http://127.0.0.1:<port>/mcp`). Open a project in
+one Spinus only: two that have the same project open overwrite each other's saves.
+
 What the music tools make looks like a song built by hand:
 - **Short patterns:** a part that repeats is one short pattern (1, 2 or 4 bars) placed again and again on the
   Playlist, not one long pattern.

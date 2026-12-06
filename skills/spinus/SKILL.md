@@ -48,7 +48,8 @@ If `spinus --commands` opens a window instead of printing JSON, that Spinus is t
 ## The live interface (MCP)
 
 The user turns it on in **Options › AI › Coding agents...** and gives you the setup it shows: the address
-`http://127.0.0.1:47219/mcp` and a token, sent as `Authorization: Bearer <token>`. For Claude Code:
+`http://127.0.0.1:47219/mcp` and a token, sent as `Authorization: Bearer <token>` (the port may differ when
+several Spinus run on one computer, each for one agent: use the address you were given). For Claude Code:
 
 ```sh
 claude mcp add --scope user --transport http spinus http://127.0.0.1:47219/mcp --header "Authorization: Bearer <token>"
