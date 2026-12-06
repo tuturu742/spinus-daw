@@ -66,6 +66,34 @@ for it in the taskbar.
 Installers run inside Spinus's own Windows folder, so they add nothing to your desktop's application
 menu.
 
+When a [coding agent](agents.md) or a script is doing the asking, nobody may be there to answer. For a
+plugin [in a separate process](plugins.md#when-a-plugin-stops-answering), the agent's call then comes back
+after the usual wait and says that the plugin is waiting in a window of its own; the plugin is left as it is
+and goes on once you answer its window. Only while it **loads** can Spinus not leave it waiting: after 60
+seconds it ends that plugin's process and leaves the plugin out, and says so. Add the plugin yourself in
+Spinus's window to answer what it asks.
+
+## When a Windows plugin stops answering
+
+A Windows plugin runs in Wine, in a program of its own beside Spinus. Sometimes that program dies or gets
+stuck, and the plugin never answers Spinus again. It has happened with sampled guitar instruments while a
+coding agent changed their settings and added more of them.
+
+- **Inside Spinus** (how Windows plugins run unless you choose otherwise), Spinus then waits for ever: the
+  window stops responding, an agent's call never comes back, and you have to end Spinus. Work since the last
+  save or autosave is lost. Spinus can't end the wait from inside: when the Wine program is ended, the
+  bridge to it takes Spinus down with it.
+- **In a separate process**, Spinus waits a limited time, switches that plugin off, ends its Wine program
+  and tells you (and the agent) which plugin it was. Everything else goes on, the song keeps the plugin's
+  settings, and **Reload** starts it again. See
+  [When a plugin stops answering](plugins.md#when-a-plugin-stops-answering) for the waits.
+
+So for a Windows plugin that has frozen Spinus, or before you leave an agent working with Windows plugins,
+right-click the plugin in the Channel Rack or the Mixer and tick **Run in a separate process (safe from
+crashes)**. An agent can do the same with its `reload_device` tool. The choice is kept for that plugin in
+every project. It costs one audio block of delay when you play the instrument live (Spinus lines up the
+rest of the song with it), and such a plugin gets no sidechain input and sends no MIDI out.
+
 ## Removing a plugin
 
 Each plugin in the list has a **Remove** button. Spinus asks first, then deletes the plugin from its
@@ -128,5 +156,7 @@ flatpak install flathub org.freedesktop.Platform.Compat.i386//25.08
   arrows, tell us which one.
 - Ample Bass P Lite version 4: its window stops following clicks until you close and open it again.
   Version 3.5 works.
+- A Windows plugin that stops answering freezes Spinus, unless that plugin runs in a separate process: see
+  [When a Windows plugin stops answering](#when-a-windows-plugin-stops-answering).
 - Spinus doesn't let Wine install .NET or Internet Explorer support (Wine would ask with a window that
   blocks every plugin until answered). The rare plugin or installer that needs .NET doesn't work.

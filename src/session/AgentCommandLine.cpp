@@ -15,6 +15,7 @@
 #include "model/ModelJson.h"
 #include "model/Tempo.h"
 #include "model/StockDevices.h"
+#include "plugins/sandbox/SandboxPluginFormat.h"
 #include "session/InstrumentBanks.h"
 #include "session/InstrumentPresets.h"
 #include "session/EffectProfiles.h"
@@ -312,8 +313,34 @@ juce::var resolveReferences (const juce::var& value, const std::map<juce::String
     return value;
 }
 
+juce::StringArray DeviceProblemNews::take (const Session& session)
+{
+    juce::StringArray news;
+    std::set<juce::String> now;
+    for (const auto& [id, problem] : session.getDeviceProblems())
+    {
+        const auto line = "device " + juce::String (id.value) + ": " + problem;
+        now.insert (line);
+        if (! told.contains (line))
+            news.add (line);
+    }
+    told = std::move (now); // one that went away and comes back is news again
+    return news;
+}
+
 int runSteps (Session& session, const juce::var& steps, const RunOptions& options, const Say& say)
 {
+    // A script runs: nobody is taken to be at the screen to answer a plugin's own window.
+    const plugins::sandbox::ScopedUnattended unattended;
+    DeviceProblemNews problems;
+    problems.take (session); // what the project came with is not this script's
+    // A plugin that stopped answering (or could not be loaded) in this step: said with the step, also when the
+    // step itself went through (a channel is added with its instrument missing).
+    const auto withProblems = [&] (juce::var& report)
+    {
+        if (const auto news = problems.take (session); ! news.isEmpty())
+            report.getDynamicObject()->setProperty ("problems", juce::var (news));
+    };
     const auto* list = steps.getArray();
     if (list == nullptr)
     {
@@ -333,6 +360,7 @@ int runSteps (Session& session, const juce::var& steps, const RunOptions& option
         {
             report.getDynamicObject()->setProperty ("ok", false);
             report.getDynamicObject()->setProperty ("error", error);
+            withProblems (report);
             say (line (report));
             failed = true;
         };
@@ -385,6 +413,7 @@ int runSteps (Session& session, const juce::var& steps, const RunOptions& option
             results[label] = result;
         report.getDynamicObject()->setProperty ("ok", true);
         report.getDynamicObject()->setProperty ("result", result);
+        withProblems (report);
         say (line (report));
         if ((i + 1) % 50 == 0)
             settle (1);
@@ -633,8 +662,17 @@ juce::var summarize (Session& session, const juce::File& projectFolder, const ju
     for (auto& m : p.playlist.markers)
         markers.add (object ({ { "name", m.name }, { "bar", 1.0 + (double)m.at / (double)barTicks } }));
 
+    // A device that stopped answering or working in its own process, waits in a window of its own, or did not
+    // answer while it loaded: what happened. Any other missing one: its plugin is not here.
+    std::set<model::DeviceId> said;
+    for (const auto& [device, problem] : session.getDeviceProblems())
+    {
+        problems.add ("device " + juce::String (device.value) + ": " + problem);
+        said.insert (device);
+    }
     for (auto& missing : session.getAdapter().getMissingDevices())
-        problems.add ("device " + juce::String (missing.value) + " does not load here (its plugin is missing)");
+        if (! said.contains (missing))
+            problems.add ("device " + juce::String (missing.value) + " does not load here (its plugin is missing)");
 
     juce::Array<juce::var> tempoChanges;
     for (auto& change : p.settings.tempoChanges)

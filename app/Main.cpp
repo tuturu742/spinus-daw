@@ -236,7 +236,11 @@ public:
         devices->setRunSeparately (
             [this, list = sandboxList.get()] (const juce::PluginDescription& d)
             {
-                return list->contains (plugins::SandboxList::keyOf (d.pluginFormatName, d.fileOrIdentifier)) ||
+                // The user's choice for the plugin; else a Windows plugin as Spinus is set to run them.
+                const bool byItself = plugins::SandboxList::windowsPluginsSeparately() &&
+                                      plugins::PluginDialogs::isWindowsPlugin (d.fileOrIdentifier);
+                return list->runsSeparately (plugins::SandboxList::keyOf (d.pluginFormatName, d.fileOrIdentifier),
+                                             byItself) ||
                        (catalog != nullptr && catalog->needsHostLibraries (d.fileOrIdentifier));
             });
         session = std::make_unique<Session> (engineHost->getEngine(), std::move (devices));
@@ -278,6 +282,9 @@ public:
 
         if (agent)
         {
+            // Nobody is taken to be at the screen for a command-line run: a plugin asking something in a window of
+            // its own is not waited for longer than one that says nothing.
+            const plugins::sandbox::ScopedUnattended unattended;
             setApplicationReturnValue (runAgentCommandLine (args));
             quit();
             return;

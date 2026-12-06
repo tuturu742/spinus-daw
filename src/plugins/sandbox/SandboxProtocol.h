@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include <atomic>
+#include <vector>
 #if ! JUCE_WINDOWS
 #include <semaphore.h>
 #endif
@@ -32,7 +33,8 @@ inline constexpr int maxBlock = 4096;
 inline constexpr int slotCount = 8;
 inline constexpr int maxMidiEvents = 512;
 inline constexpr int maxParameterChanges = 256;
-inline constexpr int ringSize = 1024; // plugin -> Spinus parameter changes
+inline constexpr int ringSize = 1024;     // plugin -> Spinus parameter changes
+inline constexpr int positionBytes = 160; // room for a juce::AudioPlayHead::PositionInfo
 
 static_assert (std::atomic<uint32_t>::is_always_lock_free);
 
@@ -54,6 +56,12 @@ struct Slot
     int32_t numSamples = 0;
     int32_t numMidi = 0;
     int32_t numChanges = 0;
+    int32_t reset = 0; // 1: the plugin is reset before this block (sounding notes and tails are dropped)
+    // Where the song is at this block's start, as Spinus's play head says (tempo, bar, playing or not): the
+    // bytes of a juce::AudioPlayHead::PositionInfo, the same type in both processes. A plugin's tempo-synced
+    // parts (an echo, an arpeggio, a strummer) read it; without it they stay off or run at their own tempo.
+    int32_t hasPosition = 0;
+    alignas (8) unsigned char position[positionBytes];
     MidiEvent midi[maxMidiEvents];
     ParameterChange changes[maxParameterChanges];
     float audio[maxChannels][maxBlock]; // input, replaced by the output
@@ -114,6 +122,22 @@ private:
 
 /** This process's ID: the host tells Spinus, which watches the process with it (ProcessWatch). */
 int64_t currentProcessId() noexcept;
+
+/** The processes `processId` started and theirs (a Windows plugin's Wine side under spinus-plugin-host), parents
+    before children. On Linux (from /proc) and Windows (from a snapshot of the processes; a parent's number may
+    there be a later process's, so only this process's own children are sure); empty elsewhere. Not for the
+    audio thread. */
+std::vector<int64_t> processesStartedBy (int64_t processId);
+
+/** Ends the processes `processId` started and theirs, then (with `andItself`) the process too. They get no
+    chance to object (SIGKILL): for a process that no longer answers. On Windows only the process itself
+    (TerminateProcess). The connection's own way of ending the host is a request the host reads on its message
+    thread, which a plugin that stopped answering holds: it would never end. Not for the audio thread. */
+void endProcessTree (int64_t processId, bool andItself);
+
+/** Ends this process at once, without tidying up (the plugin host, when Spinus has gone or given up on it and
+    its plugin holds the message thread). */
+void endThisProcess() noexcept;
 
 /** Spinus watching the host's process. On Windows the pipe stays open on Spinus's side when the host
     crashes (Spinus would notice only when its pings time out, seconds later); the process itself shows it

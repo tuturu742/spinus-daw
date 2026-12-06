@@ -161,6 +161,14 @@ public:
     void setRunSeparately (model::DeviceId, bool);
     /** Makes a device's plugin again with its settings (after it stopped working in its process). */
     void reloadDevice (model::DeviceId);
+    /** What is wrong with a device's plugin, as a sentence for the user: it stopped answering or working in its
+        own process and was switched off, it waits in a window of its own, or it could not be loaded. Empty
+        while nothing is. */
+    juce::String getDeviceProblem (model::DeviceId) const;
+    /** Every device of the project with a problem (getDeviceProblem), by ID. */
+    std::vector<std::pair<model::DeviceId, juce::String>> getDeviceProblems() const;
+    /** Devices whose plugin did not answer while it loaded, so Spinus left it out, since the last call. */
+    std::vector<model::DeviceId> takeUnansweredLoads() { return devices->takeUnansweredLoads(); }
 
     /** Tries again to create devices whose plugin was missing (e.g. just downloaded or installed). */
     void retryMissingDevices();

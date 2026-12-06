@@ -7,7 +7,9 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_events/juce_events.h>
 
+#include <chrono>
 #include <mutex>
+#include <thread>
 
 namespace spinus::plugins::sandbox
 {
@@ -70,6 +72,32 @@ private:
     std::function<void (int, int)> onResize;
 };
 
+static_assert (std::is_trivially_copyable_v<juce::AudioPlayHead::PositionInfo>);
+static_assert (sizeof (juce::AudioPlayHead::PositionInfo) <= positionBytes);
+
+/** The play head the plugin asks: where Spinus's song is at the block being processed, as Spinus sent it with
+    the block. Set and read on the host's audio thread. */
+class BlockPlayHead final : public juce::AudioPlayHead
+{
+public:
+    juce::Optional<PositionInfo> getPosition() const override { return position; }
+
+    void set (const Slot& slot)
+    {
+        if (slot.hasPosition == 0)
+        {
+            position = juce::nullopt;
+            return;
+        }
+        PositionInfo info;
+        std::memcpy (&info, slot.position, sizeof (info));
+        position = info;
+    }
+
+private:
+    juce::Optional<PositionInfo> position;
+};
+
 class Host final : public juce::ChildProcessWorker,
                    private juce::Thread,
                    private juce::AudioProcessorParameter::Listener,
@@ -109,6 +137,16 @@ public:
     void handleConnectionLost() override
     {
         juce::MessageManager::callAsync ([] { juce::MessageManager::getInstance()->stopDispatchLoop(); });
+        // Spinus has gone, or given up on the plugin: a plugin that holds the message thread (it stopped
+        // answering) never lets the line above run, and this process would stay for ever, with whatever it
+        // inherited from Spinus still open. It gets ten seconds to close in good order.
+        std::thread (
+            []
+            {
+                std::this_thread::sleep_for (std::chrono::seconds (10));
+                endThisProcess();
+            })
+            .detach();
     }
 
 private:
@@ -128,10 +166,13 @@ private:
 
         if (op == "prepare")
         {
+            finishPendingBlocks(); // none is skipped: one may hold a note-off
             stopProcessing();
             const double rate = request["rate"];
             const int block = request["block"];
             instance->setRateAndBufferSizeDetails (rate, block);
+            if (request.hasProperty ("offline"))
+                instance->setNonRealtime ((bool)request["offline"]);
             instance->prepareToPlay (rate, block);
             processed = shared->get().posted.load();
             shared->get().done.store (processed, std::memory_order_release); // nothing older is still coming
@@ -141,6 +182,23 @@ private:
         }
         if (op == "latency")
             return object ({ { "latency", instance->getLatencySamples() } });
+        if (op == "hasEditor")
+            return object ({ { "hasEditor", instance->hasEditor() } });
+        if (op == "reset")
+        {
+            // After the blocks sent before it: Spinus does not wait for a block's answer before it sends the
+            // next thing (a block is answered one block late), so the last one, with the note-offs of an
+            // export's test note, may still be waiting. Reset before it, the plugin played that note's end
+            // into the start of the export.
+            finishPendingBlocks();
+            instance->reset();
+            return object ({});
+        }
+        if (op == "offline")
+        {
+            instance->setNonRealtime ((bool)request["offline"]);
+            return object ({});
+        }
         if (op == "release")
         {
             stopProcessing();
@@ -158,6 +216,21 @@ private:
             juce::MemoryBlock state;
             state.fromBase64Encoding (request["state"].toString());
             instance->setStateInformation (state.getData(), (int)state.getSize());
+            return object ({});
+        }
+        if (op == "setValues")
+        {
+            // Settings changed while Spinus sends no blocks to play: set here, as Spinus's message thread sets
+            // them on a plugin inside it.
+            if (const auto* changes = request["changes"].getArray())
+                for (const auto& change : *changes)
+                    if (auto* p = instance->getParameters()[(int)change["index"]])
+                    {
+                        p->setValue ((float)(double)change["value"]);
+                        // Told back, after whatever the plugin said of this setting before: Spinus shows the
+                        // values in the order they were told, and ends with this one.
+                        parameterValueChanged ((int)change["index"], (float)(double)change["value"]);
+                    }
             return object ({});
         }
         if (op == "values")
@@ -210,6 +283,10 @@ private:
         instance = formats.createPluginInstance (description, 48000.0, 512, error);
         if (instance == nullptr)
             return object ({ { "error", error.isNotEmpty() ? error : juce::String ("the plugin did not load") } });
+        // As inside Spinus, where Tracktion does this for every plugin it makes: a VST3 may leave its buses off
+        // until its host turns them on (its main output too), and then has no channels and never plays.
+        instance->enableAllBuses();
+        instance->setPlayHead (&playHead);
 
         juce::Array<juce::var> parameters;
         int index = 0;
@@ -237,12 +314,24 @@ private:
                          { "producesMidi", instance->producesMidi() },
                          { "latency", instance->getLatencySamples() },
                          { "tail", instance->getTailLengthSeconds() },
-                         { "hasEditor", instance->hasEditor() },
                          { "process", (juce::int64)currentProcessId() },
                          { "parameters", parameters } });
     }
 
     //==============================================================================
+    /** Lets the audio thread finish the blocks Spinus has sent, for a second at most (while Spinus plays live,
+        more keep coming). Message thread. */
+    void finishPendingBlocks()
+    {
+        if (shared == nullptr || ! isThreadRunning())
+            return;
+        const auto& s = shared->get();
+        const auto start = juce::Time::getMillisecondCounter();
+        while (s.done.load (std::memory_order_acquire) != s.posted.load (std::memory_order_acquire) &&
+               juce::Time::getMillisecondCounter() - start < 1000)
+            juce::Thread::sleep (1);
+    }
+
     void stopProcessing()
     {
         signalThreadShouldExit();
@@ -267,9 +356,15 @@ private:
             while (! threadShouldExit() && processed != s.posted.load (std::memory_order_acquire))
             {
                 auto& slot = s.slots[processed % slotCount];
+                if (slot.reset != 0)
+                    instance->reset();
+                playHead.set (slot);
                 for (int i = 0; i < slot.numChanges; ++i)
                     if (auto* p = params[slot.changes[i].index])
+                    {
                         p->setValue (slot.changes[i].value);
+                        tellBack (slot.changes[i].index, slot.changes[i].value);
+                    }
 
                 midi.clear();
                 for (int i = 0; i < slot.numMidi; ++i)
@@ -308,6 +403,21 @@ private:
         s.ringWrite.store (write + 1, std::memory_order_release);
     }
 
+    /** A value Spinus sent with a block, told back in its turn (see setValues) unless the message thread is
+        telling something right now: this thread does not wait for it. */
+    void tellBack (int index, float value)
+    {
+        const std::unique_lock lock (ringLock, std::try_to_lock);
+        if (! lock.owns_lock())
+            return;
+        auto& s = shared->get();
+        const auto write = s.ringWrite.load (std::memory_order_relaxed);
+        if (write - s.ringRead.load (std::memory_order_acquire) >= (uint32_t)ringSize)
+            return;
+        s.ring[write % ringSize] = { index, value };
+        s.ringWrite.store (write + 1, std::memory_order_release);
+    }
+
     void parameterGestureChanged (int index, bool starting) override
     {
         send (object ({ { "op", "gesture" }, { "index", index }, { "begin", starting } }));
@@ -322,6 +432,7 @@ private:
     }
 
     juce::AudioPluginFormatManager formats;
+    BlockPlayHead playHead; // outlives the instance that asks it
     std::unique_ptr<juce::AudioPluginInstance> instance;
     std::unique_ptr<SharedMemory> shared;
     std::unique_ptr<EditorHolder> editor;

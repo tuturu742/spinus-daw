@@ -106,7 +106,32 @@ These work with Spinus's AI off too:
 - `read_clip`: one clip's settings. For an audio clip that's its file, offset, gain, pitch, speed, fades and
   stretch mode; for an automation clip, its points. Launcher clips work too.
 - `device_settings`: an instrument's or effect's settings with the values it shows now ("-6 dB", "220 ms"),
-  and the ends of each one's range. The agent can look for some by name ("cutoff").
+  and the ends of each one's range. The agent can look for some by name ("cutoff"). For a plugin it also says
+  whether the plugin runs in a process of its own (`ownProcess`).
+
+## When a plugin stops answering
+
+A plugin [in a separate process](plugins.md#when-a-plugin-stops-answering) that stops answering (or crashes)
+is switched off after a limited wait, and the agent is told instead of waiting for ever:
+
+- The tool that was waiting for the plugin fails with what happened, for example "<plugin> stopped
+  answering, so Spinus switched it off: as an instrument it is silent, as an effect it lets the sound
+  through. The song keeps its settings. Reload starts it again."
+- Whatever tool the agent called, its answer ends with a **Plugin problem** line for each plugin that
+  stopped, was left out because it did not answer while it loaded, or is waiting in a window of its own, with
+  the device's id. `song_summary` lists them under `problems` until they are reloaded.
+- `reload_device` starts a device's plugin again with the settings the song has for it. It isn't an undo
+  step: the song doesn't change. With `ownProcess` (true or false) it also moves that plugin into a process of
+  its own, or back inside Spinus, from now on and in every song, as **Run in a separate process** in the
+  plugin's menu does.
+- A plugin that asks something in a window of its own is not ended while that window shows. The agent's call
+  comes back after the usual wait and says the plugin is waiting in a window of its own: answer that window,
+  and the agent can go on. (While a plugin **loads**, Spinus can't leave it waiting: after 60 seconds it is
+  left out, and the agent is told to have you add it in Spinus's window.)
+
+A Windows plugin that runs **inside** Spinus and stops answering still freezes Spinus, and the agent with it.
+Before you leave an agent working with Windows plugins, switch them to a separate process, or let the agent do
+it with `reload_device`. See [Windows plugins](windows-plugins.md#when-a-windows-plugin-stops-answering).
 
 ## Your analyzed songs
 

@@ -4,6 +4,7 @@
 
 #include <functional>
 #include <map>
+#include <set>
 
 namespace spinus
 {
@@ -60,6 +61,19 @@ juce::Result loadSounds (Session&, const juce::String& action, const juce::var& 
 
 /** The Drum Machine's kits by name: the Spinus Synth Kit and the starter pack's. */
 juce::StringArray kitNames();
+
+/** The devices' problems that are new since the last look (Session::getDeviceProblems): a plugin that stopped
+    answering or working in its own process and was switched off, one that waits in a window of its own, one that
+    could not be loaded. Each as "device <id>: <what happened>", once, and again if it happens again after a
+    reload. */
+class DeviceProblemNews
+{
+public:
+    juce::StringArray take (const Session&);
+
+private:
+    std::set<juce::String> told;
+};
 
 /** What the open project holds, for --check: tempo, key, length, channels, inserts (effects, sends,
     sidechains), patterns, lanes, clips, markers, and what is missing here (devices, audio files) under

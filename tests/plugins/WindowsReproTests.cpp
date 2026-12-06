@@ -8,6 +8,7 @@
 #include "commands/CommandRegistry.h"
 #include "engine/EngineHost.h"
 #include "plugins/SandboxList.h"
+#include "plugins/sandbox/SandboxProtocol.h"
 #include "plugins/windows/WindowsPlugins.h"
 #include "project/ProjectFiles.h"
 #include "session/Session.h"
@@ -249,4 +250,96 @@ TEST_CASE ("Windows repro: add a bridged instrument to an empty project while st
     }
     report (runner, "stopped adds");
     runner.stop();
+}
+
+namespace
+{
+/** CPU time used so far by this process and the processes it started (a plugin's Wine side, the plugin host),
+    from /proc. */
+double cpuSeconds()
+{
+    auto of = [] (int64_t process)
+    {
+        const auto stat = juce::File ("/proc/" + juce::String (process) + "/stat").loadFileAsString();
+        const auto fields =
+            juce::StringArray::fromTokens (stat.fromLastOccurrenceOf (")", false, false).trim(), " ", "");
+        return fields.size() > 13 ? (double)(fields[11].getLargeIntValue() + fields[12].getLargeIntValue()) / 100.0
+                                  : 0.0;
+    };
+    const auto self = plugins::sandbox::currentProcessId();
+    double total = of (self);
+    for (auto process : plugins::sandbox::processesStartedBy (self))
+        total += of (process);
+    return total;
+}
+} // namespace
+
+TEST_CASE ("Windows repro: a bridged instrument inside Spinus and in its own process: settings and live cost",
+           "[.windows-repro]")
+{
+    Fixture f;
+    const auto pluginFile = env ("SPINUS_REPRO_PLUGIN").isNotEmpty() ? env ("SPINUS_REPRO_PLUGIN") : "ABP.vst3";
+    f.scan ({ pluginFile });
+    REQUIRE (! f.descriptions.isEmpty());
+    const auto& d = f.descriptions.getReference (0);
+    bool separately = false;
+    auto* devices = dynamic_cast<engine::DefaultDeviceFactory*> (&f.session->getDeviceFactory());
+    REQUIRE (devices != nullptr);
+    devices->setRunSeparately ([&separately] (const juce::PluginDescription&) { return separately; });
+
+    const auto added =
+        f.run ("channel.add",
+               R"({"name": "Part", "instrument": {"kind": "plugin", "plugin": {"format": "VST3", "name": )" +
+                   juce::JSON::toString (d.name) + R"(, "manufacturer": )" + juce::JSON::toString (d.manufacturerName) +
+                   R"(, "fileOrIdentifier": )" + juce::JSON::toString (d.fileOrIdentifier) + R"(}}})");
+    const model::DeviceId device { (uint32_t)(int)added["device"] };
+    const auto pattern = f.run ("pattern.add", R"({"name": "P", "length": 15360})")["pattern"].toString();
+    juce::String notes;
+    for (int i = 0; i < 32; ++i)
+        notes << (i > 0 ? "," : "") << R"({"start": )" << i * 480 << R"(, "length": 400, "pitch": )" << 40 + i % 5
+              << R"(, "velocity": 0.8})";
+    f.run ("pattern.setNotes", R"({"pattern": )" + pattern + R"(, "channel": )" + added["channel"].toString() +
+                                   R"(, "notes": [)" + notes + "]}");
+    const auto lane = f.run ("lane.add", "{}")["lane"].toString();
+    f.run ("clip.addPattern", R"({"lane": )" + lane + R"(, "pattern": )" + pattern + R"(, "start": 0})");
+
+    std::vector<Session::ParameterText> texts[2];
+    for (int mode = 0; mode < 2; ++mode)
+    {
+        separately = mode == 1;
+        f.session->reloadDevice (device);
+        REQUIRE (f.session->runsSeparately (device) == separately);
+        texts[mode] = f.session->getDeviceParameterTexts (device);
+        std::cerr << (separately ? "own process: " : "inside: ") << texts[mode].size() << " settings\n";
+
+        test::RealtimeRunner runner (f.host.getEngine(), { .outputChannels = 2, .maxSeconds = 60.0 });
+        runner.start();
+        runner.runUntil (3.0); // its sounds load
+        f.session->play();
+        const auto cpu0 = cpuSeconds();
+        runner.runUntil (runner.getSecondsProcessed() + 16.0);
+        std::cerr << "  CPU for 16 s of playing, this process and the ones it started: " << cpuSeconds() - cpu0
+                  << " s\n";
+        f.session->stop();
+        report (runner, separately ? "own process" : "inside");
+        runner.stop();
+        CHECK (f.session->getDeviceProblem (device).isEmpty());
+    }
+
+    REQUIRE (texts[0].size() == texts[1].size());
+    REQUIRE (! texts[0].empty());
+    int different = 0;
+    for (size_t i = 0; i < texts[0].size(); ++i)
+    {
+        const auto& a = texts[0][i];
+        const auto& b = texts[1][i];
+        if (a.id != b.id || a.name != b.name || a.text != b.text || a.low != b.low || a.high != b.high)
+        {
+            ++different;
+            std::cerr << "  differs: " << a.id << " " << a.name << " [" << a.text << " | " << a.low << " | " << a.high
+                      << "] own process: " << b.id << " " << b.name << " [" << b.text << " | " << b.low << " | "
+                      << b.high << "]\n";
+        }
+    }
+    CHECK (different == 0);
 }

@@ -98,6 +98,10 @@ public:
         Returns how many windows it activated. No display: returns 0. */
     int bringToFront();
 
+    /** True while Wine shows a top-level window of a process that `ownProcess` started: a plugin asking
+        something in a window of its own. Only looks: nothing is activated or renamed. No display: false. */
+    bool hasWindows();
+
     /** Ends the wait: Spinus's window titles back as they were (unless changed since), connection closed. */
     void finish();
 

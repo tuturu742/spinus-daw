@@ -450,6 +450,19 @@ struct WineWindows::Impl
         return activated;
     }
 
+    bool hasWindows()
+    {
+        if (! open())
+            return false;
+        const auto windows = topLevelWindows();
+        return std::any_of (windows.begin(), windows.end(),
+                            [this] (::Window w)
+                            {
+                                const auto pid = pidOf (w);
+                                return pid > 0 && pid != ownProcess && isWineWindow (w) && isOurs (pid);
+                            });
+    }
+
     void finish()
     {
         if (display != nullptr)
@@ -481,6 +494,7 @@ struct WineWindows::Impl
 {
     explicit Impl (int) {}
     int bringToFront() { return 0; }
+    bool hasWindows() { return false; }
     void finish() {}
 };
 
@@ -489,6 +503,7 @@ struct WineWindows::Impl
 WineWindows::WineWindows (int ownProcess) : impl (std::make_unique<Impl> (ownProcess)) {}
 WineWindows::~WineWindows() { impl->finish(); }
 int WineWindows::bringToFront() { return impl->bringToFront(); }
+bool WineWindows::hasWindows() { return impl->hasWindows(); }
 void WineWindows::finish() { impl->finish(); }
 
 } // namespace spinus::plugins

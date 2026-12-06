@@ -20,6 +20,10 @@ using PluginForText = std::function<std::shared_ptr<juce::AudioProcessor> (const
 /** The Session that runs commands gives its plugins (message thread). The last one set is used; an owner
     clears only its own. Without one (a command history on its own), such text is refused: values only. */
 void setPluginForText (const void* owner, PluginForText);
+/** Why the plugin of a device the lookup gave nothing for could not be loaded, as a sentence for the user (it
+    did not answer while it loaded, say); empty when the owner does not know. Set after setPluginForText, and
+    cleared with it. */
+void setPluginForTextProblem (const void* owner, std::function<juce::String (const model::Device&)>);
 void clearPluginForText (const void* owner);
 
 /** How device.loadPreset loads a plugin's preset (any instrument or effect but 3x Osc, whose presets are its

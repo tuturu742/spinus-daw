@@ -3,13 +3,18 @@
 #if JUCE_WINDOWS
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+
+#include <tlhelp32.h>
 #else
 #include <cerrno>
+#include <csignal>
 #include <ctime>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
+
+#include <map>
 
 namespace spinus::plugins::sandbox
 {
@@ -221,6 +226,107 @@ int64_t currentProcessId() noexcept { return (int64_t)getpid(); }
 ProcessWatch::ProcessWatch (int64_t) {}
 bool ProcessWatch::hasEnded() const noexcept { return false; }
 
+#endif
+
+namespace
+{
+/** Every process started by `processId` and by those, parents before children, given each process's parent. */
+std::vector<int64_t> startedBy (const std::multimap<int64_t, int64_t>& children, int64_t processId)
+{
+    std::vector<int64_t> result;
+    if (processId <= 1)
+        return result;
+    std::vector<int64_t> todo { processId };
+    for (size_t i = 0; i < todo.size() && todo.size() < 4096; ++i)
+    {
+        const auto [first, last] = children.equal_range (todo[i]);
+        for (auto it = first; it != last; ++it)
+        {
+            result.push_back (it->second);
+            todo.push_back (it->second);
+        }
+    }
+    return result;
+}
+} // namespace
+
+#if JUCE_LINUX
+std::vector<int64_t> processesStartedBy (int64_t processId)
+{
+    // Every process's parent, from /proc/<pid>/stat: "pid (name) state ppid ..."; the name may hold spaces and
+    // brackets.
+    std::multimap<int64_t, int64_t> children;
+    for (const auto& entry :
+         juce::RangedDirectoryIterator (juce::File ("/proc"), false, "*", juce::File::findDirectories))
+    {
+        const auto name = entry.getFile().getFileName();
+        if (! name.containsOnly ("0123456789"))
+            continue;
+        const auto stat = entry.getFile().getChildFile ("stat").loadFileAsString();
+        const auto fields =
+            juce::StringArray::fromTokens (stat.fromLastOccurrenceOf (")", false, false).trim(), " ", "");
+        if (fields.size() >= 2)
+            children.emplace (fields[1].getLargeIntValue(), name.getLargeIntValue());
+    }
+    return startedBy (children, processId);
+}
+
+void endProcessTree (int64_t processId, bool andItself)
+{
+    if (processId <= 1 || processId == (int64_t)getpid())
+        return;
+    // Its own first, so a host that notices its children going cannot start them again; then theirs. One that
+    // is stopped (SIGSTOP) or deadlocked ends too: SIGKILL needs no cooperation.
+    const auto started = processesStartedBy (processId);
+    if (andItself)
+        ::kill ((pid_t)processId, SIGKILL);
+    for (auto child : started)
+        ::kill ((pid_t)child, SIGKILL);
+}
+
+void endThisProcess() noexcept { _exit (1); }
+#elif JUCE_WINDOWS
+std::vector<int64_t> processesStartedBy (int64_t processId)
+{
+    // Every process's parent, from a snapshot of the processes there are now.
+    std::multimap<int64_t, int64_t> children;
+    auto* snapshot = CreateToolhelp32Snapshot (TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE)
+        return {};
+    PROCESSENTRY32W entry {};
+    entry.dwSize = sizeof (entry);
+    if (Process32FirstW (snapshot, &entry) != FALSE)
+    {
+        do
+        {
+            if (entry.th32ProcessID != 0 && entry.th32ProcessID != entry.th32ParentProcessID)
+                children.emplace ((int64_t)entry.th32ParentProcessID, (int64_t)entry.th32ProcessID);
+        } while (Process32NextW (snapshot, &entry) != FALSE);
+    }
+    CloseHandle (snapshot);
+    return startedBy (children, processId);
+}
+
+void endProcessTree (int64_t processId, bool andItself)
+{
+    // Only the process itself: a plugin's process starts none of its own here (no Wine side), and Windows
+    // keeps a parent's number in its children after the parent has gone and the number is used again, so
+    // "started by" could name a stranger's processes. Ended without its cooperation (a process whose message
+    // thread a plugin holds never reads the connection's request to end).
+    if (! andItself || processId <= 0 || processId == (int64_t)GetCurrentProcessId())
+        return;
+    if (auto* process = OpenProcess (PROCESS_TERMINATE, FALSE, (DWORD)processId))
+    {
+        TerminateProcess (process, 1);
+        CloseHandle (process);
+    }
+}
+
+void endThisProcess() noexcept { TerminateProcess (GetCurrentProcess(), 1); }
+#else
+std::vector<int64_t> processesStartedBy (int64_t) { return {}; }
+void endProcessTree (int64_t, bool) {}
+void endThisProcess() noexcept { _exit (1); }
 #endif
 
 } // namespace spinus::plugins::sandbox

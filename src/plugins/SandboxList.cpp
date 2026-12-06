@@ -10,16 +10,28 @@ SandboxList::SandboxList (juce::File f) : file (std::move (f))
         for (auto& p : *list)
             if (p["key"].toString().isNotEmpty())
                 names[p["key"].toString()] = p["name"].toString();
+    if (auto* list = json["inside"].getArray())
+        for (auto& p : *list)
+            if (p["key"].toString().isNotEmpty() && ! contains (p["key"].toString()))
+                inside[p["key"].toString()] = p["name"].toString();
+}
+
+bool SandboxList::windowsPluginsSeparately()
+{
+    const auto asked = juce::SystemStats::getEnvironmentVariable ("SPINUS_WINDOWS_PLUGINS_SEPARATE", {});
+    if (asked.isNotEmpty())
+        return asked.getIntValue() != 0;
+    return false; // an owner decision (DESIGN.md §10.3): a block of delay for every Windows plugin played live
 }
 
 void SandboxList::set (const juce::String& key, bool runSeparately, const juce::String& name)
 {
-    if (runSeparately == contains (key))
+    if (runSeparately ? contains (key) : (isKeptInside (key) && ! contains (key)))
         return;
-    if (runSeparately)
-        names[key] = name;
-    else
-        names.erase (key);
+    auto& chosen = runSeparately ? names : inside;
+    auto& other = runSeparately ? inside : names;
+    chosen[key] = name;
+    other.erase (key);
     save();
 }
 
@@ -30,16 +42,22 @@ std::vector<std::pair<juce::String, juce::String>> SandboxList::getPlugins() con
 
 void SandboxList::save() const
 {
-    juce::Array<juce::var> list;
-    for (auto& [key, name] : names)
+    const auto listOf = [] (const std::map<juce::String, juce::String>& plugins)
     {
-        auto* o = new juce::DynamicObject();
-        o->setProperty ("key", key);
-        o->setProperty ("name", name);
-        list.add (juce::var (o));
-    }
+        juce::Array<juce::var> list;
+        for (auto& [key, name] : plugins)
+        {
+            auto* o = new juce::DynamicObject();
+            o->setProperty ("key", key);
+            o->setProperty ("name", name);
+            list.add (juce::var (o));
+        }
+        return list;
+    };
     auto* root = new juce::DynamicObject();
-    root->setProperty ("plugins", list);
+    root->setProperty ("plugins", listOf (names));
+    if (! inside.empty())
+        root->setProperty ("inside", listOf (inside));
     file.getParentDirectory().createDirectory();
     file.replaceWithText (juce::JSON::toString (juce::var (root)));
 }

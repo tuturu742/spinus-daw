@@ -3,6 +3,9 @@
 #include "plugins/clap/ClapPluginFormat.h"
 #include "plugins/sandbox/SandboxPluginFormat.h"
 
+#include "plugins/sandbox/SandboxProtocol.h"
+
+#include <cstdlib>
 #include <thread>
 
 using namespace spinus::plugins;
@@ -80,6 +83,54 @@ struct Fixture
     SandboxPluginFormat format;
     int64_t phase = 0;
 };
+
+/** An environment variable for the plugin's process (the test plugin reads it), for as long as this lives. */
+struct ScopedEnvironment
+{
+    ScopedEnvironment (const char* n, const char* value) : name (n) { set (value); }
+    ~ScopedEnvironment() { set (""); }
+    ScopedEnvironment (const ScopedEnvironment&) = delete;
+    ScopedEnvironment& operator= (const ScopedEnvironment&) = delete;
+
+    void set (const char* value) const
+    {
+#if JUCE_WINDOWS
+        _putenv_s (name, value);
+#else
+        setenv (name, value, 1); // NOLINT(concurrency-mt-unsafe): the tests' only thread that touches it
+#endif
+    }
+    const char* name;
+};
+
+/** Short waits for a plugin's process, and (tests set it) whether it shows a window of its own. */
+struct ShortPatience
+{
+    ShortPatience()
+    {
+        auto& p = SandboxPluginFormat::patience();
+        p.load = 1500;
+        p.state = p.prepare = p.answer = 700;
+        p.afterWindow = 500;
+    }
+    ~ShortPatience()
+    {
+        SandboxPluginFormat::patience() = saved;
+        SandboxPluginFormat::ownWindowLook() = nullptr;
+    }
+    ShortPatience (const ShortPatience&) = delete;
+    ShortPatience& operator= (const ShortPatience&) = delete;
+
+    sandbox::Patience saved = SandboxPluginFormat::patience();
+};
+
+/** How long `work` took, in milliseconds. */
+int timed (const std::function<void()>& work)
+{
+    const auto start = juce::Time::getMillisecondCounterHiRes();
+    work();
+    return (int)(juce::Time::getMillisecondCounterHiRes() - start);
+}
 
 bool waitFor (const std::function<bool()>& done, int ms = 5000)
 {
@@ -280,4 +331,275 @@ TEST_CASE ("A separated plugin's window shows inside a Spinus window", "[plugins
     }
     editor = nullptr;
     juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+}
+
+//==============================================================================
+// A plugin that goes silent on its main thread, as a Windows plugin does whose Wine side died or deadlocked:
+// inside Spinus that froze Spinus for good; in its own process each wait ends.
+
+TEST_CASE ("A plugin in its own process that stops answering a call is switched off after one wait",
+           "[plugins][sandbox][silent]")
+{
+    const ShortPatience patience;
+    Fixture f;
+    auto sandboxed = [] (juce::AudioPluginInstance& i) { return dynamic_cast<sandbox::SandboxedInstance*> (&i); };
+    const ScopedEnvironment silent ("SPINUS_CRASH_TEST_TEXT", "silent");
+    auto instance = f.load();
+#if JUCE_LINUX
+    const auto started = sandbox::processesStartedBy (sandbox::currentProcessId());
+    REQUIRE (! started.empty());
+#endif
+    CHECK (sandbox::problemOf (*instance).isEmpty());
+
+    // The first call waits, once: no text comes, so the plain number stands for it.
+    juce::String text;
+    const auto first = timed ([&] { text = instance->getParameters()[0]->getText (0.5f, 100); });
+    CHECK (text == "0.50");
+    CHECK (first >= 600);
+    CHECK (first < 4000);
+    CHECK (sandboxed (*instance)->getFailure() == Failure::hung);
+    CHECK_FALSE (sandboxed (*instance)->isWaitingInOwnWindow());
+    CHECK (sandbox::problemOf (*instance).contains ("Crash Test stopped answering, so Spinus switched it off"));
+    CHECK (sandbox::problemOf (*instance).contains ("Reload"));
+
+    // Every later call comes back at once, whatever it asks.
+    juce::MemoryBlock state;
+    const auto later = timed (
+        [&]
+        {
+            for (auto* parameter : instance->getParameters())
+                parameter->getText (0.25f, 100);
+            instance->getStateInformation (state);
+            instance->prepareToPlay (48000.0, Fixture::block);
+            instance->releaseResources();
+        });
+    CHECK (later < 300);
+
+    // Switched off: as an effect it lets its input through.
+    instance->prepareToPlay (48000.0, Fixture::block);
+    const auto out = f.play (*instance, 4, false);
+    CHECK (std::abs (Fixture::peak (out, 0, out.size()) - 0.5f) < 0.01f);
+
+#if JUCE_LINUX
+    // Its process was ended, not left waiting.
+    CHECK (waitFor (
+        [&]
+        {
+            const auto now = sandbox::processesStartedBy (sandbox::currentProcessId());
+            return std::none_of (started.begin(), started.end(),
+                                 [&] (auto process)
+                                 {
+                                     return std::find (now.begin(), now.end(), process) != now.end() &&
+                                            juce::File ("/proc/" + juce::String (process) + "/stat")
+                                                    .loadFileAsString()
+                                                    .fromLastOccurrenceOf (")", false, false)
+                                                    .trim()[0] != 'Z';
+                                 });
+        }));
+#endif
+}
+
+TEST_CASE ("A plugin that does not answer while it loads in its own process is left out, until asked for again",
+           "[plugins][sandbox][silent]")
+{
+    const ShortPatience patience;
+    Fixture f;
+    const auto description = SandboxPluginFormat::describe (f.real);
+    juce::String error;
+    {
+        const ScopedEnvironment silent ("SPINUS_CRASH_TEST_LOAD", "silent");
+        std::unique_ptr<juce::AudioPluginInstance> instance;
+        const auto first =
+            timed ([&] { instance = f.format.createInstanceFromDescription (description, 48000.0, 256, error); });
+        CHECK (instance == nullptr);
+        CHECK (first >= 1400);
+        // A slow machine (CI on Windows took 6.6 s) still shows the wait is bounded: the real limit is 60 s.
+        CHECK (first < 20000);
+        CHECK (error.contains ("Crash Test did not answer while it loaded"));
+        CHECK (error.contains ("left it out"));
+        CHECK (error.contains ("Reload"));
+        CHECK (f.format.hasGivenUpOn (f.real));
+    }
+
+    // Not tried again by itself (every change to a song asks for its missing plugins): the same answer, at once,
+    // though the plugin would load now.
+    juce::String again;
+    std::unique_ptr<juce::AudioPluginInstance> instance;
+    const auto second =
+        timed ([&] { instance = f.format.createInstanceFromDescription (description, 48000.0, 256, again); });
+    CHECK (instance == nullptr);
+    CHECK (second < 300);
+    CHECK (again == error);
+
+    // Reload asks for it.
+    f.format.tryAgain (f.real);
+    CHECK_FALSE (f.format.hasGivenUpOn (f.real));
+    instance = f.load();
+    CHECK (instance->getParameters()[0]->getText (0.5f, 100) == "50 %");
+}
+
+TEST_CASE ("A plugin in its own process that shows a window of its own is waited for while a person can answer",
+           "[plugins][sandbox][silent]")
+{
+    const ShortPatience patience;
+    Fixture f;
+    auto sandboxed = [] (juce::AudioPluginInstance& i) { return dynamic_cast<sandbox::SandboxedInstance*> (&i); };
+
+    SECTION ("the user's own call waits until the plugin answers")
+    {
+        SandboxPluginFormat::ownWindowLook() = [] (juce::int64) { return true; };
+        const ScopedEnvironment slow ("SPINUS_CRASH_TEST_TEXT", "slow"); // two seconds: longer than the wait
+        auto instance = f.load();
+        juce::String text;
+        const auto took = timed ([&] { text = instance->getParameters()[0]->getText (0.5f, 100); });
+        CHECK (text == "50 %");
+        CHECK (took >= 1800);
+        CHECK (sandboxed (*instance)->getFailure() == Failure::none);
+        CHECK (sandbox::problemOf (*instance).isEmpty());
+    }
+
+    SECTION ("an agent's call comes back and says so, and the plugin is left alone")
+    {
+        SandboxPluginFormat::ownWindowLook() = [] (juce::int64) { return true; };
+        const ScopedEnvironment slow ("SPINUS_CRASH_TEST_TEXT", "slow");
+        auto instance = f.load();
+        juce::String text;
+        int took = 0;
+        {
+            const sandbox::ScopedUnattended unattended;
+            CHECK (sandbox::ScopedUnattended::isActive());
+            took = timed ([&] { text = instance->getParameters()[0]->getText (0.5f, 100); });
+        }
+        CHECK_FALSE (sandbox::ScopedUnattended::isActive());
+        CHECK (text == "0.50");
+        CHECK (took >= 600);
+        CHECK (took < 1700);
+        CHECK (sandboxed (*instance)->getFailure() == Failure::none);
+        CHECK (sandboxed (*instance)->isWaitingInOwnWindow());
+        CHECK (sandbox::problemOf (*instance).contains ("Crash Test is waiting in a window of its own"));
+        // Until it answers, calls come back at once.
+        CHECK (timed ([&] { instance->getParameters()[0]->getText (0.25f, 100); }) < 300);
+
+        // Its window answered, the plugin comes back by itself and works as before.
+        CHECK (waitFor ([&] { return ! sandboxed (*instance)->isWaitingInOwnWindow(); }));
+        CHECK (sandboxed (*instance)->getFailure() == Failure::none);
+        CHECK (sandbox::problemOf (*instance).isEmpty());
+        CHECK (instance->getParameters()[0]->getText (0.25f, 100) == "25 %");
+    }
+
+    SECTION ("once the window has closed and no answer comes, the plugin is given up on")
+    {
+        const auto closesAt = juce::Time::getMillisecondCounter() + 60000;
+        auto closes = std::make_shared<std::atomic<juce::uint32>> (closesAt);
+        SandboxPluginFormat::ownWindowLook() = [closes] (juce::int64)
+        { return (juce::int32)(closes->load() - juce::Time::getMillisecondCounter()) > 0; };
+        const ScopedEnvironment silent ("SPINUS_CRASH_TEST_TEXT", "silent");
+        auto instance = f.load();
+        closes->store (juce::Time::getMillisecondCounter() + 1500); // the window stays for a second and a half
+        const auto took = timed ([&] { instance->getParameters()[0]->getText (0.5f, 100); });
+        CHECK (took >= 1500); // while the window showed, then the wait after it was last seen
+        CHECK (took < 6000);
+        CHECK (sandboxed (*instance)->getFailure() == Failure::hung);
+    }
+}
+
+//==============================================================================
+namespace
+{
+/** A song at 137 BPM, playing, a given number of beats in. */
+struct TestPlayHead final : juce::AudioPlayHead
+{
+    juce::Optional<PositionInfo> getPosition() const override
+    {
+        PositionInfo info;
+        info.setBpm (137.0);
+        info.setIsPlaying (playing);
+        info.setPpqPosition (beats);
+        info.setTimeInSamples ((int64_t)(beats * 60.0 / 137.0 * 48000.0));
+        info.setTimeSignature (juce::AudioPlayHead::TimeSignature { 3, 4 });
+        return info;
+    }
+    bool playing = true;
+    double beats = 0.0;
+};
+} // namespace
+
+TEST_CASE ("A plugin in its own process is told where the song is and how fast", "[plugins][sandbox]")
+{
+    // Without it a plugin's tempo-synced parts stay off: a sampled guitar's echo did, so its notes ended
+    // 13 dB quieter in a separate process than inside Spinus.
+    const ScopedEnvironment transport ("SPINUS_CRASH_TEST_PLAYS", "transport");
+    Fixture f;
+    auto instance = f.load();
+    instance->setNonRealtime (true);
+    instance->prepareToPlay (48000.0, Fixture::block);
+
+    juce::AudioBuffer<float> buffer (2, Fixture::block);
+    juce::MidiBuffer midi;
+    const auto playBlocks = [&] (int blocks)
+    {
+        for (int b = 0; b < blocks; ++b)
+        {
+            buffer.clear();
+            instance->processBlock (buffer, midi);
+        }
+        return std::pair { buffer.getSample (0, Fixture::block - 1), buffer.getSample (1, Fixture::block - 1) };
+    };
+
+    // No play head: the plugin is told nothing.
+    CHECK (std::abs (playBlocks (4).first) < 1.0e-9f);
+
+    TestPlayHead head;
+    head.beats = 12.5;
+    instance->setPlayHead (&head);
+    auto heard = playBlocks (4);
+    CHECK (std::abs (heard.first - 0.137f) < 1.0e-6f);   // the tempo, playing
+    CHECK (std::abs (heard.second - 0.0125f) < 1.0e-6f); // where the song is
+
+    // Each block carries the position of its own start (answers come one block late).
+    head.beats = 40.0;
+    playBlocks (1);
+    head.beats = 41.0;
+    heard = playBlocks (1);
+    CHECK (std::abs (heard.second - 0.040f) < 1.0e-6f);
+    heard = playBlocks (1);
+    CHECK (std::abs (heard.second - 0.041f) < 1.0e-6f);
+
+    head.playing = false;
+    CHECK (std::abs (playBlocks (4).first - 0.0685f) < 1.0e-6f); // stopped
+    instance->setPlayHead (nullptr);
+}
+
+TEST_CASE ("A setting changed while a plugin in its own process plays nothing is in its state and its texts",
+           "[plugins][sandbox]")
+{
+    // Changes travel with the blocks a plugin plays. With nothing playing (a script, a song being put together)
+    // they never arrived: the song was saved with the plugin's state as it was before them.
+    Fixture f;
+    auto instance = f.load();
+    instance->getParameters()[0]->setValue (0.25f); // Gain, never played
+    juce::MemoryBlock state;
+    instance->getStateInformation (state);
+
+    auto second = f.load();
+    second->setStateInformation (state.getData(), (int)state.getSize());
+    CHECK (std::abs (second->getParameters()[0]->getValue() - 0.25f) < 1.0e-6f);
+
+    // Set again right after a state was loaded: what the plugin tells of its values for that state (a moment
+    // later, as some do for a preset) does not take the newer value's place.
+    second->getParameters()[0]->setValue (0.75f);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    CHECK (std::abs (second->getParameters()[0]->getValue() - 0.75f) < 1.0e-6f);
+    second->getStateInformation (state);
+    auto third = f.load();
+    third->setStateInformation (state.getData(), (int)state.getSize());
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (300);
+    CHECK (std::abs (third->getParameters()[0]->getValue() - 0.75f) < 1.0e-6f);
+    second->getParameters()[0]->setValue (0.25f);
+
+    // And it plays with it.
+    second->setNonRealtime (true);
+    second->prepareToPlay (48000.0, Fixture::block);
+    const auto out = f.play (*second, 8, false);
+    CHECK (std::abs (Fixture::peak (out, (size_t)Fixture::block * 2, (size_t)Fixture::block * 8) - 0.125f) < 0.01f);
 }

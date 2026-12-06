@@ -120,6 +120,11 @@ off or making a new token. Several agents can be connected at once, each in its 
 - `find_sounds`: searches the sound index (the presets of the user's instruments and the samples in their
   folders) by words and `role`; each result names the instrument to add and the preset to load, or the file
   for `load_sounds`. Search several times with different words before choosing a sound.
+- `reload_device` (`{"device": 6}`): starts a device's plugin again with the settings the song has for it,
+  after Spinus switched it off (it stopped answering or crashed) or left it out (it did not answer while it
+  loaded). Not an undo step. With `"ownProcess": true` (or `false`) it also moves that plugin into a process
+  of its own (or back inside Spinus) from now on, in every song; `device_settings` shows where a plugin runs
+  (`ownProcess`).
 - `undo_last`: undoes your last change, if nothing newer came after it.
 - `what_changed`: what the user (or another agent) changed or undid since you last looked, and whether they
   opened another project.
@@ -271,6 +276,17 @@ Make it look like a song a person built in Spinus, so the user can find their wa
   it, to another `index`. Leave nothing soloed when you hand the song back, unless the user asked.
 
 ## Facts that are easy to get wrong
+
+- **Windows plugins can stop answering.** A Windows plugin (its file is under `windows/bridged/`) runs in
+  Wine beside Spinus, and sometimes never answers again. Inside Spinus that freezes Spinus for good: your
+  call never comes back and the user loses unsaved work. In a process of its own, Spinus waits a limited
+  time (60 s to load, 30 s for its state, 10 s for a setting's text), switches the plugin off and tells you:
+  the tool fails with "<plugin> stopped answering, so Spinus switched it off...", and every tool's answer
+  ends with a `Plugin problem: device <id>: ...` line. So right after you add a Windows plugin, call
+  `reload_device` with `"ownProcess": true` for it (once per plugin: Spinus remembers it), unless the user
+  plays it live and minds one audio block of delay. When a plugin was switched off or left out, call
+  `reload_device` for that device and go on; if it fails again, tell the user and carry on without it. A
+  plugin "waiting in a window of its own" needs the user: ask them to answer that window, don't reload it.
 
 - **Time:** 960 ticks per quarter note, so a 4/4 bar is 3840. Notes are MIDI numbers; the Piano Roll's C5 is 60.
 - **Devices:** a device is `{"kind": "stock", "stockType": "spinus.3x-osc"}`. Spinus's own include

@@ -1046,6 +1046,11 @@ private:
         if (device.kind == model::Device::Kind::plugin && mixer.session.getSandboxList() != nullptr)
         {
             const bool separate = mixer.session.runsSeparately (device.id);
+            // Switched off because it stopped answering or working, or left out because it did not answer
+            // while it loaded.
+            if (mixer.session.getDeviceProblem (device.id).contains ("Reload"))
+                menu.addItem ("Reload the plugin (Spinus switched it off)",
+                              [this, id = device.id] { mixer.session.reloadDevice (id); });
             menu.addItem ("Run in a separate process (safe from crashes)", true, separate,
                           [this, id = device.id, separate] { mixer.session.setRunSeparately (id, ! separate); });
         }

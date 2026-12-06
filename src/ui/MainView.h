@@ -171,6 +171,9 @@ public:
         a separate process from now on. `then` runs after the answer. */
     void offerToRunSeparately (const juce::String& key, const juce::String& name, const std::function<void()>& then);
 
+    /** What the box about a plugin that stopped working (or was left out while loading) says. */
+    static juce::String getPluginFailureText (const juce::String& title, const juce::String& problem);
+
     /** A plugin running in its own process stopped working: says so and offers to reload it.
         Called when the Engine Adapter reports one. */
     void showPluginFailure (model::DeviceId);

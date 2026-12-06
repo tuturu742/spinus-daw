@@ -461,6 +461,11 @@ private:
         {
             const auto device = channel->instrument->id;
             const bool separate = rack.session.runsSeparately (device);
+            // Switched off because it stopped answering or working, or left out because it did not answer
+            // while it loaded.
+            if (rack.session.getDeviceProblem (device).contains ("Reload"))
+                menu.addItem ("Reload the plugin (Spinus switched it off)",
+                              [this, device] { rack.session.reloadDevice (device); });
             menu.addItem ("Run in a separate process (safe from crashes)", true, separate,
                           [this, device, separate] { rack.session.setRunSeparately (device, ! separate); });
         }

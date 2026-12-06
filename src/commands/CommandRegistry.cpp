@@ -13,6 +13,7 @@
 #include "model/StockDevices.h"
 #include "model/Tempo.h"
 #include "model/Validation.h"
+#include "plugins/sandbox/SandboxPluginFormat.h"
 
 #include <functional>
 #include <set>
@@ -1492,6 +1493,13 @@ std::pair<Insert*, int> findEffect (Project& p, DeviceId device)
 
 juce::String effectName (const Device& d) { return getDeviceDisplayName (d); }
 
+/** Why a device's plugin could not be loaded (setPluginForTextProblem). */
+std::function<juce::String (const Device&)>& pluginForTextProblem()
+{
+    static std::function<juce::String (const Device&)> current;
+    return current;
+}
+
 /** The Session's plugins for device.setParameters' text (setPluginForText): its owner and the lookup. */
 std::pair<const void*, PluginForText>& pluginForText()
 {
@@ -1729,8 +1737,23 @@ protected:
         else if (const auto& plugins = pluginForText(); plugins.second)
             instance = plugins.second (d);
         if (instance == nullptr)
+        {
+            // Not there because it did not answer while it loaded: that says more than "use values".
+            if (const auto& why = pluginForTextProblem(); why && ! stock)
+                if (const auto problem = why (d); problem.isNotEmpty())
+                    return juce::Result::fail (problem);
             return juce::Result::fail ("Spinus could not open " + effectName (d) +
                                        " here to read its settings as text; use 'values' (0 to 1) for it");
+        }
+        // A plugin in its own process that stopped answering (it is switched off then), or that waits in a window
+        // of its own: that is the error, before reading and after, not what its half-read texts look like.
+        const auto orProblem = [&instance] (const juce::Result& result)
+        {
+            const auto problem = plugins::sandbox::problemOf (*instance);
+            return problem.isNotEmpty() ? juce::Result::fail (problem) : result;
+        };
+        if (auto r = orProblem (juce::Result::ok()); r.failed())
+            return r;
         const engine::ParameterFinder finder (*instance);
         // By ID or name; else the one setting whose name has all the words given ("Rate" for "Modulation Rate").
         auto findSetting = [&finder, &instance] (const juce::String& key)
@@ -1799,24 +1822,24 @@ protected:
                 for (auto* each : instance->getParameters())
                     if (const auto n = each->getName (200).trim(); n.isNotEmpty() && n != "-" && names.size() < 64)
                         names.addIfNotAlreadyThere (n);
-                return juce::Result::fail (
+                return orProblem (juce::Result::fail (
                     effectName (d) + " has no setting " + quoted (key) +
-                    (names.isEmpty() ? juce::String() : " (its settings now: " + names.joinIntoString (", ") + ")"));
+                    (names.isEmpty() ? juce::String() : " (its settings now: " + names.joinIntoString (", ") + ")")));
             }
             const auto value = dsp::param::normalisedForText (*parameter, text);
             if (! value)
             {
                 const auto choices = dsp::param::choicesOf (*parameter);
-                return juce::Result::fail (
+                return orProblem (juce::Result::fail (
                     "cannot read " + quoted (text) + " for " + quoted (parameter->getName (200)) + " of " +
                     effectName (d) +
                     (choices.isEmpty()
                          ? " (it shows " + dsp::param::examplesOf (*parameter) + "; or give 'values' from 0 to 1)"
-                         : " (its choices: " + choices.joinIntoString (", ") + ")"));
+                         : " (its choices: " + choices.joinIntoString (", ") + ")")));
             }
             values[engine::getParameterId (*parameter)] = *value;
         }
-        return juce::Result::ok();
+        return orProblem (juce::Result::ok());
     }
 
     Device* find (Project& p)
@@ -5617,7 +5640,17 @@ juce::var CommandRegistry::getSchema() const
                            { "commands", juce::var (defs) } });
 }
 
-void setPluginForText (const void* owner, PluginForText lookup) { pluginForText() = { owner, std::move (lookup) }; }
+void setPluginForText (const void* owner, PluginForText lookup)
+{
+    pluginForText() = { owner, std::move (lookup) };
+    pluginForTextProblem() = {};
+}
+
+void setPluginForTextProblem (const void* owner, std::function<juce::String (const model::Device&)> why)
+{
+    if (pluginForText().first == owner)
+        pluginForTextProblem() = std::move (why);
+}
 
 void setPresetLoader (const void* owner, PresetLoader loader) { presetLoader() = { owner, std::move (loader) }; }
 
@@ -5630,7 +5663,10 @@ void clearPresetLoader (const void* owner)
 void clearPluginForText (const void* owner)
 {
     if (pluginForText().first == owner)
+    {
         pluginForText() = {};
+        pluginForTextProblem() = {};
+    }
 }
 
 } // namespace spinus::commands

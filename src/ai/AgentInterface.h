@@ -1,5 +1,7 @@
 #pragma once
 
+#include "session/AgentCommandLine.h"
+
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
@@ -188,8 +190,13 @@ private:
 
     void rpc (const juce::var& request, const juce::String& sessionId, const ToolReply& reply,
               juce::String& newSession);
+    /** Calls a tool. A device's plugin that stopped answering or working during the call (it is switched off),
+        waits in a window of its own, or could not be loaded, is said with the tool's result, whatever the tool. */
     void callTool (const juce::String& sessionId, const juce::String& name, const juce::var& arguments,
                    const ToolReply& reply);
+    void callToolNow (const juce::String& sessionId, const juce::String& name, const juce::var& arguments,
+                      const ToolReply& reply);
+    juce::var withDeviceProblems (const juce::var& result);
     juce::var nativeTools() const;
     /** Performs steps as one undo step of the agent's; an error text (empty when done). */
     juce::String apply (const juce::String& sessionId, const juce::var& steps, const juce::String& summary);
@@ -233,8 +240,9 @@ private:
     juce::uint32 requests = 0;
     int historyListener = 0;
     int changes = 0;
-    int undoMark = 0;     // undo steps there were when the first agent connected
-    juce::var lastRender; // the last render's numbers, for the harness's check
+    int undoMark = 0;                      // undo steps there were when the first agent connected
+    juce::var lastRender;                  // the last render's numbers, for the harness's check
+    cli::DeviceProblemNews deviceProblems; // plugin problems the agents were told already
     std::vector<std::shared_ptr<std::unique_ptr<engine::ExportJob>>> renders; // running renders, ours to free
     juce::var harnessTools;
 
