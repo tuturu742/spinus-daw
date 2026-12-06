@@ -5,6 +5,27 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **A plugin in a separate process that stops answering no longer holds Spinus up.** A Windows plugin's Wine
+  program sometimes dies or gets stuck, and the plugin never answers again. Seen four times in two days with
+  sampled guitar instruments while agents wrote songs: Spinus froze for good and had to be ended. For a plugin
+  that runs in a separate process (right-click it › **Run in a separate process**), Spinus now waits a limited
+  time (60 s to load, 30 s for its settings, 10 s for anything small), then switches that plugin off, ends its
+  process and its Wine program, and says which plugin it was. The song keeps the plugin and its settings;
+  **Reload** (in the message, or now also in the plugin's right-click menu) starts it again. It waits once
+  only: before, each setting it read waited half a second, so a plugin with many settings held Spinus for
+  minutes. A plugin that did not answer while it loaded is left out and tried again only on Reload. A plugin
+  showing a window of its own (a registration box) is not ended while that window is on screen.
+  Agents and scripts are told instead of waiting for ever: the tool fails with what happened, every tool's
+  answer names plugins that stopped (**Plugin problem**), `song_summary` and `--check` list them, and the new
+  `reload_device` tool reloads a plugin or moves it into or out of a separate process (`ownProcess`).
+  **Windows plugins still run inside Spinus unless you choose otherwise**, where one that stops answering
+  still freezes Spinus: see [Windows plugins](docs/user/windows-plugins.md#when-a-windows-plugin-stops-answering).
+- **Fixed: some VST3 plugins were silent and failed exports in a separate process.** A VST3 that leaves its
+  outputs off until asked had no outputs there, never played, and an export gave up on it ("crashed during
+  the export"). Its outputs are turned on as they are inside Spinus. A render now tells such a plugin that it
+  is rendering, and the export's test note is let go before the render starts (it could ring into the start
+  of the file).
+
 - **Fixed: Spinus could crash just after a VST3 plugin's preset was loaded.** Loading a preset swaps the
   plugin for a fresh one. A plugin that had just asked Spinus to restart it (some do while they load their
   sounds) was answered a moment later, after it was already gone, and Spinus closed. Seen with a Windows

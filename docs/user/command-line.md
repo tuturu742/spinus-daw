@@ -143,6 +143,13 @@ spinus --render ~/Music/Example --out ~/Music/Example.wav --stems ~/Music/Exampl
 `--run` prints a line per step, such as `{"step": 4, "command": "channel.add", "ok": true, "result":
 {"channel": 5, "insert": 7, "device": 6}}`, then `{"saved": "..."}`.
 
+A step's line also has `"problems"` when a plugin got into trouble during it: one
+[in a separate process](plugins.md#when-a-plugin-stops-answering) that stopped answering and was switched
+off, or one that could not be loaded (`"device 6: <plugin> did not answer while it loaded (60 s), so Spinus
+ended its process and left it out..."`). The step itself may still be `"ok": true`: the channel is there,
+with its instrument missing. A script runs with nobody at the screen, so a plugin that asks something in a
+window of its own is waited for no longer than one that says nothing.
+
 ### Automation in the control's units
 
 An automation point takes `text` instead of `value`, in the units the control shows: `"-6 dB"` for a
@@ -167,7 +174,8 @@ A pan's text is `"30% L"`, `"20% R"` or `"C"` (the middle). As `value`, a pan is
 sidechain comes from), its patterns (bars, how many notes), lanes with their clips (each clip's number, the bar it starts on, its
 length in bars and what it plays: a pattern, an audio file or automation), how many clips of each kind, and
 markers. Under `problems`
-it lists what is missing here: a plugin that isn't installed, an audio file that isn't there. It ends with
+it lists what is missing here: a plugin that isn't installed (or that did not answer while it loaded, with
+what happened), an audio file that isn't there. It ends with
 code 0 when nothing is missing, 3 when something is, and 1 when the project doesn't open.
 
 Each channel says whether anything plays it (`"used"`): a clip on the Playlist or in the launcher with

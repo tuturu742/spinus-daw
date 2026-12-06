@@ -43,11 +43,37 @@ in a separate process**. There, if it crashes or stops responding again, only th
   instrument goes silent.
 - A message says which plugin stopped. **Reload** starts it again with its settings.
 - Until it is reloaded, the Mixer shows the effect as **Stopped** in red (an instrument's name turns red in
-  the Channel Rack), and its window closes.
+  the Channel Rack), and its window closes. To reload it later, right-click it in the Channel Rack or the
+  Mixer › **Reload the plugin (Spinus switched it off)**.
 - If it stops during an **export**, the export still finishes, but the Export window says which plugin
   crashed and where, for example "Exported, but Surge XT on Lead crashed during the export and is missing from
   the file". The file is made without that plugin's sound. Export again; if it keeps happening, bypass the
   plugin and export without it.
+
+### When a plugin stops answering
+
+A plugin can also go silent without crashing: Spinus asks it something (to load, for a setting's text, for
+its settings when you save) and no answer ever comes. Inside Spinus, that freezes Spinus for good, and the
+only way out is to end Spinus. In a separate process, Spinus waits only so long, then gives up on that plugin
+alone:
+
+| Spinus asked the plugin | It waits |
+|---|---|
+| to load | 60 seconds |
+| for its settings (saving, a preset), or to take them | 30 seconds |
+| to get ready to play, or to open its window | 20 seconds |
+| anything small (what a setting shows, its delay) | 10 seconds |
+
+After that the plugin is switched off as after a crash, its process is ended, and a message says so with
+**Reload**. The song keeps the plugin and its settings. Spinus waits only once: everything else it would
+have asked that plugin comes back at once. A plugin that did not answer while it **loaded** is left out
+(its slot shows it as missing) and isn't tried again by itself, since every change to the song would wait
+for it again; **Reload** tries it. An export that had to go without it says so: "Exported, but <plugin> on
+<channel> did not answer while it loaded and is missing from the file."
+
+A plugin that shows a window of its own and waits for you (a registration box) isn't given up on while that
+window is on screen: answer it and Spinus goes on. See
+[Windows plugins](windows-plugins.md#when-a-plugin-asks-something-in-a-window-of-its-own).
 
 Running separately costs a little more CPU and adds one audio block of delay (Spinus lines up the
 rest of the song with it). Playing that instrument live from a keyboard feels that block. Its window

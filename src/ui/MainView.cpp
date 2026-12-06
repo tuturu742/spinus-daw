@@ -772,6 +772,12 @@ MainView::MainView (Session& s, ProjectDocument* d) : session (s), document (d),
                     plugin->windowState->closeWindowExplicitly();
                 showPluginFailure (id);
             }
+            // A plugin that did not answer while it loaded in its own process: left out, and said so.
+            // (Not one whose plugin plays in the song and only failed to load again for an export: the export
+            // says that.)
+            for (auto id : session.takeUnansweredLoads())
+                if (session.getDeviceProblem (id).isNotEmpty())
+                    showPluginFailure (id);
             // The guard after each device muted invalid output: said once per device, not on every block.
             for (auto id : session.getAdapter().takeSilencedDevices())
                 if (warnedInvalidAudio.insert (id).second)
@@ -1798,15 +1804,23 @@ void MainView::offerToRunSeparately (const juce::String& key, const juce::String
                 });
 }
 
+juce::String MainView::getPluginFailureText (const juce::String& title, const juce::String& problem)
+{
+    // What happened as the plugin's side tells it (it stopped answering; it did not answer while it loaded), or
+    // for one that says nothing, that it stopped working.
+    return (problem.isNotEmpty() ? problem
+                                 : title + " stopped working in its own process, so Spinus switched it off: as an "
+                                           "effect it lets the sound through, as an instrument it is silent.") +
+           "\n\nThe rest of the song plays on. Reload starts the plugin again with its settings; you can also do "
+           "that later from its menu in the Channel Rack or the Mixer.";
+}
+
 void MainView::showPluginFailure (model::DeviceId id)
 {
     messageBox (juce::MessageBoxOptions()
                     .withIconType (juce::MessageBoxIconType::WarningIcon)
                     .withTitle ("A plugin stopped working")
-                    .withMessage (session.getDeviceTitle (id) +
-                                  " stopped working in its own process, so Spinus switched it off: as an effect it "
-                                  "lets the sound through, as an instrument it is silent. The rest of the song plays "
-                                  "on.\n\nReload starts it again with its settings.")
+                    .withMessage (getPluginFailureText (session.getDeviceTitle (id), session.getDeviceProblem (id)))
                     .withButton ("Reload")
                     .withButton ("Leave it off"),
                 [safe = juce::Component::SafePointer<MainView> (this), id] (int button)

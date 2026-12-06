@@ -3,6 +3,7 @@
 #include <juce_core/juce_core.h>
 
 #include <atomic>
+#include <vector>
 #if ! JUCE_WINDOWS
 #include <semaphore.h>
 #endif
@@ -54,6 +55,7 @@ struct Slot
     int32_t numSamples = 0;
     int32_t numMidi = 0;
     int32_t numChanges = 0;
+    int32_t reset = 0; // 1: the plugin is reset before this block (sounding notes and tails are dropped)
     MidiEvent midi[maxMidiEvents];
     ParameterChange changes[maxParameterChanges];
     float audio[maxChannels][maxBlock]; // input, replaced by the output
@@ -114,6 +116,15 @@ private:
 
 /** This process's ID: the host tells Spinus, which watches the process with it (ProcessWatch). */
 int64_t currentProcessId() noexcept;
+
+/** The processes `processId` started and theirs (a Windows plugin's Wine side under spinus-plugin-host), parents
+    before children. Linux only (read from /proc); empty elsewhere. Not for the audio thread. */
+std::vector<int64_t> processesStartedBy (int64_t processId);
+
+/** Ends the processes `processId` started and theirs, then (with `andItself`) the process too. They get no
+    chance to object (SIGKILL): for a process that no longer answers. Linux only; nothing elsewhere, where the
+    connection ends the host process itself. Not for the audio thread. */
+void endProcessTree (int64_t processId, bool andItself);
 
 /** Spinus watching the host's process. On Windows the pipe stays open on Spinus's side when the host
     crashes (Spinus would notice only when its pings time out, seconds later); the process itself shows it

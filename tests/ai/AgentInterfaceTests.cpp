@@ -12,6 +12,9 @@
 #include "session/InstrumentProfiles.h"
 #include "session/PluginPresets.h"
 #include "plugins/DeviceList.h"
+#include "plugins/SandboxList.h"
+#include "plugins/clap/ClapPluginFormat.h"
+#include "plugins/sandbox/SandboxPluginFormat.h"
 #include "commands/CommandRegistry.h"
 #include "engine/BundledDevices.h"
 #include "engine/DeviceFactory.h"
@@ -27,6 +30,7 @@
 
 #include <map>
 #include <array>
+#include <cstdlib>
 #include <thread>
 
 #if ! JUCE_WINDOWS
@@ -62,7 +66,7 @@ juce::var object (std::initializer_list<std::pair<const char*, juce::var>> prope
 struct Fixture
 {
     TempFolder folder;
-    EngineHost host { { .openAudioDevice = false } };
+    EngineHost host { { .openAudioDevice = false, .pluginHost = juce::File (SPINUS_PLUGIN_HOST) } };
     Session session { host.getEngine(), makeDevices (host.getEngine()) };
     std::unique_ptr<ai::AgentInterface> agents;
     juce::var lastContext;
@@ -2466,4 +2470,125 @@ TEST_CASE ("Agent interface: checkpoints are made, compared, switched to, rename
 
     f.agents->setEnabled (false);
     f.document = nullptr;
+}
+
+TEST_CASE ("An agent is told when a plugin in its own process stops answering, and reloads it",
+           "[ai][agents][sandbox][silent]")
+{
+    // Short waits for the plugin's process; back as they were afterwards.
+    struct Patience
+    {
+        Patience()
+        {
+            auto& p = plugins::sandbox::SandboxPluginFormat::patience();
+            p.state = p.prepare = p.answer = 700;
+        }
+        ~Patience() { plugins::sandbox::SandboxPluginFormat::patience() = saved; }
+        Patience (const Patience&) = delete;
+        Patience& operator= (const Patience&) = delete;
+        plugins::sandbox::Patience saved = plugins::sandbox::SandboxPluginFormat::patience();
+    } const patience;
+    // The test plugin goes silent when asked for a setting's text while this says "silent".
+    struct Silence
+    {
+        ~Silence() { set (""); }
+        static void set (const char* value)
+        {
+#if JUCE_WINDOWS
+            _putenv_s ("SPINUS_CRASH_TEST_TEXT", value);
+#else
+            setenv ("SPINUS_CRASH_TEST_TEXT", value, 1); // NOLINT(concurrency-mt-unsafe)
+#endif
+        }
+    } const silence;
+
+    Fixture f;
+    // The engine knows the plugin, as a scan would have found it, and the user's list says where plugins run.
+    plugins::ClapPluginFormat clap;
+    juce::OwnedArray<juce::PluginDescription> found;
+    const auto file = juce::File (SPINUS_BROKEN_PLUGINS_DIR).getChildFile ("crash-test.clap").getFullPathName();
+    clap.findAllTypesForFile (found, file);
+    REQUIRE (found.size() == 1);
+    f.host.getEngine().getPluginManager().knownPluginList.addType (*found[0]);
+    plugins::SandboxList list { f.folder.root.getChildFile ("run-separately.json") };
+    auto* devices = dynamic_cast<engine::DefaultDeviceFactory*> (&f.session.getDeviceFactory());
+    REQUIRE (devices != nullptr);
+    devices->setRunSeparately (
+        [&list] (const juce::PluginDescription& d)
+        { return list.runsSeparately (plugins::SandboxList::keyOf (d.pluginFormatName, d.fileOrIdentifier), false); });
+    f.session.setSandboxList (&list);
+
+    f.listen();
+    const auto id = f.connect();
+    const auto textOf = [] (const juce::var& result) { return result["content"][0]["text"].toString(); };
+    const auto change = [&] (const juce::String& stepsJson)
+    { return f.call (id, "run_commands", object ({ { "steps", juce::JSON::parse (stepsJson) } })); };
+
+    const auto added = change (
+        R"([{"command": "channel.add", "parameters": {"name": "Bass", "instrument": {"kind": "stock", "stockType": "spinus.3x-osc"}}, "as": "bass"},
+            {"command": "insert.addEffect", "parameters": {"insert": "$bass.insert", "device": {"kind": "plugin", "plugin":
+               {"format": "CLAP", "name": "Crash Test", "manufacturer": "Spinus tests", "fileOrIdentifier": )" +
+        juce::JSON::toString (file) + R"(}}}}])");
+    INFO (textOf (added));
+    REQUIRE_FALSE ((bool)added["isError"]);
+    model::DeviceId device;
+    for (auto& insert : f.session.getProject().mixer.inserts)
+        for (auto& slot : insert.effects)
+            device = slot.device.id;
+    REQUIRE (device.isValid());
+    const auto deviceArgument = [&] { return object ({ { "device", (int)device.value } }); };
+    const auto setGain = [&]
+    {
+        return change (R"([{"command": "device.setParameters", "parameters": {"device": )" +
+                       juce::String (device.value) + R"(, "text": {"Gain": "50 %"}}}])");
+    };
+
+    // Inside Spinus at first; the agent moves it into a process of its own.
+    CHECK_FALSE ((bool)juce::JSON::parse (textOf (f.call (id, "device_settings", deviceArgument())))["ownProcess"]);
+    auto moved = f.call (id, "reload_device", object ({ { "device", (int)device.value }, { "ownProcess", true } }));
+    INFO (textOf (moved));
+    CHECK_FALSE ((bool)moved["isError"]);
+    CHECK (textOf (moved).contains ("in a process of its own"));
+    CHECK (f.session.runsSeparately (device));
+    CHECK ((bool)juce::JSON::parse (textOf (f.call (id, "device_settings", deviceArgument())))["ownProcess"]);
+    CHECK_FALSE ((bool)setGain()["isError"]);
+
+    // The plugin goes silent (its next process does): the change comes back with what happened, not never.
+    Silence::set ("silent");
+    CHECK_FALSE ((bool)f.call (id, "reload_device", deviceArgument())["isError"]);
+    const auto start = juce::Time::getMillisecondCounter();
+    const auto refused = setGain();
+    CHECK (juce::Time::getMillisecondCounter() - start < 6000);
+    INFO (textOf (refused));
+    CHECK ((bool)refused["isError"]);
+    CHECK (textOf (refused).contains ("Crash Test stopped answering, so Spinus switched it off"));
+    CHECK (textOf (refused).contains ("Plugin problem: device " + juce::String (device.value)));
+    CHECK (textOf (refused).contains ("reload_device"));
+
+    // Reading its settings says the same, at once; the summary lists it; the song still has the device.
+    const auto settings = f.call (id, "device_settings", deviceArgument());
+    CHECK ((bool)settings["isError"]);
+    CHECK (textOf (settings).contains ("stopped answering"));
+    CHECK (textOf (settings).contains ("reload_device"));
+    const auto summary = textOf (f.call (id, "song_summary", juce::var (new juce::DynamicObject())));
+    CHECK (summary.contains ("device " + juce::String (device.value) + ": Crash Test stopped answering"));
+    CHECK (f.session.getProject().findDevice (device) != nullptr);
+    const auto stopped = f.session.getAdapter().getStoppedDevices();
+    CHECK (std::find (stopped.begin(), stopped.end(), device) != stopped.end());
+
+    // Reloaded once it answers again: it works as before.
+    Silence::set ("");
+    const auto reloaded = f.call (id, "reload_device", deviceArgument());
+    INFO (textOf (reloaded));
+    CHECK_FALSE ((bool)reloaded["isError"]);
+    CHECK (f.session.getDeviceProblem (device).isEmpty());
+    CHECK_FALSE ((bool)setGain()["isError"]);
+    CHECK_FALSE ((bool)f.call (id, "device_settings", deviceArgument())["isError"]);
+
+    // Back inside Spinus, and an unknown device.
+    CHECK (textOf (f.call (id, "reload_device", object ({ { "device", (int)device.value }, { "ownProcess", false } })))
+               .contains ("inside Spinus"));
+    CHECK_FALSE (f.session.runsSeparately (device));
+    CHECK (list.isKeptInside (plugins::SandboxList::keyOf ("CLAP", file)));
+    CHECK ((bool)f.call (id, "reload_device", object ({ { "device", 999 } }))["isError"]);
 }

@@ -67,6 +67,7 @@ void waitUntilAudible (te::Edit& edit, const EngineAdapter& adapter, const Proje
         juce::MidiBuffer midi;
         const auto mine = clock::now();
         bool audible = false;
+        int held = -1; // the test note still down: the loop ends as soon as it is heard
         while (! audible && clock::now() - mine < perInstrument && clock::now() - started < total)
         {
             for (const int pitch : { 60, 48, 36 }) // a drum instrument may play only its low keys
@@ -76,9 +77,15 @@ void waitUntilAudible (te::Edit& edit, const EngineAdapter& adapter, const Proje
                     buffer.clear();
                     midi.clear();
                     if (i == 0)
+                    {
                         midi.addEvent (juce::MidiMessage::noteOn (1, pitch, (juce::uint8)100), 0);
+                        held = pitch;
+                    }
                     if (i == 9)
+                    {
                         midi.addEvent (juce::MidiMessage::noteOff (1, pitch), block - 1);
+                        held = -1;
+                    }
                     instance->processBlock (buffer, midi);
                     audible = buffer.getMagnitude (0, block) > 1.0e-4f;
                 }
@@ -88,8 +95,13 @@ void waitUntilAudible (te::Edit& edit, const EngineAdapter& adapter, const Proje
             if (! audible)
                 std::this_thread::sleep_for (std::chrono::milliseconds (200)); // still loading: give it time
         }
+        // The note is let go by its own note-off: an instrument that does not follow "all notes off" kept it
+        // down otherwise, and a plugin in its own process (whose reset may not end a held note) played it
+        // into the start of the export.
         buffer.clear();
         midi.clear();
+        if (held >= 0)
+            midi.addEvent (juce::MidiMessage::noteOff (1, held), 0);
         midi.addEvent (juce::MidiMessage::allNotesOff (1), 0);
         instance->processBlock (buffer, midi);
         instance->reset();
@@ -723,9 +735,16 @@ void ExportJob::stepFinished (const juce::String& error)
     // A plugin in its own process that crashed or stopped answering during the render was passed by: the file is
     // made without its sound, and the result says which (not a plain success).
     if (adapter != nullptr)
+    {
         for (auto id : adapter->getStoppedDevices())
             if (const auto what = describeDevice (steps[current].project, id); what.isNotEmpty())
                 leftOut.addIfNotAlreadyThere (what);
+        // One that did not answer while it loaded for this render was left out the same way.
+        for (auto id : adapter->getMissingDevices())
+            if (devices.wasLeftOut (id))
+                if (const auto what = describeDevice (steps[current].project, id); what.isNotEmpty())
+                    notLoaded.addIfNotAlreadyThere (what);
+    }
 
     handle.reset();
     adapter.reset();
@@ -752,6 +771,12 @@ void ExportJob::stepFinished (const juce::String& error)
         warning = "Exported, but " + leftOut.joinIntoString (" and ") +
                   (leftOut.size() == 1 ? " crashed during the export and is missing from the file. Reload it"
                                        : " crashed during the export and are missing from the file. Reload them") +
+                  " and export again." + (warning.isEmpty() ? juce::String() : " " + warning);
+    if (! notLoaded.isEmpty())
+        warning = "Exported, but " + notLoaded.joinIntoString (" and ") +
+                  (notLoaded.size() == 1 ? " did not answer while it loaded and is missing from the file. Reload it"
+                                         : " did not answer while they loaded and are missing from the file. "
+                                           "Reload them") +
                   " and export again." + (warning.isEmpty() ? juce::String() : " " + warning);
     finish ({ true, false, {}, plannedFiles, warning });
 }

@@ -16,6 +16,7 @@
 #include "dsp/drums/StarterPack.h"
 #include "model/ModelJson.h"
 #include "model/StockDevices.h"
+#include "plugins/sandbox/SandboxPluginFormat.h"
 #include "session/AgentCommandLine.h"
 #include "session/InstrumentBanks.h"
 #include "session/InstrumentLearning.h"
@@ -261,7 +262,10 @@ const juce::String conventions =
     "device.setParameters' values is 0 to 1 over the setting's whole range. A part's volume is its fader in dB. "
     "run_commands: a step may be labelled with \"as\" (\"bass\") and later steps name its result as "
     "\"$bass.channel\", or by its number from 1 (\"$1.channel\"). load_sounds loads a Drum Machine's kit or a "
-    "Sampler's samples. To change some of a part's notes (a few bars as power chords, quiet hi-hats removed, an "
+    "Sampler's samples. An answer may end with \"Plugin problem:\" lines: a plugin that stopped answering was "
+    "switched off, and reload_device starts it again (with ownProcess it moves a plugin into a process of its own, "
+    "where one that stops answering cannot freeze Spinus: worth doing for Windows plugins). "
+    "To change some of a part's notes (a few bars as power chords, quiet hi-hats removed, an "
     "octave up, quantized, strummed), pattern.editNotes does it on the notes in a range of ticks, pitches or "
     "velocities, keeping the rest, rather than writing the whole part again.";
 
@@ -1349,6 +1353,20 @@ juce::var AgentInterface::nativeTools() const
                              { "device" }),
                      Does::reads));
     tools.add (tool (
+        "reload_device",
+        "Start a device's plugin again with the settings the song has for it: after it stopped answering or "
+        "working and Spinus switched it off, or when it did not answer while it loaded and was left out (the "
+        "errors of other tools and song_summary's problems say so). Not an undo step: the song does not change. "
+        "`ownProcess` also chooses where this plugin runs from now on, in every song: true in a process of its own "
+        "(if it stops answering there, only the plugin is switched off; inside Spinus a Windows plugin that stops "
+        "answering freezes Spinus for good), false inside Spinus. Its own process costs one block more delay when "
+        "the user plays it live, and it gets no sidechain input and sends no MIDI out.",
+        schema ({ { "device", property ("integer", "The device's id, as song_summary shows it") },
+                  { "ownProcess", property ("boolean", "Run this plugin in a process of its own (true) or inside "
+                                                       "Spinus (false) from now on; leave out to keep it as it is") } },
+                { "device" }),
+        Does::plays));
+    tools.add (tool (
         "load_sounds",
         "Load a Drum Machine kit or samples, as the device's window does (not an undo step: load another kit to go "
         "back). `kit`: a kit by name (list_presets on the Drum Machine lists them) or a .spinuskit file. `files`: "
@@ -2011,6 +2029,32 @@ juce::var AgentInterface::projectTool (AgentSession& agent, const juce::String& 
 void AgentInterface::callTool (const juce::String& sessionId, const juce::String& name, const juce::var& arguments,
                                const ToolReply& reply)
 {
+    // An agent calls: nobody is taken to be at the screen to answer a plugin's own window, so a plugin that
+    // shows one is waited for no longer than one that says nothing.
+    const plugins::sandbox::ScopedUnattended unattended;
+    callToolNow (sessionId, name, arguments,
+                 [this, reply] (const juce::var& result) { reply (withDeviceProblems (result)); });
+}
+
+juce::var AgentInterface::withDeviceProblems (const juce::var& result)
+{
+    const auto news = deviceProblems.take (session);
+    auto* content = result["content"].getArray();
+    if (news.isEmpty() || content == nullptr || content->isEmpty())
+        return result;
+    // A copy: the result may be kept by its maker.
+    auto copy = juce::JSON::parse (juce::JSON::toString (result, true));
+    auto& first = copy["content"].getArray()->getReference (0);
+    first.getDynamicObject()->setProperty (
+        "text", first["text"].toString() + "\n\nPlugin problem: " + news.joinIntoString ("\nPlugin problem: ") +
+                    "\n(reload_device starts a plugin again that Spinus switched off or left out; one that waits in "
+                    "a window of its own needs the user to answer that window.)");
+    return copy;
+}
+
+void AgentInterface::callToolNow (const juce::String& sessionId, const juce::String& name, const juce::var& arguments,
+                                  const ToolReply& reply)
+{
     auto* agent = findSession (sessionId);
     if (agent == nullptr)
         return reply (text ("Not done: this session ended. Initialize again to go on.", true));
@@ -2213,6 +2257,12 @@ void AgentInterface::callTool (const juce::String& sessionId, const juce::String
             return reply (text ("There is no device " + arguments["device"].toString() +
                                     " in the song (song_summary shows the devices' ids).",
                                 true));
+        // Switched off (it stopped answering or working), waiting in a window of its own, or left out: its
+        // settings cannot be read now, and reading would only show numbers that are not its own.
+        if (const auto wrong = session.getDeviceProblem (id); wrong.isNotEmpty())
+            return reply (text (wrong + (wrong.contains ("Reload") ? " (reload_device with this device's id does that.)"
+                                                                   : juce::String()),
+                                true));
         const auto words = juce::StringArray::fromTokens (arguments["find"].toString().toLowerCase(), true);
         juce::Array<juce::var> settings;
         int matching = 0;
@@ -2229,10 +2279,46 @@ void AgentInterface::callTool (const juce::String& sessionId, const juce::String
                                 { "name", model::getDeviceDisplayName (*device) },
                                 { "bypassed", device->bypassed },
                                 { "settings", settings } });
+        if (device->kind == model::Device::Kind::plugin)
+            answer.getDynamicObject()->setProperty ("ownProcess", session.runsSeparately (id));
+        // It stopped answering while its settings were read: these are not its own.
+        if (const auto wrong = session.getDeviceProblem (id); wrong.isNotEmpty())
+            return reply (text (wrong + (wrong.contains ("Reload") ? " (reload_device with this device's id does that.)"
+                                                                   : juce::String()),
+                                true));
         if (matching > settings.size())
             answer.getDynamicObject()->setProperty ("more", "the first 300 of " + juce::String (matching) +
                                                                 ": give 'find' words to narrow them");
         return reply (text (juce::JSON::toString (answer)));
+    }
+    if (name == "reload_device")
+    {
+        const model::DeviceId id { (uint32_t)(int)arguments["device"] };
+        const auto* device = id.isValid() ? session.getProject().findDevice (id) : nullptr;
+        if (device == nullptr)
+            return reply (text ("There is no device " + arguments["device"].toString() +
+                                    " in the song (song_summary shows the devices' ids).",
+                                true));
+        const auto title = session.getDeviceTitle (id);
+        if (arguments.hasProperty ("ownProcess"))
+        {
+            if (device->kind != model::Device::Kind::plugin || session.getSandboxList() == nullptr)
+                return reply (text ("Not done: " + title +
+                                        (device->kind != model::Device::Kind::plugin
+                                             ? " is one of Spinus's own devices, which run inside Spinus; only "
+                                               "plugins can run in a process of their own."
+                                             : " cannot be moved: this Spinus keeps no list of plugins that run in "
+                                               "a process of their own."),
+                                    true));
+            session.setRunSeparately (id, (bool)arguments["ownProcess"]); // reloads every device with this plugin
+        }
+        else
+            session.reloadDevice (id);
+        deviceProblems.take (session); // said here, not again after the answer
+        if (const auto wrong = session.getDeviceProblem (id); wrong.isNotEmpty())
+            return reply (text ("Reloaded, and it failed again: " + wrong, true));
+        return reply (text ("Reloaded " + title + " with its settings. It runs " +
+                            (session.runsSeparately (id) ? "in a process of its own." : "inside Spinus.")));
     }
     if (name == "load_sounds")
     {

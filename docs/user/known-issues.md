@@ -46,6 +46,12 @@ what happened, and attach the project if you can.
 
 ## Plugins
 
+- **A Windows plugin that stops answering freezes Spinus for good** (its Wine program died or got stuck):
+  the window stops responding and Spinus has to be ended. It doesn't when that plugin runs in a separate
+  process: there Spinus waits a limited time, switches the plugin off and says so, and Reload starts it again.
+  Right-click the plugin › **Run in a separate process (safe from crashes)**. Windows plugins don't run that
+  way by themselves yet, because it adds one audio block of delay when you play them live. See
+  [Windows plugins](windows-plugins.md#when-a-windows-plugin-stops-answering).
 - 32-bit Windows plugins aren't supported. Plugins with copy protection that needs a USB key or a
   background service (iLok and similar) may not work under Wine. See [Windows plugins](windows-plugins.md).
 - Some Windows plugins that draw with the graphics card (for example Ample Bass P Lite) may not redraw

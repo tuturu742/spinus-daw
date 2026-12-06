@@ -202,7 +202,8 @@ private:
 
     std::vector<Step> steps;
     std::vector<juce::File> plannedFiles;
-    juce::StringArray leftOut; // plugins that crashed during a render, "Crash Test on 1 Tone"
+    juce::StringArray leftOut;   // plugins that crashed during a render, "Crash Test on 1 Tone"
+    juce::StringArray notLoaded; // plugins that did not answer while they loaded for a render
     size_t current = 0;
     juce::int64 firstStepSamples = 0;     // the first render's length after trimTail: the later ones are as long
     std::atomic<float> loopPeak { 0.0f }; // Ending::loop: the mix's loudest sample where the ring-out is mixed in

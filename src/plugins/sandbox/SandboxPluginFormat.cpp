@@ -4,7 +4,13 @@
 #include "SandboxHost.h"
 #include "SandboxProtocol.h"
 
+#if JUCE_LINUX || JUCE_BSD
+#include "plugins/windows/PluginDialogs.h"
+#endif
+
 #include <juce_gui_extra/juce_gui_extra.h>
+
+#include <optional>
 
 namespace spinus::plugins::sandbox
 {
@@ -19,39 +25,55 @@ juce::var object (std::initializer_list<std::pair<const char*, juce::var>> items
     return juce::var (o);
 }
 
-/** The pipe to spinus-plugin-host: requests that wait for their answer, and messages it sends on its own.
+/** The pipe to spinus-plugin-host: requests whose answers are waited for, and messages it sends on its own.
     Its callbacks come on its own thread. */
 class Connection final : public juce::ChildProcessCoordinator
 {
 public:
+    /** A request on its way: `done` is signalled when its answer is in `result`, or when the host has gone
+        (`result` is then void). */
+    struct Pending
+    {
+        juce::WaitableEvent done { true }; // stays signalled: several may look
+        juce::var result;
+        int id = 0;
+    };
+
     ~Connection() override
     {
         killWorkerProcess();
         wakeAll();
     }
 
-    /** The answer (a JSON object), or void when the host did not answer in time or has gone. */
-    juce::var request (const juce::String& op, juce::var parameters, int timeoutMs)
+    /** Sends a request; its answer is waited for on `done`. */
+    std::shared_ptr<Pending> send (const juce::String& op, juce::var parameters)
     {
-        if (lost)
-            return {};
         auto pending = std::make_shared<Pending>();
-        int id = 0;
+        if (! lost)
         {
-            const juce::ScopedLock sl (lock);
-            id = ++nextId;
-            pendings[id] = pending;
+            {
+                const juce::ScopedLock sl (lock);
+                pending->id = ++nextId;
+                pendings[pending->id] = pending;
+            }
+            if (! parameters.isObject())
+                parameters = object ({});
+            parameters.getDynamicObject()->setProperty ("op", op);
+            parameters.getDynamicObject()->setProperty ("id", pending->id);
+            const auto text = juce::JSON::toString (parameters, true);
+            if (sendMessageToWorker (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8())))
+                return pending;
+            forget (*pending);
         }
-        if (! parameters.isObject())
-            parameters = object ({});
-        parameters.getDynamicObject()->setProperty ("op", op);
-        parameters.getDynamicObject()->setProperty ("id", id);
-        const auto text = juce::JSON::toString (parameters, true);
-        const bool sent = sendMessageToWorker (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()));
-        const bool answered = sent && pending->done.wait (timeoutMs);
+        pending->done.signal(); // nobody to answer
+        return pending;
+    }
+
+    /** No longer waits for this request's answer. */
+    void forget (const Pending& pending)
+    {
         const juce::ScopedLock sl (lock);
-        pendings.erase (id);
-        return answered ? pending->result : juce::var();
+        pendings.erase (pending.id);
     }
 
     /** Sends without waiting for the answer. */
@@ -71,12 +93,6 @@ public:
     std::atomic<bool> lost { false };
 
 private:
-    struct Pending
-    {
-        juce::WaitableEvent done;
-        juce::var result;
-    };
-
     void handleMessageFromWorker (const juce::MemoryBlock& message) override
     {
         const auto json = juce::JSON::parse (message.toString());
@@ -87,6 +103,7 @@ private:
             {
                 it->second->result = json;
                 it->second->done.signal();
+                pendings.erase (it);
             }
         }
         else if (onMessage)
@@ -106,12 +123,81 @@ private:
         const juce::ScopedLock sl (lock);
         for (auto& [id, pending] : pendings)
             pending->done.signal();
+        pendings.clear();
     }
 
     juce::CriticalSection lock;
     int nextId = 0;
     std::map<int, std::shared_ptr<Pending>> pendings;
 };
+
+//==============================================================================
+std::atomic<int> unattendedCalls { 0 };
+
+/** Looks for a window of the plugin's own, for as long as one wait lasts. */
+class OwnWindowLook
+{
+public:
+    explicit OwnWindowLook (juce::int64 host) : hostProcess (host) {}
+
+    bool shows()
+    {
+        if (const auto& replaced = SandboxPluginFormat::ownWindowLook())
+            return replaced (hostProcess);
+#if JUCE_LINUX || JUCE_BSD
+        if (windows == nullptr)
+            windows = std::make_unique<WineWindows> (hostProcess > 0 ? (int)hostProcess : -1);
+        return windows->hasWindows();
+#else
+        return false;
+#endif
+    }
+
+private:
+    juce::int64 hostProcess;
+#if JUCE_LINUX || JUCE_BSD
+    std::unique_ptr<WineWindows> windows;
+#endif
+};
+
+juce::int64 since (juce::uint32 then) { return (juce::int32)(juce::Time::getMillisecondCounter() - then); }
+
+enum class Answer
+{
+    came,       // in the request's `result`
+    lost,       // the plugin's process has gone
+    silent,     // no answer in time, and no window of its own to explain it
+    inOwnWindow // no answer in time while it shows a window of its own, and nobody is taken to be there
+};
+
+/** Waits for a request's answer: `timeoutMs`, and past it for as long as the plugin shows a window of its own
+    that a person can answer (a registration box: the plugin does not return until it is answered), plus
+    Patience::afterWindow once that window has closed. With a ScopedUnattended, such a window is not waited
+    for. */
+Answer waitForAnswer (Connection::Pending& pending, int timeoutMs, juce::int64 hostProcess)
+{
+    const auto came = [&pending] { return pending.result.isVoid() ? Answer::lost : Answer::came; };
+    if (pending.done.wait (timeoutMs))
+        return came();
+
+    OwnWindowLook look (hostProcess);
+    std::optional<juce::uint32> lastSeen;
+    for (;;)
+    {
+        if (look.shows())
+        {
+            if (ScopedUnattended::isActive())
+                return Answer::inOwnWindow;
+            lastSeen = juce::Time::getMillisecondCounter();
+        }
+        else if (! lastSeen || since (*lastSeen) >= SandboxPluginFormat::patience().afterWindow)
+            return Answer::silent;
+        if (pending.done.wait (500))
+            return came();
+    }
+}
+
+juce::String seconds (int milliseconds) { return juce::String (juce::jmax (1, (milliseconds + 500) / 1000)) + " s"; }
 
 class RemoteInstance;
 
@@ -162,7 +248,8 @@ public:
           description (std::move (d)), real (std::move (r)), name (info["name"].toString()),
           numIn ((int)info["inputs"]), numOut ((int)info["outputs"]), numMainOut (mainOutputOf (info).size()),
           midiIn ((bool)info["acceptsMidi"]), midiOut ((bool)info["producesMidi"]), editor ((bool)info["hasEditor"]),
-          pluginLatency ((int)info["latency"]), tail ((double)info["tail"]), watch ((juce::int64)info["process"])
+          pluginLatency ((int)info["latency"]), tail ((double)info["tail"]), hostProcess ((juce::int64)info["process"]),
+          watch ((juce::int64)info["process"])
     {
         if (auto* list = info["parameters"].getArray())
             for (int i = 0; i < list->size(); ++i)
@@ -193,6 +280,26 @@ public:
 
     //==============================================================================
     Failure getFailure() const override { return failure.load(); }
+    bool isWaitingInOwnWindow() const override { return waiting.load(); }
+
+    juce::String getProblem() const override
+    {
+        const juce::String off = ", so Spinus switched it off: as an instrument it is silent, as an effect it lets "
+                                 "the sound through. The song keeps its settings. Reload starts it again.";
+        switch (failure.load())
+        {
+        case Failure::hung:
+            return name + " stopped answering" + off;
+        case Failure::crashed:
+            return name + " stopped working in its own process" + off;
+        case Failure::none:
+            break;
+        }
+        if (waiting)
+            return name + " is waiting in a window of its own on the screen: it asks something there, and until "
+                          "someone answers that window Spinus cannot read or change its settings.";
+        return {};
+    }
 
     void fillInPluginDescription (juce::PluginDescription& d) const override { d = description; }
     const juce::String getName() const override { return name; }
@@ -204,7 +311,9 @@ public:
         // its audio thread has stopped. Resetting them here raced with that thread, whose late `done` then made
         // every later block look lost (an export of silence).
         const int extra = juce::jlimit (1, maxBlock, block);
-        const auto prepared = connection->request ("prepare", object ({ { "rate", rate }, { "block", extra } }), 10000);
+        const auto prepared =
+            ask ("prepare", object ({ { "rate", rate }, { "block", extra }, { "offline", isNonRealtime() } }),
+                 SandboxPluginFormat::patience().prepare);
         // The plugin's own delay as it is now: one that changed while it played (after its sounds loaded) is
         // also sent as a message, but that one arrives later, on the message thread.
         if (prepared.hasProperty ("latency"))
@@ -222,7 +331,22 @@ public:
         hangLimit = (int64_t)(rate * 2.0);
     }
 
-    void releaseResources() override { connection->request ("release", {}, 5000); }
+    void releaseResources() override { ask ("release", {}, SandboxPluginFormat::patience().answer); }
+
+    /** The plugin is told too: one that streams its sounds from disk while it plays live loads them whole for a
+        render, which runs faster than they could be streamed (its notes would lose their ends). */
+    void setNonRealtime (bool offline) noexcept override
+    {
+        if (offline == isNonRealtime())
+            return;
+        juce::AudioPluginInstance::setNonRealtime (offline);
+        if (failure == Failure::none)
+            connection->post ("offline", object ({ { "offline", offline } }));
+    }
+
+    /** Goes across with the next block (this may be the audio thread): the plugin drops what still sounds, as it
+        does inside Spinus (an export resets after the test notes it plays to wake an instrument). */
+    void reset() override { resetWanted.store (true, std::memory_order_release); }
 
     void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer& midi) override
     {
@@ -260,22 +384,18 @@ public:
 
     void getStateInformation (juce::MemoryBlock& data) override
     {
-        // After a failure, the last state it had: what a reload starts from.
-        if (failure == Failure::none)
-            if (auto answer = connection->request ("getState", {}, 5000); answer.hasProperty ("state"))
-                lastState.fromBase64Encoding (answer["state"].toString());
+        // After a failure (or while it waits in a window of its own), the last state it had: what a reload
+        // starts from.
+        if (auto answer = ask ("getState", {}, SandboxPluginFormat::patience().state); answer.hasProperty ("state"))
+            lastState.fromBase64Encoding (answer["state"].toString());
         data = lastState;
     }
 
     void setStateInformation (const void* data, int size) override
     {
         lastState = juce::MemoryBlock (data, (size_t)size);
-        connection->request ("setState", object ({ { "state", lastState.toBase64Encoding() } }), 5000);
-        // The state sets parameters too: show their new values.
-        if (auto answer = ask ("values", {}, 5000); answer["values"].isArray())
-            for (int i = 0; i < answer["values"].size() && i < getParameters().size(); ++i)
-                if (auto* p = dynamic_cast<RemoteParameter*> (getParameters()[i]))
-                    p->receive ((float)(double)answer["values"][i]);
+        ask ("setState", object ({ { "state", lastState.toBase64Encoding() } }), SandboxPluginFormat::patience().state);
+        showValues();
     }
 
     bool isBusesLayoutSupported (const BusesLayout& layout) const override
@@ -293,15 +413,44 @@ public:
         }
     }
 
-    juce::var ask (const juce::String& op, const juce::var& parameters, int timeoutMs) const
+    /** Asks the plugin's process and waits for its answer (waitForAnswer). Void when there is none: the plugin
+        failed before, went silent now (it is then switched off and its process ended), or waits in a window of
+        its own with nobody there (it is left alone; calls return at once until it answers). Not for the audio
+        thread. */
+    juce::var ask (const juce::String& op, const juce::var& parameters, int timeoutMs)
     {
-        return failure == Failure::none ? connection->request (op, parameters, timeoutMs) : juce::var();
+        const juce::ScopedLock sl (askLock);
+        if (failure != Failure::none || ! settleUnanswered())
+            return {};
+        auto pending = connection->send (op, parameters);
+        switch (waitForAnswer (*pending, timeoutMs, hostProcess))
+        {
+        case Answer::came:
+            return pending->result;
+        case Answer::lost:
+            noteCrash();
+            break;
+        case Answer::silent:
+            connection->forget (*pending);
+            giveUp();
+            break;
+        case Answer::inOwnWindow:
+            unanswered = std::move (pending);
+            unansweredOp = op;
+            windowLastSeen = juce::Time::getMillisecondCounter();
+            waiting = true;
+            core::Logs::warning ("sandbox", name + " is waiting in a window of its own: Spinus goes on, and "
+                                                   "its settings wait until that window is answered");
+            break;
+        }
+        return {};
     }
 
     /** Asks the plugin's process for the plugin's delay as it is now (message thread). */
     void refreshLatency()
     {
-        if (const auto answer = ask ("latency", {}, 2000); answer.hasProperty ("latency"))
+        if (const auto answer = ask ("latency", {}, SandboxPluginFormat::patience().answer);
+            answer.hasProperty ("latency"))
         {
             pluginLatency = (int)answer["latency"];
             setLatencySamples (pluginLatency + bufferedLatency);
@@ -312,6 +461,91 @@ public:
     std::function<void (int, int)> onEditorSize; // the plugin's window changed size
 
 private:
+    /** The plugin's values as it has them now, shown by the parameters here (a state sets them too). */
+    void showValues()
+    {
+        if (auto answer = ask ("values", {}, SandboxPluginFormat::patience().answer); answer["values"].isArray())
+            for (int i = 0; i < answer["values"].size() && i < getParameters().size(); ++i)
+                if (auto* p = dynamic_cast<RemoteParameter*> (getParameters()[i]))
+                    p->receive ((float)(double)answer["values"][i]);
+    }
+
+    /** The call the plugin is still inside (it showed a window of its own, and the caller was not kept
+        waiting): true once it has come back. While its window shows, the plugin is left alone; when the window
+        has gone and the call still does not come back, the plugin is given up on. Holds askLock. */
+    bool settleUnanswered()
+    {
+        if (unanswered == nullptr)
+            return true;
+        if (unanswered->done.wait (0))
+        {
+            const auto answer = unanswered->result;
+            const auto op = unansweredOp;
+            unanswered = nullptr;
+            waiting = false;
+            if (answer.isVoid())
+            {
+                noteCrash();
+                return false;
+            }
+            core::Logs::info ("sandbox", name + " has come back from its own window");
+            if (op == "getState" && answer.hasProperty ("state"))
+                lastState.fromBase64Encoding (answer["state"].toString());
+            if (op == "setState")
+                showValues();
+            return failure == Failure::none;
+        }
+        if (OwnWindowLook (hostProcess).shows())
+        {
+            windowLastSeen = juce::Time::getMillisecondCounter();
+            return false;
+        }
+        if (since (windowLastSeen) < SandboxPluginFormat::patience().afterWindow)
+            return false;
+        connection->forget (*unanswered);
+        unanswered = nullptr;
+        waiting = false;
+        giveUp();
+        return false;
+    }
+
+    void noteCrash()
+    {
+        auto expected = Failure::none;
+        failure.compare_exchange_strong (expected, Failure::crashed);
+    }
+
+    /** The plugin no longer answers: it is switched off and its process (with a Windows plugin's Wine side)
+        ended. Not for the audio thread. */
+    void giveUp()
+    {
+        auto expected = Failure::none;
+        if (failure.compare_exchange_strong (expected, Failure::hung))
+            endHost();
+        report();
+    }
+
+    void endHost()
+    {
+        if (killed.exchange (true))
+            return;
+        endProcessTree (hostProcess, true);
+        connection->killWorkerProcess();
+    }
+
+    /** Says the failure in the log, once. Not for the audio thread. */
+    void report()
+    {
+        const auto f = failure.load();
+        if (f == Failure::none || reportedFailure.exchange (true))
+            return;
+        core::Logs::error ("sandbox", name +
+                                          (f == Failure::hung ? " stopped answering in its own process and was ended"
+                                                              : " crashed in its own process") +
+                                          "; Spinus carries on without it (" + real.pluginFormatName + " " +
+                                          real.fileOrIdentifier + ")");
+    }
+
     static BusesProperties layoutFor (const juce::var& info)
     {
         BusesProperties buses;
@@ -383,6 +617,7 @@ private:
                     std::copy_n (event.data, event.numBytes, m.bytes);
                 }
 
+            slot.reset = resetWanted.exchange (false, std::memory_order_acq_rel) ? 1 : 0;
             slot.numChanges = 0;
             if (anyChanged.exchange (false, std::memory_order_acq_rel))
             {
@@ -411,7 +646,7 @@ private:
             while (fifoCount < n && posted != collected && failure == Failure::none)
             {
                 if (! memory->waitForFinished (5000))
-                    failure = Failure::hung;
+                    giveUp(); // a render's thread, not a sound card's
                 collect();
             }
 
@@ -439,9 +674,11 @@ private:
 
         // Not answering for two seconds while blocks wait: hung. Offline, blocks come faster than real time and
         // each one waits for its answer (above), so only that wait counts.
+        // Only noted here: the message thread decides (timerCallback), since a plugin asking something in a
+        // window of its own may leave its audio waiting too, and is not to be ended while a person can answer.
         stalledSamples = posted != collected && ! isNonRealtime() ? stalledSamples + n : 0;
-        if (stalledSamples > hangLimit && failure == Failure::none)
-            failure = Failure::hung;
+        if (stalledSamples > hangLimit)
+            stalled.store (true, std::memory_order_release);
     }
 
     void collect()
@@ -470,6 +707,7 @@ private:
                 owed -= keep; // no room: lost, and silence stands for it
             ++collected;
             stalledSamples = 0;
+            stalled.store (false, std::memory_order_release);
         }
     }
 
@@ -514,29 +752,31 @@ private:
 
         // A crash: on Windows the process shows it at once, where the pipe would only time out.
         if (watch.hasEnded())
+            noteCrash();
+
+        // A plugin whose audio stopped answering (noticed on the audio thread) is given up on here, unless it
+        // shows a window of its own; and a call it was left inside is looked at again. Windows are looked for
+        // once a second at most.
+        if (const auto now = juce::Time::getMillisecondCounter();
+            failure == Failure::none && (juce::int32)(now - nextLook) >= 0)
         {
-            auto expected = Failure::none;
-            failure.compare_exchange_strong (expected, Failure::crashed);
+            const juce::ScopedLock sl (askLock);
+            if (unanswered != nullptr)
+            {
+                settleUnanswered();
+                nextLook = now + 1000;
+            }
+            else if (stalled.load (std::memory_order_acquire))
+            {
+                if (OwnWindowLook (hostProcess).shows())
+                    nextLook = now + 1000;
+                else
+                    giveUp();
+            }
         }
 
-        // A hang is noticed on the audio thread; the process is ended here.
-        if (failure == Failure::hung && ! killed)
-        {
-            killed = true;
-            connection->killWorkerProcess();
-        }
-
-        // Noted here, on the message thread (the audio thread only sets the flag).
-        if (const auto f = failure.load(); f != Failure::none && ! reportedFailure)
-        {
-            reportedFailure = true;
-            core::Logs::error ("sandbox",
-                               name +
-                                   (f == Failure::hung ? " stopped answering in its own process and was ended"
-                                                       : " crashed in its own process") +
-                                   "; Spinus carries on without it (" + real.pluginFormatName + " " +
-                                   real.fileOrIdentifier + ")");
-        }
+        // Noted here, on the message thread (the audio thread only sets flags).
+        report();
     }
 
     std::unique_ptr<Connection> connection;
@@ -544,12 +784,23 @@ private:
     juce::PluginDescription description, real;
     juce::String name;
     int numIn = 0, numOut = 0, numMainOut = 0;
-    bool midiIn = false, midiOut = false, editor = false, killed = false, reportedFailure = false;
+    bool midiIn = false, midiOut = false, editor = false;
+    std::atomic<bool> killed { false }, reportedFailure { false };
     int pluginLatency = 0, bufferedLatency = 0;
     double tail = 0.0;
+    juce::int64 hostProcess = 0;
     ProcessWatch watch;
     std::atomic<Failure> failure { Failure::none };
     juce::MemoryBlock lastState;
+
+    // The call the plugin is still inside, showing a window of its own (askLock).
+    juce::CriticalSection askLock;
+    std::shared_ptr<Connection::Pending> unanswered;
+    juce::String unansweredOp;
+    juce::uint32 windowLastSeen = 0;
+    std::atomic<bool> waiting { false };
+    std::atomic<bool> stalled { false }; // set on the audio thread: blocks wait and no answer comes
+    juce::uint32 nextLook = juce::Time::getMillisecondCounter(); // when a window is next looked for
 
     // Audio thread only.
     uint32_t posted = 0, collected = 0;
@@ -561,6 +812,7 @@ private:
     std::unique_ptr<std::atomic<bool>[]> changed; // parameters set since the last block
     size_t changedCount = 0;
     std::atomic<bool> anyChanged { false };
+    std::atomic<bool> resetWanted { false }; // reset(): told with the next block
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (RemoteInstance)
 };
@@ -582,7 +834,8 @@ void RemoteParameter::setValue (float newValue)
 juce::String RemoteParameter::getText (float v, int maximumLength) const
 {
     if (juce::MessageManager::existsAndIsCurrentThread())
-        if (auto answer = owner.ask ("text", object ({ { "index", index }, { "value", v } }), 500);
+        if (auto answer = owner.ask ("text", object ({ { "index", index }, { "value", v } }),
+                                     SandboxPluginFormat::patience().answer);
             answer.hasProperty ("text"))
             return answer["text"].toString().substring (0, maximumLength);
     return juce::String (v, 2);
@@ -591,7 +844,8 @@ juce::String RemoteParameter::getText (float v, int maximumLength) const
 float RemoteParameter::getValueForText (const juce::String& text) const
 {
     if (juce::MessageManager::existsAndIsCurrentThread())
-        if (auto answer = owner.ask ("valueForText", object ({ { "index", index }, { "text", text } }), 500);
+        if (auto answer = owner.ask ("valueForText", object ({ { "index", index }, { "text", text } }),
+                                     SandboxPluginFormat::patience().answer);
             answer.hasProperty ("value"))
             return (float)(double)answer["value"];
     return text.getFloatValue();
@@ -622,8 +876,8 @@ public:
         if (opened || getPeer() == nullptr || embed.getHostWindowID() == 0)
             return;
         opened = true;
-        const auto answer =
-            instance.ask ("openEditor", object ({ { "parent", (juce::int64)embed.getHostWindowID() } }), 10000);
+        const auto answer = instance.ask ("openEditor", object ({ { "parent", (juce::int64)embed.getHostWindowID() } }),
+                                          SandboxPluginFormat::patience().prepare);
         if (answer.hasProperty ("width"))
             setSize ((int)answer["width"], (int)answer["height"]);
     }
@@ -664,6 +918,38 @@ std::pair<juce::String, juce::String> SandboxPluginFormat::realFormatAndFile (co
              d.fileOrIdentifier.fromFirstOccurrenceOf (":", false, false) };
 }
 
+ScopedUnattended::ScopedUnattended() noexcept { ++unattendedCalls; }
+ScopedUnattended::~ScopedUnattended() { --unattendedCalls; }
+bool ScopedUnattended::isActive() noexcept { return unattendedCalls.load() > 0; }
+
+Patience& SandboxPluginFormat::patience() noexcept
+{
+    static Patience patience;
+    return patience;
+}
+
+std::function<bool (juce::int64)>& SandboxPluginFormat::ownWindowLook() noexcept
+{
+    static std::function<bool (juce::int64)> look;
+    return look;
+}
+
+juce::String problemOf (const juce::AudioProcessor& processor)
+{
+    const auto* sandboxed = dynamic_cast<const SandboxedInstance*> (&processor);
+    return sandboxed != nullptr ? sandboxed->getProblem() : juce::String();
+}
+
+void SandboxPluginFormat::tryAgain (const juce::PluginDescription& d)
+{
+    gaveUp.erase (d.pluginFormatName == formatName ? d.fileOrIdentifier : describe (d).fileOrIdentifier);
+}
+
+bool SandboxPluginFormat::hasGivenUpOn (const juce::PluginDescription& d) const
+{
+    return gaveUp.contains (d.pluginFormatName == formatName ? d.fileOrIdentifier : describe (d).fileOrIdentifier);
+}
+
 void SandboxPluginFormat::refreshLatency (juce::AudioPluginInstance& instance)
 {
     if (auto* remote = dynamic_cast<RemoteInstance*> (&instance))
@@ -679,6 +965,10 @@ void SandboxPluginFormat::createPluginInstance (const juce::PluginDescription& d
         core::Logs::warning ("sandbox", "Could not load " + name + " in its own process: " + why);
         callback (nullptr, why);
     };
+    // It did not answer last time: every change to the song asks for a missing plugin again, and would wait
+    // for it again. Reload tries (tryAgain).
+    if (const auto it = gaveUp.find (description.fileOrIdentifier); it != gaveUp.end())
+        return callback (nullptr, it->second);
     const auto real = findReal ? findReal (format, file, description.uniqueId) : std::nullopt;
     if (! real)
         return fail ("Spinus does not know the plugin " + description.name);
@@ -691,16 +981,42 @@ void SandboxPluginFormat::createPluginInstance (const juce::PluginDescription& d
     if (memory == nullptr)
         return fail ("Spinus could not share memory with the plugin's process");
     auto connection = std::make_unique<Connection>();
+    // The host's process ID, known before it answers anything (it may never): the one Spinus starts here.
+    const auto before = processesStartedBy (currentProcessId());
     if (! connection->launchWorkerProcess (host, processId, 5000, 0))
         return fail ("Spinus could not start the plugin's process");
+    juce::int64 hostProcess = 0;
+    for (auto process : processesStartedBy (currentProcessId()))
+        if (hostProcess == 0 && std::find (before.begin(), before.end(), process) == before.end())
+            hostProcess = process;
 
     auto xml = real->createXml();
-    const auto info = connection->request (
-        "load", object ({ { "description", xml->toString() }, { "memory", memory->getName() } }), 60000);
-    memory->unlink(); // both sides have it now
+    const auto wait = patience().load;
+    const auto pending =
+        connection->send ("load", object ({ { "description", xml->toString() }, { "memory", memory->getName() } }));
+    const auto answer = waitForAnswer (*pending, wait, hostProcess);
+    memory->unlink(); // both sides have it now (or the host never will)
+    const auto& info = pending->result;
+    if (answer == Answer::silent || answer == Answer::inOwnWindow)
+    {
+        // Ended with a Windows plugin's Wine side, which may be what went silent.
+        endProcessTree (hostProcess, true);
+        const juce::String kept = " The song keeps its settings; Reload tries it again.";
+        const auto why =
+            answer == Answer::silent
+                ? real->name + " did not answer while it loaded (" + seconds (wait) +
+                      "), so Spinus ended its process and left it out." + kept
+                : real->name + " asked something in a window of its own while it loaded, and nobody answered it in " +
+                      seconds (wait) +
+                      ", so Spinus ended its process and left it out. Add it in Spinus's window "
+                      "to answer what it asks." +
+                      kept;
+        gaveUp[description.fileOrIdentifier] = why;
+        return fail (why);
+    }
     if (! info.hasProperty ("name"))
         return fail (info.hasProperty ("error") ? info["error"].toString()
-                                                : juce::String ("the plugin's process did not answer"));
+                                                : juce::String ("the plugin's process ended while it loaded"));
     core::Logs::info ("sandbox", "Loaded " + real->name + " in its own process (" +
                                      juce::String ((juce::int64)info["process"]) +
                                      (withHostLibraries ? ", with the computer's libraries)" : ")"));

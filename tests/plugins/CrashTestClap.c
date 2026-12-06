@@ -1,7 +1,12 @@
 /* A test CLAP effect for the plugin sandbox: stereo in, stereo out = in x Gain. Its "Crash"
    switch makes processing crash (SIGSEGV) and its "Hang" switch makes it stop answering, so tests can check
    that Spinus survives both. Its own window crashes as it opens. All three are saved in its state, as a real
-   plugin saves its settings. Never installed or shipped. */
+   plugin saves its settings. Never installed or shipped.
+
+   Two environment variables make it go silent on the main thread, as a Windows plugin whose Wine side died or
+   deadlocked does: SPINUS_CRASH_TEST_LOAD=silent (it never finishes being made) and SPINUS_CRASH_TEST_TEXT=silent
+   (asked for a setting's text, it never answers) or =slow (the first such answer takes two seconds: a plugin
+   that asked something in a window of its own, and was answered). */
 
 #include <clap/clap.h>
 #include <signal.h>
@@ -91,11 +96,25 @@ static bool params_value (const clap_plugin_t* p, clap_id id, double* value)
     return true;
 }
 
+static int asked_to (const char* variable, const char* what)
+{
+    const char* value = getenv (variable);
+    return value != NULL && strcmp (value, what) == 0;
+}
+
 static bool params_value_to_text (const clap_plugin_t* p, clap_id id, double value, char* text, uint32_t size)
 {
+    static int slow_once = 0;
     (void) p;
     if (id >= paramCount)
         return false;
+    while (asked_to ("SPINUS_CRASH_TEST_TEXT", "silent"))
+        sleep (1);
+    if (asked_to ("SPINUS_CRASH_TEST_TEXT", "slow") && ! slow_once)
+    {
+        slow_once = 1;
+        sleep (2);
+    }
     if (id == paramGain)
         snprintf (text, size, "%.0f %%", value * 100.0);
     else
@@ -159,7 +178,13 @@ static bool state_load (const clap_plugin_t* p, const clap_istream_t* stream)
 static const clap_plugin_state_t state = { state_save, state_load };
 
 //==============================================================================
-static bool init (const clap_plugin_t* p) { (void) p; return true; }
+static bool init (const clap_plugin_t* p)
+{
+    (void) p;
+    while (asked_to ("SPINUS_CRASH_TEST_LOAD", "silent"))
+        sleep (1);
+    return true;
+}
 static void destroy (const clap_plugin_t* p) { free (self (p)); }
 static bool activate (const clap_plugin_t* p, double sr, uint32_t min, uint32_t max) { self (p)->rate = sr; (void) min; (void) max; return true; }
 static void deactivate (const clap_plugin_t* p) { (void) p; }

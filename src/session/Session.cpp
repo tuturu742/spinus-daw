@@ -8,6 +8,7 @@
 #include "engine/ParameterIds.h"
 #include "model/ModelJson.h"
 #include "project/ProjectFiles.h"
+#include "plugins/sandbox/SandboxPluginFormat.h"
 #include "session/PluginPresets.h"
 
 #include "engine/BundledDevices.h"
@@ -99,6 +100,8 @@ Session::Session (te::Engine& engine, std::unique_ptr<engine::DeviceFactory> d)
     };
     commands::setPluginForText (this, [this] (const model::Device& device)
                                 { return pluginForText (edit->engine, *adapter, *devices, device); });
+    commands::setPluginForTextProblem (this, [this] (const model::Device& device)
+                                       { return devices->getLoadProblem (device.id); });
     commands::setPresetLoader (this, [this] (const model::Device& device, const juce::String& preset,
                                              juce::MemoryBlock& state, juce::String& name)
                                { return pluginPresets::stateWith (*this, device, preset, state, name); });
@@ -186,6 +189,7 @@ void Session::setRunSeparately (model::DeviceId id, bool separately)
         return;
     const auto key = plugins::SandboxList::keyOf (device->plugin.format, device->plugin.fileOrIdentifier);
     sandboxList->set (key, separately, device->plugin.name);
+    devices->tryAgain (edit->engine, *device); // one that did not answer while it loaded gets another go
 
     std::vector<model::DeviceId> same;
     auto collect = [&] (const model::Device& d)
@@ -208,8 +212,51 @@ void Session::setRunSeparately (model::DeviceId id, bool separately)
 
 void Session::reloadDevice (model::DeviceId id)
 {
+    // A plugin that did not answer while it loaded is not tried again by itself: this asks for it.
+    if (const auto* device = getProject().findDevice (id))
+        devices->tryAgain (edit->engine, *device);
     adapter->reloadDevices ({ id }, getProject());
     sendChangeMessage();
+}
+
+juce::String Session::getDeviceProblem (model::DeviceId id) const
+{
+    if (auto* external = dynamic_cast<te::ExternalPlugin*> (adapter->getDevicePlugin (id)))
+        if (auto* instance = external->getAudioPluginInstance())
+            return plugins::sandbox::problemOf (*instance);
+    const auto missing = adapter->getMissingDevices();
+    if (std::find (missing.begin(), missing.end(), id) != missing.end())
+        return devices->getLoadProblem (id);
+    return {};
+}
+
+std::vector<std::pair<model::DeviceId, juce::String>> Session::getDeviceProblems() const
+{
+    std::vector<std::pair<model::DeviceId, juce::String>> result;
+    const auto missing = adapter->getMissingDevices();
+    auto check = [&] (const model::Device& d)
+    {
+        juce::String problem;
+        if (auto* external = dynamic_cast<te::ExternalPlugin*> (adapter->getDevicePlugin (d.id)))
+        {
+            if (auto* instance = external->getAudioPluginInstance())
+                problem = plugins::sandbox::problemOf (*instance);
+        }
+        else if (std::find (missing.begin(), missing.end(), d.id) != missing.end())
+            problem = devices->getLoadProblem (d.id);
+        if (problem.isNotEmpty())
+            result.emplace_back (d.id, problem);
+    };
+    const auto& project = getProject();
+    for (auto& channel : project.channels)
+        if (channel.instrument)
+            check (*channel.instrument);
+    for (auto& slot : project.mixer.master.effects)
+        check (slot.device);
+    for (auto& insert : project.mixer.inserts)
+        for (auto& slot : insert.effects)
+            check (slot.device);
+    return result;
 }
 
 void Session::retryMissingDevices()

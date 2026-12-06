@@ -5,11 +5,14 @@
 #include <windows.h>
 #else
 #include <cerrno>
+#include <csignal>
 #include <ctime>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
 #endif
+
+#include <map>
 
 namespace spinus::plugins::sandbox
 {
@@ -221,6 +224,58 @@ int64_t currentProcessId() noexcept { return (int64_t)getpid(); }
 ProcessWatch::ProcessWatch (int64_t) {}
 bool ProcessWatch::hasEnded() const noexcept { return false; }
 
+#endif
+
+#if JUCE_LINUX
+std::vector<int64_t> processesStartedBy (int64_t processId)
+{
+    // Every process's parent, from /proc/<pid>/stat: "pid (name) state ppid ..."; the name may hold spaces and
+    // brackets.
+    std::multimap<int64_t, int64_t> children;
+    for (const auto& entry :
+         juce::RangedDirectoryIterator (juce::File ("/proc"), false, "*", juce::File::findDirectories))
+    {
+        const auto name = entry.getFile().getFileName();
+        if (! name.containsOnly ("0123456789"))
+            continue;
+        const auto stat = entry.getFile().getChildFile ("stat").loadFileAsString();
+        const auto fields =
+            juce::StringArray::fromTokens (stat.fromLastOccurrenceOf (")", false, false).trim(), " ", "");
+        if (fields.size() >= 2)
+            children.emplace (fields[1].getLargeIntValue(), name.getLargeIntValue());
+    }
+
+    std::vector<int64_t> result;
+    if (processId <= 1)
+        return result;
+    std::vector<int64_t> todo { processId };
+    for (size_t i = 0; i < todo.size() && todo.size() < 4096; ++i)
+    {
+        const auto [first, last] = children.equal_range (todo[i]);
+        for (auto it = first; it != last; ++it)
+        {
+            result.push_back (it->second);
+            todo.push_back (it->second);
+        }
+    }
+    return result;
+}
+
+void endProcessTree (int64_t processId, bool andItself)
+{
+    if (processId <= 1 || processId == (int64_t)getpid())
+        return;
+    // Its own first, so a host that notices its children going cannot start them again; then theirs. One that
+    // is stopped (SIGSTOP) or deadlocked ends too: SIGKILL needs no cooperation.
+    const auto started = processesStartedBy (processId);
+    if (andItself)
+        ::kill ((pid_t)processId, SIGKILL);
+    for (auto child : started)
+        ::kill ((pid_t)child, SIGKILL);
+}
+#else
+std::vector<int64_t> processesStartedBy (int64_t) { return {}; }
+void endProcessTree (int64_t, bool) {}
 #endif
 
 } // namespace spinus::plugins::sandbox

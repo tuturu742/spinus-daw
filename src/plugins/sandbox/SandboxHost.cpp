@@ -132,6 +132,8 @@ private:
             const double rate = request["rate"];
             const int block = request["block"];
             instance->setRateAndBufferSizeDetails (rate, block);
+            if (request.hasProperty ("offline"))
+                instance->setNonRealtime ((bool)request["offline"]);
             instance->prepareToPlay (rate, block);
             processed = shared->get().posted.load();
             shared->get().done.store (processed, std::memory_order_release); // nothing older is still coming
@@ -141,6 +143,11 @@ private:
         }
         if (op == "latency")
             return object ({ { "latency", instance->getLatencySamples() } });
+        if (op == "offline")
+        {
+            instance->setNonRealtime ((bool)request["offline"]);
+            return object ({});
+        }
         if (op == "release")
         {
             stopProcessing();
@@ -210,6 +217,9 @@ private:
         instance = formats.createPluginInstance (description, 48000.0, 512, error);
         if (instance == nullptr)
             return object ({ { "error", error.isNotEmpty() ? error : juce::String ("the plugin did not load") } });
+        // As inside Spinus, where Tracktion does this for every plugin it makes: a VST3 may leave its buses off
+        // until its host turns them on (its main output too), and then has no channels and never plays.
+        instance->enableAllBuses();
 
         juce::Array<juce::var> parameters;
         int index = 0;
@@ -267,6 +277,8 @@ private:
             while (! threadShouldExit() && processed != s.posted.load (std::memory_order_acquire))
             {
                 auto& slot = s.slots[processed % slotCount];
+                if (slot.reset != 0)
+                    instance->reset();
                 for (int i = 0; i < slot.numChanges; ++i)
                     if (auto* p = params[slot.changes[i].index])
                         p->setValue (slot.changes[i].value);

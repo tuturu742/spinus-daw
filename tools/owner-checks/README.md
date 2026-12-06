@@ -8,7 +8,7 @@ in CI. Each script prints a report; paste the output into the issue or pull requ
 | `gpu.sh` | The analysis engine on your graphics card |
 | `analysis.sh <song>` | The Analyzer's and Automixer's AI with the real models |
 | `packages.sh` | The AppImage and the Flatpak with your sound card and plugins |
-| `windows-plugins-setup.sh`, `windows-plugins.sh`, `windows-plugin-redraw.sh` | Windows plugins through Wine |
+| `windows-plugins-setup.sh`, `windows-plugins.sh`, `windows-plugin-redraw.sh`, `windows-plugin-stops-answering.sh` | Windows plugins through Wine |
 | `flatpak-32bit-windows.sh` | 32-bit Windows installers in the Flatpak (needs Flatpak's 32-bit support) |
 | `ai-gpu-benchmark.sh` | Local AI models' speed |
 | `audio-latency.sh` | Audio latency |
