@@ -85,6 +85,9 @@ the [Analyzer](analyzer.md)'s **Closest preset** chooses from them.
 **Stop using** a folder in the same menu. It is there for plugins, but not VST2 plugins, which keep their sound in
 a format Spinus can't write: use the instrument's VST3 version.
 
+A coding agent does the same with the `preset_folders` tool ([agents](agents.md)): it lists the folders chosen for
+a plugin, adds one or removes one.
+
 ## Replace instrument
 
 To try another sound on a channel without redoing its notes (FL's **Replace**): right-click the channel's

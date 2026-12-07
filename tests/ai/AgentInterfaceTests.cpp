@@ -273,8 +273,8 @@ TEST_CASE ("An agent connects, changes the song at once, and its changes are und
     juce::StringArray names;
     for (auto& t : *listed.getArray())
         names.add (t["name"].toString());
-    for (auto* name : { "song_summary", "run_commands", "command_help", "list_devices", "list_presets", "render",
-                        "undo_last", "learn_instrument", "fake_tempo" })
+    for (auto* name : { "song_summary", "run_commands", "command_help", "list_devices", "list_presets",
+                        "preset_folders", "render", "undo_last", "learn_instrument", "fake_tempo" })
         CHECK (names.contains (name));
     CHECK ((bool)f.call (sessionId, "list_presets", object ({ { "device", 999 } }))["isError"]); // no such device
     CHECK ((bool)f.call (sessionId, "learn_instrument", object ({ { "device", 999 } }))["isError"]);
@@ -1034,6 +1034,63 @@ TEST_CASE ("list_presets on Spinus's own devices says why there are none", "[ai]
     CHECK_FALSE ((bool)listed["isError"]);
     CHECK (said (listed).contains ("device.setParameters"));
     CHECK ((bool)f.call (id, "list_presets", object ({ { "device", 999 } }))["isError"]);
+}
+
+TEST_CASE ("preset_folders tells Spinus where a plugin keeps its preset files", "[ai][agents]")
+{
+    Fixture f;
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    // A plugin that is not on this computer is still a device of the song; and a device of Spinus's own.
+    REQUIRE_FALSE ((bool)f.call (
+        id, "run_commands",
+        stepsOf (
+            { command ("channel.add",
+                       object ({ { "name", "Guitar" },
+                                 { "instrument",
+                                   object ({ { "kind", "plugin" },
+                                             { "plugin", object ({ { "format", "VST3" },
+                                                                   { "name", "Some Guitar" },
+                                                                   { "manufacturer", "Someone" },
+                                                                   { "fileOrIdentifier", "/nowhere/SomeGuitar.vst3" },
+                                                                   { "uniqueId", 4242 } }) } }) } })),
+              command (
+                  "channel.add",
+                  object ({ { "name", "Drums" },
+                            { "instrument", object ({ { "kind", "stock" },
+                                                      { "stockType", "spinus.drum-machine" } }) } })) }))["isError"]);
+    const auto& channels = f.session.getProject().channels;
+    const auto plugin = (int)channels[channels.size() - 2].instrument.value().id.value;
+    const auto stock = (int)channels.back().instrument.value().id.value;
+
+    const auto none = f.call (id, "preset_folders", object ({ { "device", plugin } }));
+    INFO (said (none));
+    CHECK_FALSE ((bool)none["isError"]);
+    CHECK (said (none).contains ("No folder is chosen"));
+
+    const auto folder = juce::File::createTempFile ("presets");
+    REQUIRE (folder.createDirectory());
+    for (auto* name : { "Clean.somestate", "Crunch.somestate" })
+        REQUIRE (folder.getChildFile (name).replaceWithText ("<STATE/>"));
+    const auto added =
+        f.call (id, "preset_folders", object ({ { "device", plugin }, { "add", folder.getFullPathName() } }));
+    INFO (said (added));
+    CHECK_FALSE ((bool)added["isError"]);
+    // (Its name: in the answer's JSON a Windows path has its backslashes doubled.)
+    CHECK (said (added).contains (folder.getFileName()));
+    CHECK (said (added).contains ("\"presetFiles\": 2"));
+    // It is kept for the plugin: a later call sees it.
+    CHECK (said (f.call (id, "preset_folders", object ({ { "device", plugin } }))).contains (folder.getFileName()));
+
+    const auto removed =
+        f.call (id, "preset_folders", object ({ { "device", plugin }, { "remove", folder.getFullPathName() } }));
+    CHECK (said (removed).contains ("No folder is chosen"));
+    folder.deleteRecursively();
+
+    CHECK ((bool)f.call (id, "preset_folders",
+                         object ({ { "device", plugin }, { "add", "/no/such/folder" } }))["isError"]);
+    CHECK ((bool)f.call (id, "preset_folders", object ({ { "device", stock } }))["isError"]);
+    CHECK ((bool)f.call (id, "preset_folders", object ({ { "device", 999 } }))["isError"]);
 }
 
 TEST_CASE ("run_commands takes \"as\" labels, and says how to name earlier steps", "[ai][agents]")
