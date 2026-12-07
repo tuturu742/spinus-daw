@@ -320,6 +320,10 @@ learned yet (any key may play). When Spinus can't tell the bank, an agent can na
 `bank`, as **Bank › Name this bank...** does.
 It doesn't change the song.
 
+When a plugin's presets are files in a folder of its own, an agent can tell Spinus where with `preset_folders`
+(the Channel Rack's **Preset files**, see [Channel Rack](channel-rack.md#preset-files)): `list_presets` and
+`device.loadPreset` then offer them. It is kept for the plugin on this computer, not in the song.
+
 An agent can also write down what it worked out about an instrument with `teach_instrument`: how to play it
 and what is possible, in its own words (playing techniques, which switch keys to combine and when, what the
 pitch wheel, the mod wheel and other MIDI controllers do, which of the plugin's settings to set, what suits

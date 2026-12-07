@@ -87,6 +87,10 @@ off or making a new token. Several agents can be connected at once, each in its 
   mix differs under `againstReference`. It takes as long as the song.
 - `list_presets`: the presets `device.loadPreset` can load on a device of the song, plugins too. Spinus's own
   devices other than 3x Osc have none: change their settings with `device.setParameters`.
+- `preset_folders`: where a plugin keeps its own preset files. When `list_presets` finds none for a plugin that
+  ships with presets, look for its folder of preset files (often a "Presets" folder under the user's Documents)
+  and give it with `add` (the full path): its files are then presets for `list_presets` and `device.loadPreset`.
+  It is kept for the plugin on this computer, not in the song.
 - `learned_instruments`: the instruments the user taught Spinus, which `song_summary` names under
   `learnedInstruments`. Each comes with the device object to add, its modes (what each suits, the keys that
   play, how the mode is entered, its named switch keys) and, for a sample player (an .sfz player, a drum kit player), the banks learned for it. A bank with a

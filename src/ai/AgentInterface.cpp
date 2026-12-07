@@ -23,6 +23,8 @@
 #include "session/InstrumentProfiles.h"
 #include "session/InstrumentTeaching.h"
 #include "session/PartSounds.h"
+#include "session/PluginPresets.h"
+#include "session/PresetFolders.h"
 #include "session/SongChecks.h"
 #include "session/SoundDescriptors.h"
 #include "session/SoundIndex.h"
@@ -1225,6 +1227,21 @@ juce::var AgentInterface::nativeTools() const
                         { "find", property ("string", "Words the preset's name or category must have") } },
                       { "device" }),
               Does::reads));
+    tools.add (
+        tool ("preset_folders",
+              "The folders of a plugin's own preset files that Spinus reads for it, as the Channel Rack's Preset "
+              "files does. Many plugins keep their presets as files in a folder no host can list, so Spinus must "
+              "be told the folder once; list_presets and device.loadPreset then offer every preset file in it. "
+              "With 'device' alone: the folders chosen for that device's plugin. 'add' takes a folder's full path "
+              "(the answer says how many preset files it holds; a plugin's own files are usually in a Presets "
+              "folder under the user's Documents or beside the plugin); 'remove' stops using one. Kept for the "
+              "plugin on this computer, not in the song: it doesn't change the song. Not for Spinus's own devices "
+              "or VST2 plugins.",
+              schema ({ { "device", property ("integer", "The device's id, as song_summary shows it") },
+                        { "add", property ("string", "A folder of the plugin's preset files to use (full path)") },
+                        { "remove", property ("string", "A folder to stop using (full path)") } },
+                      { "device" }),
+              Does::adds));
     tools.add (tool (
         "learned_instruments",
         "The instruments the user taught Spinus (Learn this instrument) that you can add: each with its name, the "
@@ -2591,6 +2608,50 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
                                                                ": give 'find' words to narrow them");
         }
         return reply (text (juce::JSON::toString (entry)));
+    }
+    if (name == "preset_folders")
+    {
+        const auto* device = session.getProject().findDevice (model::DeviceId { (uint32_t)(int)arguments["device"] });
+        if (device == nullptr)
+            return reply (text ("There is no device " + arguments["device"].toString() +
+                                    " in the song (song_summary shows the devices' ids).",
+                                true));
+        if (device->kind != model::Device::Kind::plugin || device->plugin.format == "VST")
+            return reply (text (model::getDeviceDisplayName (*device) +
+                                    " takes no preset files: only plugins (VST3, CLAP, LV2) do. list_presets shows "
+                                    "what it has.",
+                                true));
+        const auto indexFolder = session.getSoundIndex().getFolder();
+        PresetFolders chosen (indexFolder != juce::File() ? indexFolder : SoundIndex::getDefaultFolder());
+        chosen.load();
+        const auto key = InstrumentPresets::libraryOf (*device);
+        const auto adding = arguments["add"].toString().trim();
+        const auto removing = arguments["remove"].toString().trim();
+        if (adding.isNotEmpty())
+        {
+            if (! juce::File::isAbsolutePath (adding) || ! juce::File (adding).isDirectory())
+                return reply (text ("Not added: " + adding + " is not a folder (give its full path).", true));
+            if (! chosen.add (key, juce::File (adding)))
+                return reply (text ("Not added: " + adding + " is not a folder.", true));
+        }
+        if (removing.isNotEmpty() && juce::File::isAbsolutePath (removing))
+            chosen.remove (key, juce::File (removing));
+        if (adding.isNotEmpty() || removing.isNotEmpty())
+        {
+            if (! chosen.save())
+                return reply (text ("Not kept: Spinus could not write its list of preset folders.", true));
+            pluginPresets::forgetFound (*device); // read again, with or without this folder
+        }
+        juce::Array<juce::var> folders;
+        for (const auto& folder : chosen.get (key))
+            folders.add (object ({ { "folder", folder.getFullPathName() },
+                                   { "presetFiles", (int)InstrumentPresets::findStateFiles ({ folder }).size() } }));
+        return reply (text (juce::JSON::toString (
+            object ({ { "plugin", model::getDeviceDisplayName (*device) },
+                      { "folders", folders },
+                      { "note", folders.isEmpty()
+                                    ? "No folder is chosen for this plugin: 'add' one."
+                                    : "list_presets shows the presets; device.loadPreset loads one by name." } }))));
     }
     if (name == "vocal_notes")
     {

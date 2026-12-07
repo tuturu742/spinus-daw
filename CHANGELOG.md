@@ -5,6 +5,11 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Agents can tell Spinus where a plugin keeps its preset files.** The Channel Rack's **Preset files** had no
+  counterpart for coding agents, so an instrument whose preset folder nobody had chosen had no presets for them.
+  The new `preset_folders` tool lists the folders chosen for a device's plugin, adds one (and says how many
+  preset files it holds) or removes one.
+
 - **More than one Spinus for agents.** `spinus --agent-port <port>` (or the environment variable
   `SPINUS_AGENT_PORT`) starts Spinus with its live interface for agents on at that port for this run only,
   with the same token, so several Spinus can run on one computer, each serving one coding agent. Nothing is
