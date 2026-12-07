@@ -6,6 +6,7 @@
 
 #include "ai/AgentInterface.h"
 #include "ai/ProjectContext.h"
+#include "session/AgentCommandLine.h"
 #include "session/AnalysisForAgents.h"
 #include "session/EffectProfiles.h"
 #include "session/InstrumentPresets.h"
@@ -145,12 +146,15 @@ struct Fixture
             {
                 juce::Array<juce::var> tools;
                 tools.add (object ({ { "name", "fake_tempo" }, { "description", "Sets the tempo to 140" } }));
+                tools.add (object ({ { "name", "check" }, { "description", "Checks the song" } }));
                 reply (tools, {});
             };
             h.callHarnessTool =
                 [this] (const juce::String& tool, const juce::var&, const juce::var& context, const auto& reply)
             {
                 lastContext = context;
+                if (tool == "check") // it only reads
+                    return reply (object ({ { "text", "checked" }, { "isError", false } }), {});
                 juce::Array<juce::var> steps;
                 steps.add (
                     object ({ { "command", "project.setTempo" }, { "parameters", object ({ { "bpm", 140 } }) } }));
@@ -560,6 +564,78 @@ TEST_CASE ("Options > AI > Coding agents shows how to set an agent up, and who i
     CHECK_FALSE (f.agents->isAgentConnected());
 }
 
+TEST_CASE ("A port given at start is used for that run and never saved", "[ai][agents][ui]")
+{
+    Fixture f;
+    TempFolder settings;
+    const auto file = settings.root.getChildFile ("agent-interface.json");
+    const auto saved = [&file] { return juce::JSON::parse (file.loadFileAsString()); };
+    REQUIRE (file.replaceWithText (R"({"enabled": false, "port": 41234, "token": "the-saved-token"})"));
+
+    // The option, else the variable; the option wins; anything that is no port is refused.
+    juce::String error;
+    CHECK (cli::agentPortAtStart ({ "--agent-port", "50123" }, "50999", error) == 50123);
+    CHECK (cli::agentPortAtStart ({ "Song.spn" }, "50999", error) == 50999);
+    CHECK (cli::agentPortAtStart ({ "Song.spn" }, {}, error) == 0);
+    CHECK (error.isEmpty());
+    CHECK (cli::unknownOption ({ "--agent-port", "50123" }).isEmpty());
+    CHECK (cli::agentPortAtStart ({ "--agent-port", "80" }, {}, error) == 0);
+    CHECK (error == "--agent-port needs a port from 1024 to 65535, not \"80\"");
+    error.clear();
+    CHECK (cli::agentPortAtStart ({}, "seven", error) == 0);
+    CHECK (error.startsWith ("SPINUS_AGENT_PORT needs a port"));
+    error.clear();
+    CHECK (cli::agentPortAtStart ({ "--agent-port" }, {}, error) == 0);
+    CHECK (error.isNotEmpty());
+
+    const auto port = 40000 + juce::Random::getSystemRandom().nextInt (20000);
+    {
+        // On at the port given, with the saved token, though the file says off at another port.
+        ai::AgentInterface second (f.session, settings.root, {}, port);
+        CHECK (second.isEnabled());
+        CHECK (second.getPort() == port);
+        CHECK (second.isPortSetAtStart());
+        CHECK (second.getToken() == "the-saved-token");
+        CHECK (second.setupFor ("claude").contains ("127.0.0.1:" + juce::String (port) + "/mcp"));
+        // If another program has the port, the usual words say so.
+        if (! second.isListening())
+            CHECK (second.getProblem() == "Port " + juce::String (port) + " is in use; choose another.");
+
+        // Options shows the port in use, says where it came from, and doesn't let it be changed.
+        ui::AgentInterfacePage page (second);
+        page.setSize (640, 600);
+        CHECK (page.getStatusText().contains ("The port was set when this Spinus started"));
+        second.setPort (port + 1);
+        CHECK (second.getPort() == port);
+
+        // Whatever is saved meanwhile (a new token, the switch), the file keeps its own port and switch.
+        second.newToken();
+        second.setEnabled (false);
+        second.setEnabled (true);
+        CHECK (saved()["token"].toString() == second.getToken());
+        CHECK (second.getToken() != "the-saved-token");
+        CHECK_FALSE ((bool)saved()["enabled"]);
+        CHECK ((int)saved()["port"] == 41234);
+    }
+    // The user's own Spinus, started as usual, is as it was: off, at its port.
+    ai::AgentInterface usual (f.session, settings.root, {});
+    CHECK_FALSE (usual.isEnabled());
+    CHECK (usual.getPort() == 41234);
+    CHECK_FALSE (usual.isPortSetAtStart());
+
+    // With no token saved yet, the run makes one and saves it (every Spinus on these settings shares it), still
+    // without its port or switch.
+    TempFolder fresh;
+    {
+        ai::AgentInterface first (f.session, fresh.root, {}, port);
+        CHECK (first.getToken().isNotEmpty());
+        const auto kept = juce::JSON::parse (fresh.root.getChildFile ("agent-interface.json").loadFileAsString());
+        CHECK (kept["token"].toString() == first.getToken());
+        CHECK_FALSE ((bool)kept["enabled"]);
+        CHECK ((int)kept["port"] == ai::AgentInterface::defaultPort);
+    }
+}
+
 namespace
 {
 juce::var none() { return juce::var (new juce::DynamicObject()); }
@@ -869,6 +945,73 @@ TEST_CASE ("render measures each section, the part before the first marker too, 
     const auto unknown = f.call (id, "render", object ({ { "reference", "No Such Song" } }));
     CHECK ((bool)unknown["isError"]);
     CHECK (said (unknown).contains ("No analyzed song is called"));
+}
+
+TEST_CASE ("An agent is told when an instrument does not play what is written: its sound, its tuning, its notes",
+           "[ai][agents][audio][songchecks]")
+{
+    Fixture f;
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    const auto osc = object ({ { "kind", "stock" }, { "stockType", "spinus.3x-osc" } });
+    juce::Array<juce::var> lead, pad;
+    for (int bar = 0; bar < 4; ++bar)
+    {
+        lead.add (object ({ { "start", bar * 3840 }, { "length", 3800 }, { "pitch", 64 }, { "velocity", 0.8 } }));
+        pad.add (object ({ { "start", bar * 3840 }, { "length", 3800 }, { "pitch", 60 }, { "velocity", 0.8 } }));
+    }
+    // A preset loaded, and with it a transposition of 3 semitones (the synth's own setting, as a preset's capo
+    // would be): the answer says so, as the preset's result.
+    const auto made = f.call (
+        id, "run_commands",
+        stepsOf (
+            { command ("channel.add", object ({ { "name", "Lead" }, { "instrument", osc } }), "lead"),
+              command ("channel.add", object ({ { "name", "Pad" }, { "instrument", osc } }), "pad"),
+              command ("device.loadPreset", object ({ { "device", "$lead.device" }, { "preset", "Default" } })),
+              command ("device.loadPreset", object ({ { "device", "$pad.device" }, { "preset", "Default" } })),
+              command ("device.setParameters",
+                       object ({ { "device", "$lead.device" },
+                                 { "text", object ({ { "Osc 1 Coarse", "3 st" }, { "Osc 1 Fine", "22 ct" } }) } })),
+              command ("pattern.add", object ({ { "name", "Tune" }, { "length", 15360 } }), "tune"),
+              command ("pattern.setNotes",
+                       object ({ { "pattern", "$tune.pattern" }, { "channel", "$lead.channel" }, { "notes", lead } })),
+              command ("pattern.setNotes",
+                       object ({ { "pattern", "$tune.pattern" }, { "channel", "$pad.channel" }, { "notes", pad } })),
+              command ("lane.add", object ({ { "name", "Music" } }), "lane"),
+              command ("clip.addPattern",
+                       object ({ { "lane", "$lane.lane" }, { "pattern", "$tune.pattern" }, { "start", 0 } })) }));
+    INFO (said (made));
+    REQUIRE_FALSE ((bool)made["isError"]);
+    CHECK (said (made).startsWith ("Done, as one undo step."));
+    CHECK (said (made).contains ("Lead (device "));
+    CHECK (said (made).contains ("this sound plays 3 semitones above its keys"));
+    CHECK (said (made).contains ("cents sharp"));
+    CHECK_FALSE (said (made).contains ("Pad (device")); // it plays at its keys: nothing to say
+
+    // The summary keeps what was heard, for the channel and under lookAt (never under problems).
+    const auto summary = juce::JSON::parse (said (f.call (id, "song_summary", none())));
+    CHECK ((int)summary["channels"][0]["sound"]["semitones"] == 3);
+    CHECK ((int)summary["channels"][1]["sound"]["semitones"] == 0);
+    CHECK (juce::JSON::toString (summary["lookAt"]).contains ("Lead: this sound plays 3 semitones above its keys"));
+    CHECK (summary["problems"].size() == 0);
+
+    // A render with stems hears the lead's tuning against the pad's.
+    const auto rendered = f.call (id, "render", object ({ { "stems", true } }));
+    INFO (said (rendered));
+    REQUIRE_FALSE ((bool)rendered["isError"]);
+    const auto numbers = juce::JSON::parse (said (rendered));
+    REQUIRE (numbers["stems"].size() == 2);
+    CHECK (std::abs ((double)numbers["stems"][0]["tuningCents"] - 22.0) < 4.0);
+    CHECK (std::abs ((double)numbers["stems"][1]["tuningCents"]) < 4.0);
+    REQUIRE (numbers["tuning"].size() == 1);
+    CHECK (numbers["tuning"][0].toString().startsWith ("Lead sounds 2"));
+    CHECK (numbers["tuning"][0].toString().contains ("cents sharp of the other parts"));
+
+    // check is given Spinus's findings and the render's tuning, to say with its own.
+    const auto checked = f.call (id, "check", none());
+    REQUIRE_FALSE ((bool)checked["isError"]);
+    CHECK (juce::JSON::toString (f.lastContext["songChecks"]).contains ("this sound plays 3 semitones above its keys"));
+    CHECK (f.lastContext["measured"]["tuning"].size() == 1);
 }
 
 TEST_CASE ("list_presets on Spinus's own devices says why there are none", "[ai][agents]")

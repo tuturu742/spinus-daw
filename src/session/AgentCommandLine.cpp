@@ -22,6 +22,8 @@
 #include "session/InstrumentProfiles.h"
 #include "session/PluginPresets.h"
 #include "session/Session.h"
+#include "session/SongChecks.h"
+#include "session/SoundPitch.h"
 #include "session/SoundIndex.h"
 
 #include <tracktion_engine/tracktion_engine.h>
@@ -413,6 +415,11 @@ int runSteps (Session& session, const juce::var& steps, const RunOptions& option
             results[label] = result;
         report.getDynamicObject()->setProperty ("ok", true);
         report.getDynamicObject()->setProperty ("result", result);
+        // A preset can make an instrument play away from its keys: said with the step, so the part is written
+        // where it will sound.
+        if (command == "device.loadPreset")
+            if (const auto sound = soundAfterPreset (session, (int)params["device"]); ! sound.isVoid())
+                report.getDynamicObject()->setProperty ("sound", sound);
         withProblems (report);
         say (line (report));
         if ((i + 1) % 50 == 0)
@@ -441,7 +448,33 @@ juce::StringArray kitNames()
 }
 
 //==============================================================================
-juce::var summarize (Session& session, const juce::File& projectFolder, const juce::File& profilesFolder)
+std::set<juce::String> stemsChannelsPlay (const model::Project& project)
+{
+    std::set<juce::String> stems;
+    for (const auto& channel : project.channels)
+        for (const auto& insert : project.mixer.inserts)
+            if (insert.id == channel.targetInsert)
+                stems.insert (juce::File::createLegalFileName (insert.name));
+    return stems;
+}
+
+juce::var soundAfterPreset (Session& session, int device, const juce::File& profilesFolder)
+{
+    for (const auto& channel : session.getProject().channels)
+        if (channel.instrument && (int)channel.instrument->id.value == device)
+        {
+            InstrumentProfiles profiles (profilesFolder != juce::File() ? profilesFolder
+                                                                        : SoundIndex::getDefaultFolder());
+            profiles.load();
+            // The engine puts the preset in place first: the sound heard is the one the song now plays.
+            session.getEdit().dispatchPendingUpdatesSynchronously();
+            return soundpitch::forChannel (session, profiles, channel, true);
+        }
+    return {};
+}
+
+juce::var summarize (Session& session, const juce::File& projectFolder, const juce::File& profilesFolder,
+                     bool playSounds)
 {
     const auto& p = session.getProject();
     const auto barTicks = p.settings.timeSignature.barTicks();
@@ -503,6 +536,14 @@ juce::var summarize (Session& session, const juce::File& projectFolder, const ju
         if (used.count (c.id) == 0)
             unused.add (c.name);
     }
+    // Where an instrument may not play what is written; hearing the sounds first, so each channel can say its own.
+    juce::Array<juce::var> lookAt;
+    for (const auto& finding : songchecks::find (session, profiles, playSounds))
+        lookAt.add (finding.text);
+    for (int i = 0; i < channels.size(); ++i)
+        if (const auto sound = soundpitch::forChannel (session, profiles, p.channels[(size_t)i], false);
+            ! sound.isVoid())
+            channels.getReference (i).getDynamicObject()->setProperty ("sound", sound);
 
     juce::Array<juce::var> inserts;
     const auto insertSummary = [&] (const model::Insert& in)
@@ -697,6 +738,8 @@ juce::var summarize (Session& session, const juce::File& projectFolder, const ju
           { "unusedChannels", unused }, // channels no clip plays: not a problem, but often a mistake
           // The instruments the user taught Spinus, to choose from first (learned_instruments tells more).
           { "learnedInstruments", instrumentbanks::learnedInShort (profiles, session) },
+          // Where an instrument may not be playing what is written: to look at, not errors.
+          { "lookAt", lookAt },
           { "problems", problems } });
 }
 
@@ -991,15 +1034,26 @@ int render (Session& session, const juce::File& audioFolder, const juce::File& o
     if (stems != juce::File())
     {
         juce::Array<juce::var> files;
+        const auto played = stemsChannelsPlay (session.getProject());
+        std::vector<mixmeasure::TunedPart> tuned;
         for (size_t i = 1; i < result->files.size(); ++i) // the mix first, then the stems
         {
             const auto& wav = result->files[i];
+            // Its tuning from the render itself, before it is encoded.
+            const auto tuning = mixmeasure::tuning (wav);
+            const auto name = wav.getFileNameWithoutExtension().fromFirstOccurrenceOf (" ", false, false);
+            tuned.push_back ({ name, tuning, played.contains (name) });
             const auto target = stems.getChildFile (wav.getFileNameWithoutExtension() + extension);
             if (const auto e = place (wav, target); e.isNotEmpty())
                 return failed (e);
-            files.add (measureFile (target));
+            auto measured = measureFile (target);
+            if (tuning.measured)
+                measured.getDynamicObject()->setProperty ("tuningCents", std::round (tuning.cents * 10.0) / 10.0);
+            files.add (measured);
         }
         report.getDynamicObject()->setProperty ("stems", files);
+        if (const auto apart = mixmeasure::tuningProblems (tuned); ! apart.isEmpty())
+            report.getDynamicObject()->setProperty ("tuning", juce::var (apart));
     }
     say (line (report));
     return 0;
@@ -1043,6 +1097,7 @@ const std::map<juce::String, bool>& knownOptions()
         { "--part", true },
         { "--from", true },
         { "--to", true },
+        { "--agent-port", true },
     };
     return options;
 }
@@ -1052,6 +1107,8 @@ juce::String usage()
 {
     return "Spinus DAW, from the command line (no window, no sound card):\n"
            "  spinus [<project.spn or folder>]           Open Spinus (with that project)\n"
+           "  spinus --agent-port <1024-65535>           Open Spinus with its live interface for agents on at this\n"
+           "                                              port, for this run only (a second Spinus beside yours)\n"
            "  spinus --run <script.json> [--open <project>] [--save <folder>] [--keep-going]\n"
            "                                              Run a script of commands; without --save, a dry run\n"
            "  spinus --check <project>                   What a project holds, and what is missing here\n"
@@ -1074,6 +1131,31 @@ juce::String usage()
            "  spinus --help                              This\n"
            "Each option prints JSON lines. The manual's page \"Spinus from the command line\" (command-line.md)\n"
            "explains scripts, with an example song.\n";
+}
+
+int agentPortAtStart (const juce::StringArray& args, const juce::String& environment, juce::String& error)
+{
+    juce::String said, from;
+    if (const auto at = args.indexOf ("--agent-port"); at >= 0)
+    {
+        said = at + 1 < args.size() ? args[at + 1].unquoted().trim() : juce::String();
+        from = "--agent-port";
+    }
+    else if (environment.trim().isNotEmpty())
+    {
+        said = environment.trim();
+        from = "SPINUS_AGENT_PORT";
+    }
+    if (from.isEmpty())
+        return 0;
+    const auto port = said.containsOnly ("0123456789") && said.length() <= 5 ? said.getIntValue() : 0;
+    if (port < 1024 || port > 65535)
+    {
+        error =
+            from + " needs a port from 1024 to 65535" + (said.isEmpty() ? juce::String() : ", not \"" + said + "\"");
+        return 0;
+    }
+    return port;
 }
 
 juce::String unknownOption (const juce::StringArray& args)

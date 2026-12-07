@@ -31,6 +31,7 @@ A few more options, for checking and for tools:
 |---|---|
 | `spinus --version` | Prints Spinus's version and ends. |
 | `spinus --no-audio` | Opens Spinus's window as usual, but without a sound card: nothing plays out loud. Useful when the sound card stops Spinus from starting. Add a project to open it too. |
+| `spinus --agent-port <port>` | Opens Spinus's window as usual with the [live interface for agents](agents.md) on at this port (1024 to 65535) for this run only, with the saved token: for a second Spinus beside your own, each agent with its own. Nothing is saved: your own Spinus keeps its port and switch. The environment variable `SPINUS_AGENT_PORT` does the same where the command line is fixed; the option wins. A value that isn't such a port is refused, exit code 1. |
 | `spinus --snapshot <file.png>` | Draws an empty Spinus main window (1280 by 800, with the Mixer and Piano Roll open) into a picture and ends, without showing the window or opening a sound card. For screenshots and tools. |
 | `spinus --self-test [<folder>]` | Checks that Spinus works on this computer ([Troubleshooting](troubleshooting.md)). |
 
@@ -143,6 +144,13 @@ spinus --render ~/Music/Example --out ~/Music/Example.wav --stems ~/Music/Exampl
 `--run` prints a line per step, such as `{"step": 4, "command": "channel.add", "ok": true, "result":
 {"channel": 5, "insert": 7, "device": 6}}`, then `{"saved": "..."}`.
 
+A `device.loadPreset` step on a channel's instrument also has `"sound"`: Spinus plays four keys on a copy of
+the instrument nobody hears and says whether the sound now plays away from its keys, since a preset can hold a
+capo, a transposition or an octave: `{"measured": true, "semitones": 3, "cents": 0.4, "note": "this sound plays
+3 semitones above its keys (a capo or a transposition saved in the sound): write the part 3 semitones lower, or
+change the setting that causes it"}`. There is no `note` when it plays at its keys, and `{"measured": false,
+"notMeasured": "..."}` when it couldn't be heard (a sampler still loading). It takes a second or two.
+
 A step's line also has `"problems"` when a plugin got into trouble during it: one
 [in a separate process](plugins.md#when-a-plugin-stops-answering) that stopped answering and was switched
 off, or one that could not be loaded (`"device 6: <plugin> did not answer while it loaded (60 s), so Spinus
@@ -177,6 +185,15 @@ markers. Under `problems`
 it lists what is missing here: a plugin that isn't installed (or that did not answer while it loaded, with
 what happened), an audio file that isn't there. It ends with
 code 0 when nothing is missing, 3 when something is, and 1 when the project doesn't open.
+
+Under `lookAt` it lists, in plain words with bars, where an instrument may not be playing what is written:
+a sound that plays some semitones or an octave away from its keys or is tuned off the scale (`--check` listens
+to each playing instrument for this, a second or two each and about ten seconds in all at most; the channel
+also has it under `sound`), notes on keys that a [learned instrument](channel-rack.md#learn-this-instrument)
+doesn't play as notes, two parts a semitone apart for a fifth or more of a section, and a pitch wheel left
+bent while new notes start or bent under a chord. These are things to look at, not errors: they don't change
+the exit code. [Coding agents](agents.md#when-an-instrument-doesnt-play-what-was-written) has an example of
+each.
 
 Each channel says whether anything plays it (`"used"`): a clip on the Playlist or in the launcher with
 notes for it, or an audio clip on it. `unusedChannels` lists the ones nothing plays. That isn't a problem
@@ -215,6 +232,12 @@ It prints, for the mix and each stem:
 - `tone`: where its energy is, as each band's level against the whole in dB: `sub` (under 60 Hz), `bass`
   (60 to 200 Hz), `lowMid` (200 to 500 Hz), `mid` (500 Hz to 2 kHz), `presence` (2 to 6 kHz) and `air`
   (above 6 kHz).
+- `tuningCents`, for each stem that has clear pitches (not drums or noise): how far its pitches are from the
+  notes of the scale at A = 440 Hz, in cents (above zero is sharp). With it, `tuning` lists each part that is
+  10 cents or more from the others, with how to correct it: "Recorder sounds 21 cents sharp of the other
+  parts: tune it with its channel's pitch (channel.set with pitchCents -21 added to what it has; the channel's
+  Pitch setting in the window) or choose another sound". Instruments played together sound in tune with each
+  other up to about 10 cents apart; 20 is heard as an out-of-tune part.
 
 That is how a script can tell that a part is silent, too quiet, or clipping: see
 [Loudness Meter](loudness-meter.md) for the numbers streaming services aim for.

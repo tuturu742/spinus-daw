@@ -137,3 +137,166 @@ TEST_CASE ("Mix measure: a reference song's mix from its kept stems, measured on
     // Kept in the song's entry, so it is not measured again.
     CHECK ((int)library.read (digest)["mixProfile"]["version"] == mixmeasure::profileVersion);
 }
+
+namespace
+{
+constexpr double tuningRate = 44100.0;
+constexpr double twoPi = 2.0 * juce::MathConstants<double>::pi;
+
+/** A tune of eight notes (half a second each, played twice) in a sound made by `voice` (frequency in Hz, seconds
+    into the note -> sample), every note `cents` away from the scale's. */
+template <typename Voice> std::vector<float> makeTune (double cents, Voice&& voice, int transpose = 0)
+{
+    const int notes[] = { 57, 60, 64, 62, 55, 59, 65, 69 };
+    const int each = (int)(0.5 * tuningRate);
+    std::vector<float> out;
+    for (int repeat = 0; repeat < 2; ++repeat)
+        for (const auto note : notes)
+        {
+            const auto hz = 440.0 * std::pow (2.0, (note + transpose - 69 + cents / 100.0) / 12.0);
+            for (int i = 0; i < each; ++i)
+            {
+                const auto t = i / tuningRate;
+                const auto fade = juce::jmin (1.0, t / 0.005, (0.5 - t) / 0.02);
+                out.push_back ((float)(0.3 * fade * voice (hz, t)));
+            }
+        }
+    return out;
+}
+
+double sine (double hz, double t) { return std::sin (twoPi * hz * t); }
+/** A sawtooth of 20 partials. */
+double saw (double hz, double t)
+{
+    double s = 0.0;
+    for (int n = 1; n <= 20 && n * hz < 0.45 * tuningRate; ++n)
+        s += std::sin (twoPi * n * hz * t) / n;
+    return 0.6 * s;
+}
+/** A plucked string: its partials a little above whole multiples (a stiff string's), the higher fading sooner. */
+double string (double hz, double t)
+{
+    double s = 0.0;
+    for (int n = 1; n <= 12; ++n)
+        s += std::sin (twoPi * n * hz * std::sqrt (1.0 + 0.0002 * n * n) * t) * std::exp (-t * (2.0 + 1.5 * n)) / n;
+    return s;
+}
+/** A voice with a wide vibrato: 30 cents each way, six times a second. */
+double vibrato (double hz, double t)
+{
+    const auto depth = hz * (std::pow (2.0, 30.0 / 1200.0) - 1.0);
+    return std::sin (twoPi * hz * t - depth / 6.0 * std::cos (twoPi * 6.0 * t));
+}
+/** A chorus: three sawtooths, one in tune, one 9 cents above and one 9 below. */
+double chorus (double hz, double t)
+{
+    return (saw (hz, t) + saw (hz * std::pow (2.0, 9.0 / 1200.0), t) + saw (hz * std::pow (2.0, -9.0 / 1200.0), t)) /
+           3.0;
+}
+
+mixmeasure::Tuning tuningOf (const std::vector<float>& x)
+{
+    return mixmeasure::tuningOf (x.data(), (int)x.size(), tuningRate);
+}
+} // namespace
+
+TEST_CASE ("Mix measure: a part's tuning is heard in its sound", "[session][mix][tuning]")
+{
+    // In tune: plain tones, a bright sound, a stiff string's partials, a wide vibrato and a chorus all read within
+    // a few cents of the scale.
+    for (const auto& [name, sound] : { std::pair<const char*, std::vector<float>> { "sine", makeTune (0.0, sine) },
+                                       { "saw", makeTune (0.0, saw) },
+                                       { "low saw", makeTune (0.0, saw, -24) },
+                                       { "string", makeTune (0.0, string) },
+                                       { "low string", makeTune (0.0, string, -12) },
+                                       { "vibrato", makeTune (0.0, vibrato) },
+                                       { "chorus", makeTune (0.0, chorus) } })
+    {
+        const auto t = tuningOf (sound);
+        INFO (name << ": " << t.cents << " cents, spread " << t.spread << ", measured " << t.measured);
+        // Not measured is fine (a vibrato may blur it); a tuning told must be right.
+        if (t.measured)
+            CHECK (std::abs (t.cents) < 4.0);
+        if (juce::String (name) != "vibrato")
+            CHECK (t.measured);
+    }
+
+    // 20 cents sharp, and 15 flat: found, whatever the sound.
+    for (const auto cents : { 20.0, -15.0 })
+    {
+        const auto plain = tuningOf (makeTune (cents, sine));
+        const auto bright = tuningOf (makeTune (cents, saw));
+        const auto plucked = tuningOf (makeTune (cents, string));
+        const auto wide = tuningOf (makeTune (cents, chorus));
+        INFO (cents << ": sine " << plain.cents << ", saw " << bright.cents << ", string " << plucked.cents
+                    << ", chorus " << wide.cents);
+        REQUIRE (plain.measured);
+        REQUIRE (bright.measured);
+        REQUIRE (plucked.measured);
+        REQUIRE (wide.measured);
+        CHECK (std::abs (plain.cents - cents) < 2.0);
+        CHECK (std::abs (bright.cents - cents) < 3.0);
+        CHECK (std::abs (plucked.cents - cents) < 4.0);
+        CHECK (std::abs (wide.cents - cents) < 4.0);
+    }
+
+    // Noise and drums have no tuning to tell; nor has silence, or a sound too short.
+    juce::Random random (7);
+    std::vector<float> noise ((size_t)(8.0 * tuningRate));
+    for (auto& s : noise)
+        s = 0.3f * (random.nextFloat() * 2.0f - 1.0f);
+    CHECK_FALSE (tuningOf (noise).measured);
+    std::vector<float> drums ((size_t)(8.0 * tuningRate), 0.0f);
+    for (int hit = 0; hit < 32; ++hit) // a kick falling from 150 to 50 Hz and a noise burst, in turn
+    {
+        const auto start = (int)(hit * 0.25 * tuningRate);
+        for (int i = 0; i < (int)(0.2 * tuningRate); ++i)
+        {
+            const auto t = i / tuningRate;
+            drums[(size_t)start + (size_t)i] =
+                hit % 2 == 0 ? (float)(0.5 * std::exp (-t * 18.0) *
+                                       std::sin (twoPi * (50.0 * t + 4.0 * (1.0 - std::exp (-25.0 * t)))))
+                             : 0.4f * (float)std::exp (-t * 25.0) * (random.nextFloat() * 2.0f - 1.0f);
+        }
+    }
+    const auto kit = tuningOf (drums);
+    INFO ("drums: " << kit.cents << " cents, spread " << kit.spread);
+    CHECK_FALSE (kit.measured);
+    CHECK_FALSE (tuningOf (std::vector<float> ((size_t)(8.0 * tuningRate), 0.0f)).measured);
+    const auto tune = makeTune (20.0, saw);
+    CHECK_FALSE (mixmeasure::tuningOf (tune.data(), (int)(0.5 * tuningRate), tuningRate).measured);
+}
+
+TEST_CASE ("Mix measure: a part tuned away from the others is said, with how to correct it", "[session][mix][tuning]")
+{
+    const auto tuned = [] (const char* name, double cents, bool measured = true, bool played = true)
+    { return mixmeasure::TunedPart { name, { measured, cents, 3.0 }, played }; };
+    const auto found = mixmeasure::tuningProblems ({ tuned ("Guitar", 1.2), tuned ("Bass", -0.8),
+                                                     tuned ("Recorder", 21.5), tuned ("Drums", 30.0, false),
+                                                     tuned ("Reverb", 14.0, true, false), tuned ("Pad", 6.0) });
+    REQUIRE (found.size() == 1);
+    CHECK (found[0].startsWith ("Recorder sounds 20 cents sharp of the other parts"));
+    CHECK (found[0].contains ("pitchCents -20"));
+
+    // Two parts apart: the one further from the scale's notes is the one to tune. Flat is corrected upwards.
+    const auto two = mixmeasure::tuningProblems ({ tuned ("Piano", 1.0), tuned ("Flute", -17.0) });
+    REQUIRE (two.size() == 1);
+    CHECK (two[0].startsWith ("Flute sounds 18 cents flat"));
+    CHECK (two[0].contains ("pitchCents 18"));
+
+    // Close parts, or one part alone: nothing to say.
+    CHECK (mixmeasure::tuningProblems ({ tuned ("Piano", 3.0), tuned ("Flute", -5.0) }).isEmpty());
+    CHECK (mixmeasure::tuningProblems ({ tuned ("Flute", -17.0) }).isEmpty());
+
+    // From files: a stem 20 cents sharp beside one in tune.
+    TempFolder t;
+    const auto sharp =
+        mixmeasure::tuning (makeTone (t.root.getChildFile ("sharp.wav"), 440.0 * std::pow (2.0, 20.0 / 1200.0)));
+    const auto right = mixmeasure::tuning (makeTone (t.root.getChildFile ("right.wav"), 220.0));
+    REQUIRE (sharp.measured);
+    REQUIRE (right.measured);
+    CHECK (std::abs (sharp.cents - 20.0) < 1.5);
+    CHECK (std::abs (right.cents) < 1.5);
+    CHECK (mixmeasure::tuningProblems ({ { "Lead", sharp }, { "Bass", right } }).size() == 1);
+    CHECK_FALSE (mixmeasure::tuning (t.root.getChildFile ("missing.wav")).measured);
+}

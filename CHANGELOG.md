@@ -5,6 +5,30 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **More than one Spinus for agents.** `spinus --agent-port <port>` (or the environment variable
+  `SPINUS_AGENT_PORT`) starts Spinus with its live interface for agents on at that port for this run only,
+  with the same token, so several Spinus can run on one computer, each serving one coding agent. Nothing is
+  saved: your own Spinus keeps its port and its on/off switch, and Options shows the port as set at start.
+  See [Coding agents](docs/user/agents.md).
+- **Agents are told when an instrument isn't playing what they wrote.** An agent can't hear, and in the songs
+  agents wrote, guitars came out "out of tune" and "out of sync" with every note right on paper. Spinus now
+  finds the causes and says them in plain words, with the bars:
+  - **A sound that plays away from its keys.** A preset can hold a capo or a transposition (one rhythm guitar
+    played 3 semitones above its double), an octave shift, or a tuning a few cents off. When an agent or a
+    script loads a preset, Spinus plays four keys on a copy of the instrument nobody hears and says what it
+    found: "this sound plays 3 semitones above its keys: write the part 3 semitones lower, or change the
+    setting that causes it". It takes a second or two, and never happens when you load a preset yourself.
+  - **A part tuned away from the others.** A render with stems measures each part's tuning (`tuningCents`)
+    and names a part 10 cents or more from the rest, with the channel pitch that corrects it: "Recorder sounds
+    21 cents sharp of the other parts".
+  - **Notes on keys that don't play notes** on a learned instrument: "key 102 (F#8) x7 from bar 17: learned
+    as 'a noise'".
+  - **Two parts a semitone apart** for a fifth or more of a section, the worst first.
+  - **The pitch wheel** left bent while new notes start, or bent under a chord.
+
+  Agents read these in `check`, in `song_summary` and `spinus --check` under `lookAt`, and in the answer to
+  loading a preset; the assistant's check says the last three too. They are things to look at, not errors.
+  See [Coding agents](docs/user/agents.md#when-an-instrument-doesnt-play-what-was-written).
 - **A plugin in a separate process that stops answering no longer holds Spinus up.** A Windows plugin's Wine
   program sometimes dies or gets stuck, and the plugin never answers again. Seen four times in two days with
   sampled guitar instruments while agents wrote songs: Spinus froze for good and had to be ended. For a plugin

@@ -69,6 +69,37 @@ juce::var referenceProfile (AnalysisLibrary, const juce::String& key);
     close. */
 juce::StringArray compare (const Measure& mix, const std::vector<Part>& parts, const juce::var& reference);
 
+/** How far a part's pitches are from the notes of the scale (equal temperament, A = 440 Hz), heard in its sound: a
+    sound of a sample library recorded a little sharp, a synth sound with its tuning moved. */
+struct Tuning
+{
+    bool measured = false; // not for a part without clear pitches (drums, noise), or too quiet or short to tell
+    double cents = 0.0;    // above (sharp) or below (flat) the scale's notes, -50 to 50
+    double spread = 0.0;   // how far its pitches are from that, on average, in cents (vibrato and chorus widen it)
+};
+
+/** A sound's tuning: the middle (weighted median) of how far its strong partials between 100 Hz and 1 kHz are from
+    the nearest note, over windows of about a third of a second. Mono samples at `rate`. */
+Tuning tuningOf (const float* samples, int count, double rate);
+/** A file's (its channels mixed to one); not measured for one that cannot be read. */
+Tuning tuning (const juce::File&);
+
+/** A part's name and tuning. `played`: channels play straight into it (not a reverb's or a bus's stem, which only
+    carries the other parts' sound again). */
+struct TunedPart
+{
+    juce::String name;
+    Tuning tuning;
+    bool played = true;
+};
+/** How far apart two parts must be tuned to be said (tuningProblems), in cents: under it, instruments played
+    together still sound in tune with each other. */
+constexpr double tuningApart = 10.0;
+/** The parts tuned away from the others, in words ("Recorder sounds 21 cents sharp of the other parts: ..."): each
+    played part whose tuning is tuningApart or more from the middle of the other measured parts', when it is the one
+    further from the scale's notes. Empty with fewer than two measured parts. */
+juce::StringArray tuningProblems (const std::vector<TunedPart>& parts);
+
 /** The version of the kept reference measurements (`mixProfile`): raise it when they are measured differently. */
 constexpr int profileVersion = 1;
 } // namespace mixmeasure

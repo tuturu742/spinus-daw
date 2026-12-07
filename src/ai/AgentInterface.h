@@ -102,15 +102,23 @@ public:
         std::function<juce::var()> analysisProgress;
     };
 
-    /** `settingsFolder` keeps agent-interface.json (on or off, the port, the token). */
-    AgentInterface (Session&, const juce::File& settingsFolder, Host);
+    /** `settingsFolder` keeps agent-interface.json (on or off, the port, the token).
+
+        `portForThisRun` (1024 to 65535; 0: none) is for a second Spinus on the same computer and settings
+        (`spinus --agent-port`, SPINUS_AGENT_PORT): the interface is on at that port with the saved token for as
+        long as this Spinus runs, and neither that port nor that it is on is ever written to the file, so the
+        user's own Spinus keeps its port and its switch. */
+    AgentInterface (Session&, const juce::File& settingsFolder, Host, int portForThisRun = 0);
     ~AgentInterface() override;
 
     bool isEnabled() const noexcept { return enabled; }
     /** Turning it on starts the server (and makes a token the first time); off stops it and disconnects. */
     void setEnabled (bool);
     int getPort() const noexcept { return port; }
+    /** Sets and saves the port; nothing when the port was set at start (isPortSetAtStart). */
     void setPort (int);
+    /** The port was given when this Spinus started, for this run only: it can't be changed or saved here. */
+    bool isPortSetAtStart() const noexcept { return startPort != 0; }
     juce::String getToken() const { return token; }
     /** A new token: agents set up with the old one can't connect any more. */
     void newToken();
@@ -200,6 +208,9 @@ private:
     juce::var nativeTools() const;
     /** Performs steps as one undo step of the agent's; an error text (empty when done). */
     juce::String apply (const juce::String& sessionId, const juce::var& steps, const juce::String& summary);
+    /** What the last apply's device.loadPreset steps made their instruments sound like, when away from their keys
+        (SoundPitch), as lines to add to the tool's answer; empty when there is nothing to say. */
+    juce::String soundNotes() const;
     // Spinus Tune for agents: a vocal clip's notes (and a channel's melody over it), and matching it to the melody.
     juce::var vocalNotes (const juce::var& arguments) const;
     juce::var matchVocal (const juce::String& sessionId, const juce::var& arguments);
@@ -231,6 +242,9 @@ private:
     Host host;
     bool enabled = false;
     int port = defaultPort;
+    int startPort = 0;         // the port given at start for this run (0: none)
+    bool savedEnabled = false; // with a port given at start: what the file has, and keeps
+    int savedPort = defaultPort;
     juce::String token;
     std::atomic<bool> listening { false };
     juce::String problem;
@@ -242,6 +256,7 @@ private:
     int changes = 0;
     int undoMark = 0;                      // undo steps there were when the first agent connected
     juce::var lastRender;                  // the last render's numbers, for the harness's check
+    juce::StringArray afterPreset;         // what the last apply's loaded presets sound like, when not at their keys
     cli::DeviceProblemNews deviceProblems; // plugin problems the agents were told already
     std::vector<std::shared_ptr<std::unique_ptr<engine::ExportJob>>> renders; // running renders, ours to free
     juce::var harnessTools;

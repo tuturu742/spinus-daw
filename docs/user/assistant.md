@@ -160,6 +160,11 @@ To change your song, the assistant uses Spinus's music tools, the same ones the
   warmer, longer, shorter, wider.
 - **Checking:** notes outside the key (a section that changes key on purpose is named once), parts held in the
   same register that mask each other, a muddy low end, sections off the 4-bar phrases, no limiter on the master.
+  Also where an instrument may not be playing what is written: notes on keys that a
+  [learned instrument](channel-rack.md#learn-this-instrument) doesn't play as notes ("key 102 (F#8) x7 from bar
+  17: learned as 'a noise'"), two parts a semitone apart for a fifth or more of a section, and a pitch wheel
+  left bent while new notes start or bent under a chord. These describe the song as it was when you asked,
+  before the assistant's own edits. They are things to look at, not errors.
 
 Its changes collect into one **proposal** (below): nothing happens to your song until you click Apply.
 

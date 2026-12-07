@@ -48,7 +48,8 @@ If `spinus --commands` opens a window instead of printing JSON, that Spinus is t
 ## The live interface (MCP)
 
 The user turns it on in **Options › AI › Coding agents...** and gives you the setup it shows: the address
-`http://127.0.0.1:47219/mcp` and a token, sent as `Authorization: Bearer <token>`. For Claude Code:
+`http://127.0.0.1:47219/mcp` and a token, sent as `Authorization: Bearer <token>` (the port may differ when
+several Spinus run on one computer, each for one agent: use the address you were given). For Claude Code:
 
 ```sh
 claude mcp add --scope user --transport http spinus http://127.0.0.1:47219/mcp --header "Authorization: Bearer <token>"
@@ -63,8 +64,14 @@ off or making a new token. Several agents can be connected at once, each in its 
 
 **Spinus's own tools** (always there):
 
-- `song_summary`: tempo, key, length, channels, inserts, patterns, lanes, clips, markers, and what's missing.
+- `song_summary`: tempo, key, length, channels, inserts, patterns, lanes, clips, markers, and what's missing
+  (`problems`). `lookAt` lists where an instrument may not be playing what you wrote, in plain words with
+  bars (see **You can't hear a wrong instrument** below). `{"sounds": true}` also listens to each playing
+  instrument's sound (a second or two each).
 - `run_commands`: `{summary, steps: [{command, params}]}`, run in order as **one** undo step.
+  - After a `device.loadPreset`, the answer says when the sound now plays away from its keys ("Guitar (device
+    12): this sound plays 3 semitones above its keys...") or couldn't be measured. Read it before writing the
+    part.
   - `"$1.channel"` uses step 1's result; a step with `"as": "bass"` can be named as `"$bass.channel"`.
   - Automation points may take `text` ("-12 dB").
   - No `action` steps (`loadKit`, `loadSamples`): kits and samples are loaded by the user in Spinus.
@@ -73,7 +80,9 @@ off or making a new token. Several agents can be connected at once, each in its 
   that `channel.add` and `insert.addEffect` take.
 - `render`: an offline render that measures the mix's LUFS, true peak, loudness range (`rangeLu`), width and
   `tone` (six bands against the whole, in dB), each section's LUFS (between markers), and with `stems: true`
-  the same for each insert, its `level` against the mix, and `clashes` (parts strong in the same band). With
+  the same for each insert, its `level` against the mix, `clashes` (parts strong in the same band), each
+  stem's `tuningCents` (how far its pitches are from the scale's notes; none for drums) and `tuning` (a part
+  10 cents or more from the others, with the `pitchCents` that corrects it). With
   `reference` (an analyzed song's name) it measures that song's kept stems the same way and lists where your
   mix differs under `againstReference`. It takes as long as the song.
 - `list_presets`: the presets `device.loadPreset` can load on a device of the song, plugins too. Spinus's own
@@ -180,7 +189,7 @@ don't appear.
 | Form | `add_part` (an instrument found by words, a preset, a family, a colour: by default its family's group and no colour), `insert_bars` (makes room and adds a marker; `copy_from` fills it), `copy_bars` |
 | Sound | `set_sound` (a preset and/or named settings), `shape_sound` ("pluckier", "brighter", "warmer", "wider"…) |
 | Mix | `add_effect` (to a part, a bus or `master`), `send` (to "Reverb", "Delay" or any insert), `duck` (sidechain), `bus`, `automate` (bars from 1, values like "-12 dB", "30% L", "1.2 kHz") |
-| Test | `check`: out-of-key notes, masking parts, a muddy low end, unused parts, sections off 4-bar phrases, the master limiter, loudness per section after a render |
+| Test | `check`: out-of-key notes, masking parts, a muddy low end, unused parts, sections off 4-bar phrases, the master limiter, loudness per section after a render; and where an instrument may not play what you wrote (below) |
 
 Give `write_part` a `loop_bars` (1, 2 or 4) whenever a part repeats: it makes one short pattern and repeats it
 as clips, and writing the same loop again later plays that pattern again. `automate` puts the automation on a
@@ -190,6 +199,26 @@ track right under the part's own, in its Playlist group.
 analyzed (they work with AI off). `analyze_song` analyzes an audio file in the project's folder or the user's
 sample folders: it answers at once, so ask `analysis_progress` until the song is done, then read it. Learn from
 a reference (tempo, form, chords, groove, how busy each part is); don't copy its melodies.
+
+**You can't hear a wrong instrument,** so Spinus looks for you. `check` (and `song_summary`'s `lookAt`, which
+works with AI off; `spinus --check` prints the same) says:
+
+- a sound that plays away from its keys: "this sound plays 3 semitones above its keys (a capo or a
+  transposition saved in the sound): write the part 3 semitones lower, or change the setting that causes
+  it"; an octave away; or tuned some cents off the scale. Spinus listens to four keys on a copy of the
+  instrument when you load a preset, in `check`, and in `song_summary` with `sounds`. The channel's `sound`
+  in `song_summary` keeps `{measured, semitones, cents, note}`;
+- notes on keys that don't play notes on a learned instrument: "key 102 (F#8) x7 from bar 17: learned as 'a
+  noise'". Move them onto the keys under `keys`, or take them out. A switch key belongs just before the note
+  it changes;
+- two parts a semitone apart for a fifth or more of a section, the worst first. Look at each: a wrong chord,
+  a part in another key, or a transposed sound. A passing note you meant is fine;
+- the pitch wheel left bent while new notes start, or bent under a chord: return it to the centre (0.5)
+  before the next note, and bend single notes;
+- after `render` with stems, a part tuned away from the others ("Recorder sounds 21 cents sharp of the other
+  parts"): add the cents it names to the channel's `pitchCents` with `channel.set`, or choose another sound.
+
+These are things to look at, not errors, and they are not under `problems`.
 
 A good loop:
 1. Read with `song_overview`.
@@ -205,8 +234,8 @@ A good loop:
 | `spinus --commands` | Every command and its parameters (JSON Schema). Read it before writing a script. |
 | `spinus --describe <device>` / `--describe all` | Each device's setting IDs, values at 0/0.25/0.5/0.75/1, `choices`, presets, Drum Machine pads and kits. The last line, `notInstalled`, lists free plugins not yet downloaded. |
 | `spinus --run <script.json> [--open <project>] --save <folder>` | Runs a script's steps and saves a project. Without `--save` it's a dry run. It stops at the first failing step and saves nothing, unless you pass `--keep-going`. |
-| `spinus --check <project>` | What the project holds, `used` per channel, `unusedChannels`, and `problems` (missing plugins or files). Exit code 0 = fine, 3 = something missing, 1 = won't open. |
-| `spinus --render <project> --out <file> [--stems <folder>] [--tail <s>] [--loop]` | Renders WAV, FLAC, Opus or MP3 (by the file's extension). `--tail 0` stops exactly at the song's end; `--loop` also mixes the ring-out into the start, for music that repeats. Prints `seconds`, `lufs`, `soundingSeconds` and `truePeakDb` for the mix and each stem. |
+| `spinus --check <project>` | What the project holds, `used` per channel, `unusedChannels`, `problems` (missing plugins or files) and `lookAt` (where an instrument may not play what is written: a transposed or detuned sound, notes on keys that don't play, parts a semitone apart, the wheel left bent; it listens to each instrument's sound). Exit code 0 = fine, 3 = something missing, 1 = won't open. |
+| `spinus --render <project> --out <file> [--stems <folder>] [--tail <s>] [--loop]` | Renders WAV, FLAC, Opus or MP3 (by the file's extension). `--tail 0` stops exactly at the song's end; `--loop` also mixes the ring-out into the start, for music that repeats. Prints `seconds`, `lufs`, `soundingSeconds` and `truePeakDb` for the mix and each stem, each pitched stem's `tuningCents`, and `tuning` when a part is 10 cents or more from the others. A `device.loadPreset` step in `--run` prints `sound` (whether the sound plays away from its keys). |
 | `spinus --songs` / `--song <name>` | The reference songs analyzed so far, and what was measured of one: tempo and bar starts, key, loudness, sections, chords per bar, drum groove, each part's range and how busy it is. |
 | `spinus --analyze <song or folder>` | Analyzes songs as references (minutes each; needs AI on in Spinus) and keeps them for `--song`. |
 
