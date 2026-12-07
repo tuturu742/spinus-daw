@@ -1076,10 +1076,11 @@ TEST_CASE ("preset_folders tells Spinus where a plugin keeps its preset files", 
         f.call (id, "preset_folders", object ({ { "device", plugin }, { "add", folder.getFullPathName() } }));
     INFO (said (added));
     CHECK_FALSE ((bool)added["isError"]);
-    CHECK (said (added).contains (folder.getFullPathName()));
+    // (Its name: in the answer's JSON a Windows path has its backslashes doubled.)
+    CHECK (said (added).contains (folder.getFileName()));
     CHECK (said (added).contains ("\"presetFiles\": 2"));
     // It is kept for the plugin: a later call sees it.
-    CHECK (said (f.call (id, "preset_folders", object ({ { "device", plugin } }))).contains (folder.getFullPathName()));
+    CHECK (said (f.call (id, "preset_folders", object ({ { "device", plugin } }))).contains (folder.getFileName()));
 
     const auto removed =
         f.call (id, "preset_folders", object ({ { "device", plugin }, { "remove", folder.getFullPathName() } }));
