@@ -272,7 +272,8 @@ The mapping supports editing a pattern while it plays, many clips of one pattern
 
 ### 8.3 Look
 
-- Dark theme by default; light theme available. All colors via a theme file (JSON) so themes are user-editable.
+- One theme, dark. All colors are theme roles, which a theme file (JSON) can change.
+- **Colour palette** ([docs/dev/colours.md](docs/dev/colours.md)): every colour the UI draws is a theme role (`ui/Theme`: backgrounds by depth, text, accent, states such as `success`, `warning`, `dangerText`), a fixed palette colour (`ui/Palette.h`: piano keys, text on a user's colour picked by contrast, shading, the family colours agents use) or a colour the user picked (`ui/ColourMenu`). No literal colours elsewhere in `src/ui/`: the `[palette]` tests fail on one (a justified one-off goes in `src/ui/colour-allowlist.txt` with its reason) and check text contrast (WCAG AA, 4.5:1). Spinus's own devices' windows keep a fixed palette of their own (`dsp/DeviceControls.h`), since they also run in other hosts.
 - 60 fps target for playhead, meters and piano roll scrolling. UI must remain responsive with 200 playlist clips and 5,000 notes in view.
 - HiDPI scaling (100–300%).
 - File dialogs are the desktop's own (KDE's, GNOME's) on Linux through the XDG Desktop Portal, also in the Flatpak; Spinus's own file browser where no portal runs.

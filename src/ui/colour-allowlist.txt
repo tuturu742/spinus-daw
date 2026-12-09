@@ -1,0 +1,8 @@
+# Literal colours allowed in src/ui outside the palette (Theme.cpp, Palette.h, ColourMenu.h).
+# Checked by the "[palette]" tests (tests/ui/PaletteTests.cpp); the guide is docs/dev/colours.md.
+#
+# One entry per line: file (relative to src/ui) | text on the line | why it cannot be a palette colour
+# Example:
+#   Scope.cpp | juce::Colour (0xff00ff00) | an oscilloscope's trace is green in every theme, like the hardware
+#
+# Prefer adding a theme role or a palette:: colour: an entry here is for a one-off that has a reason.

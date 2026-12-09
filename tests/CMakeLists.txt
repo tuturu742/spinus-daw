@@ -146,7 +146,8 @@ add_executable (spinus_tests
     ui/ManualScreenshotTests.cpp
     ui/ManualTests.cpp
     ui/ManyInstrumentsTests.cpp
-    ui/WindowsPluginsDialogTests.cpp)
+    ui/WindowsPluginsDialogTests.cpp
+    ui/PaletteTests.cpp)
 
 if (WIN32)
     # On Windows: the tests that need Linux (the Wine bridge; libarchive to write test archives; signals,

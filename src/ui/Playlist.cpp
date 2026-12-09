@@ -1,4 +1,5 @@
 #include "Playlist.h"
+#include "Palette.h"
 #include "dsp/slicer/Slicing.h"
 #include "AskForName.h"
 #include "ColourMenu.h"
@@ -26,6 +27,12 @@ const Theme& themeOf (const juce::Component& c)
     static const Theme fallback = Theme::dark();
     auto* lf = dynamic_cast<SpinusLookAndFeel*> (&c.getLookAndFeel());
     return lf != nullptr ? lf->getTheme() : fallback;
+}
+
+/** A clip's name and signs: readable on the clip's colour, drawn at `alpha` over the panel. */
+juce::Colour clipTextOn (const Theme& theme, juce::Colour colour, float alpha)
+{
+    return palette::textOn (theme.get ("panel").interpolatedWith (colour.withAlpha (1.0f), alpha));
 }
 
 juce::var object (std::initializer_list<std::pair<const char*, juce::var>> items)
@@ -114,7 +121,7 @@ public:
         const auto* channel = project.findChannel (audio.channel);
         const auto* lane = project.findLane (clip.lane);
         const bool muted = clip.muted || (lane != nullptr && project.isLaneMuted (lane->id));
-        const auto colour = channel != nullptr ? juce::Colour (channel->colour) : juce::Colour (0xff5c8dd6);
+        const auto colour = channel != nullptr ? juce::Colour (channel->colour) : themeOf (*this).get ("accentAlt");
         const auto file = playlist.session.resolveAudioFile (audio.file);
         const bool missing = ! file.existsAsFile();
         // A missing file: red, as missing plugins are, with a flat line where the waveform would be.
@@ -130,7 +137,7 @@ public:
         if (missing)
         {
             const auto area = r.reduced (1.0f, 14.0f).withTrimmedBottom (-12.0f);
-            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.setColour (palette::shade (0.6f));
             g.fillRect (area.getX(), std::round (area.getCentreY()) - 1.0f, area.getWidth(), 2.0f);
         }
         else if (auto* thumbnail = playlist.getThumbnail (file);
@@ -149,7 +156,7 @@ public:
             juce::Graphics::ScopedSaveState state (g);
             if (audio.reversed)
                 g.addTransform (juce::AffineTransform::scale (-1.0f, 1.0f, area.getCentreX(), 0.0f));
-            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.setColour (palette::shade (0.6f));
             thumbnail->drawChannels (g, area.toNearestInt(), fileStart, fileEnd,
                                      juce::Decibels::decibelsToGain (audio.gainDb));
         }
@@ -166,7 +173,7 @@ public:
                 changes.add (juce::String::fromUTF8 ("\u00d7") +
                              juce::String (audio.speed, 2).trimCharactersAtEnd ("0").trimCharactersAtEnd ("."));
         }
-        g.setColour (juce::Colours::black.withAlpha (0.85f));
+        g.setColour (clipTextOn (themeOf (*this), fill, ghost ? 0.4f : muted ? 0.3f : 0.75f));
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText ((missing ? "Missing: " + name : name) +
                         (changes.isEmpty() ? "" : "   " + changes.joinIntoString ("  ")),
@@ -211,7 +218,7 @@ public:
         const auto& automation = std::get<model::AutomationClip> (clip.content);
         const auto* lane = project.findLane (clip.lane);
         const bool muted = clip.muted || (lane != nullptr && project.isLaneMuted (lane->id));
-        const auto colour = juce::Colour (0xff9a7ad6);
+        const auto colour = themeOf (*this).get ("automation");
 
         g.setColour (colour.withAlpha (ghost ? 0.3f : muted ? 0.2f : 0.45f));
         g.fillRoundedRectangle (r, 3.0f);
@@ -236,14 +243,14 @@ public:
                     curve.lineTo (x, y);
             }
 
-            g.setColour (juce::Colours::white.withAlpha (muted ? 0.4f : 0.9f));
+            g.setColour (themeOf (*this).get ("text").withAlpha (muted ? 0.4f : 0.9f));
             g.strokePath (curve, juce::PathStrokeType (1.5f));
             for (auto& point : points)
                 if (point.time <= clip.length)
                     g.fillEllipse (juce::Rectangle<float> (7.0f, 7.0f).withCentre (pointPosition (clip, point, r)));
         }
 
-        g.setColour (juce::Colours::black.withAlpha (0.85f));
+        g.setColour (clipTextOn (themeOf (*this), colour, ghost ? 0.3f : muted ? 0.2f : 0.45f));
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText (playlist.session.describeTargetPlace (automation.target), r.reduced (4.0f, 1.0f).withHeight (13.0f),
                     juce::Justification::topLeft, true);
@@ -277,7 +284,7 @@ public:
             }
 
         const auto notesArea = r.reduced (3.0f).withTrimmedTop (14.0f);
-        g.setColour (juce::Colours::black.withAlpha (0.55f));
+        g.setColour (palette::shade (0.55f));
         for (auto& [channel, notes] : pattern->notes)
             for (auto& n : notes)
             {
@@ -291,7 +298,7 @@ public:
                 g.fillRect (x, y, juce::jmin (w, r.getRight() - x), 2.0f);
             }
 
-        g.setColour (juce::Colours::black.withAlpha (0.8f));
+        g.setColour (clipTextOn (themeOf (*this), colour, ghost ? 0.5f : muted ? 0.35f : 0.85f));
         g.setFont (juce::FontOptions (11.0f, juce::Font::bold));
         g.drawText (pattern->name, r.reduced (4.0f, 1.0f).withHeight (13.0f), juce::Justification::topLeft, true);
     }
@@ -358,7 +365,7 @@ public:
             paintClip (g, shown, r, false);
             if (playlist.selection.contains (clip.id))
             {
-                g.setColour (juce::Colours::white);
+                g.setColour (theme.get ("text"));
                 g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 2.0f);
             }
         }
@@ -370,7 +377,7 @@ public:
             paintClip (g, ghost.clip, r, true);
             if (playlist.selection.contains (ghost.clip.id))
             {
-                g.setColour (juce::Colours::white.withAlpha (0.8f));
+                g.setColour (theme.get ("text").withAlpha (0.8f));
                 g.drawRoundedRectangle (r.reduced (0.5f), 3.0f, 2.0f);
             }
         }
@@ -1021,16 +1028,17 @@ public:
             const bool real = index < (int)lanes.size();
             const auto* lane = real ? &lanes[(size_t)index] : nullptr;
             const bool muted = lane != nullptr && lane->muted;
-            // Grey when muted by its group, or because other tracks are soloed; a soloed track's light is amber.
+            // Grey when muted by its group, or because other tracks are soloed; a soloed track's light is the accent
+            // (as the Mixer's Solo).
             const bool mutedByGroup = lane != nullptr && ! muted && project.isLaneMuted (lane->id);
             g.setColour (real ? (muted || mutedByGroup ? theme.get ("textDim").withAlpha (muted ? 0.3f : 0.55f)
-                                 : lane->solo          ? juce::Colour (soloColour)
-                                                       : juce::Colour (0xff6ccf6a))
+                                 : lane->solo          ? theme.get ("accent")
+                                                       : theme.get ("success"))
                               : theme.get ("textDim").withAlpha (0.15f));
             g.fillEllipse (8.0f, r.getCentreY() - 5.0f, 10.0f, 10.0f);
             if (lane != nullptr && lane->solo)
             {
-                g.setColour (juce::Colour (soloColour));
+                g.setColour (theme.get ("accent"));
                 g.drawEllipse (6.0f, r.getCentreY() - 7.0f, 14.0f, 14.0f, 1.2f);
             }
 
@@ -1214,7 +1222,6 @@ public:
     }
 
 private:
-    static constexpr juce::uint32 soloColour = 0xffe6b84a;
     Playlist& playlist;
     int dragRow = -1, dropRow = -1;
     bool dragging = false;

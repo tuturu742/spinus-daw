@@ -1,4 +1,5 @@
 #include "AutomationEditor.h"
+#include "Palette.h"
 
 #include "Theme.h"
 #include "commands/CommandRegistry.h"
@@ -100,7 +101,7 @@ public:
 
         // Outside the clip: darker (points there are not played).
         const auto clipEnd = editor.tickToX ((double)length), clipStart = editor.tickToX (0.0);
-        g.setColour (juce::Colours::black.withAlpha (0.25f));
+        g.setColour (palette::shade (0.25f));
         g.fillRect (juce::Rectangle<float> (clipEnd, 0.0f, juce::jmax (0.0f, w - clipEnd), h));
         g.fillRect (juce::Rectangle<float> (0.0f, 0.0f, juce::jmax (0.0f, clipStart), h));
 
@@ -128,7 +129,7 @@ public:
             return;
 
         // The curve, as it plays: one sample per pixel, flat before the first point and after the last.
-        const auto colour = juce::Colour (0xff9a7ad6);
+        const auto colour = theme.get ("automation");
         juce::Path curve;
         for (int x = 0; x <= getWidth(); ++x)
         {
@@ -177,9 +178,9 @@ public:
             const bool outside = points[i].time > length;
             const auto r =
                 juce::Rectangle<float> (selected ? 11.0f : 9.0f, selected ? 11.0f : 9.0f).withCentre (centre);
-            g.setColour (selected ? theme.get ("accent") : juce::Colours::white.withAlpha (outside ? 0.35f : 0.95f));
+            g.setColour (selected ? theme.get ("accent") : theme.get ("text").withAlpha (outside ? 0.35f : 0.95f));
             g.fillEllipse (r);
-            g.setColour (selected ? juce::Colours::white : colour.darker (0.4f));
+            g.setColour (selected ? theme.get ("text") : colour.darker (0.4f));
             g.drawEllipse (r, (int)i == hoveredPoint ? 2.0f : 1.0f);
         }
 

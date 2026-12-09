@@ -106,8 +106,8 @@ public:
             summary = "File not found: " + missingFiles.joinIntoString (", ") + "  (" + summary + ")";
         armed = channel.recordArmed;
         arm.setToggleState (armed, juce::dontSendNotification);
-        arm.setColour (juce::TextButton::textColourOnId, juce::Colour (0xffe05252));
-        arm.setColour (juce::TextButton::buttonOnColourId, juce::Colour (0xff5a2a2a));
+        arm.setColour (juce::TextButton::textColourOnId, themeOf (*this).get ("dangerText"));
+        arm.setColour (juce::TextButton::buttonOnColourId, themeOf (*this).get ("dangerSurface"));
         fillInputs (channel);
         setHelpText (name + ": click the light to mute; double-click the name to open its audio in Spinus Tune; "
                             "right-click it for options");
@@ -136,7 +136,7 @@ public:
         g.fillRect (getLocalBounds().removeFromBottom (1));
 
         const auto light = juce::Rectangle<float> (8.0f, (float)rowHeight / 2.0f - 5.0f, 10.0f, 10.0f);
-        g.setColour (muted ? theme.get ("textDim").withAlpha (0.3f) : juce::Colour (0xff6ccf6a));
+        g.setColour (muted ? theme.get ("textDim").withAlpha (0.3f) : theme.get ("success"));
         g.fillEllipse (light);
 
         // The name, on a strip of the track's colour (a wave sign: this is audio, not an instrument).
@@ -148,7 +148,7 @@ public:
         auto text = nameBox.reduced (6, 0);
         drawWave (g, text.removeFromLeft (14).toFloat(), theme.get ("textDim"));
         const bool missing = ! missingFiles.isEmpty();
-        g.setColour (missing ? theme.get ("danger") : muted ? theme.get ("textDim") : theme.get ("text"));
+        g.setColour (missing ? theme.get ("dangerText") : muted ? theme.get ("textDim") : theme.get ("text"));
         g.setFont (juce::FontOptions (13.0f));
         g.drawText (missing ? "Missing: " + name : name, text.withTrimmedLeft (4), juce::Justification::centredLeft,
                     true);
@@ -162,7 +162,7 @@ public:
             g.fillRect (bar);
             const auto db = juce::Decibels::gainToDecibels (level, -60.0f);
             const auto fill = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
-            g.setColour (db > -1.0f ? juce::Colour (0xffe05252) : juce::Colour (0xff6ccf6a));
+            g.setColour (theme.get (db > -1.0f ? "danger" : "success"));
             g.fillRect (bar.withTop (bar.getBottom() - bar.getHeight() * fill));
         }
 

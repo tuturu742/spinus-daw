@@ -1,4 +1,5 @@
 #include "Launcher.h"
+#include "Palette.h"
 
 #include "AskForName.h"
 
@@ -138,7 +139,8 @@ public:
                     juce::Path triangle;
                     triangle.addTriangle (icon.getTopLeft(), icon.getBottomLeft(),
                                           { icon.getRight(), icon.getCentreY() });
-                    g.setColour (juce::Colours::black.withAlpha (0.7f));
+                    g.setColour (palette::textOn (
+                        theme.get ("panel").interpolatedWith (colour, state == LaunchState::stopped ? 0.55f : 0.9f)));
                     g.fillPath (triangle);
                     g.drawFittedText (owner.nameOf (*clip) + (clip->loop ? "" : " (once)"), text,
                                       juce::Justification::centredLeft, 1);

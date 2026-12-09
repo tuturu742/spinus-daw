@@ -228,9 +228,9 @@ public:
         modeButton.setButtonText (view.session.getMode() == Session::Mode::pattern ? "PAT" : "SONG");
         const auto armed = view.session.isRecordArmed();
         recordButton.setColour (juce::TextButton::textColourOffId,
-                                armed ? juce::Colour (0xffff5050) : themeOf (*this).get ("textDim"));
+                                themeOf (*this).get (armed ? "dangerText" : "textDim"));
         recordButton.setColour (juce::TextButton::buttonColourId,
-                                armed ? juce::Colour (0xff5a2020) : themeOf (*this).get ("panel"));
+                                themeOf (*this).get (armed ? "dangerSurface" : "panel"));
         const auto typing = view.typingKeyboard.isOn();
         typingButton.setColour (juce::TextButton::buttonColourId, typing
                                                                       ? themeOf (*this).get ("accent").withAlpha (0.45f)

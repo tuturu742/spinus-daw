@@ -1,4 +1,5 @@
 #include "Browser.h"
+#include "ColourMenu.h"
 
 #include "Theme.h"
 #include "core/HiddenFiles.h"
@@ -26,16 +27,16 @@ const Theme& themeOf (const juce::Component& c)
 juce::Colour badgeColour (const juce::String& badge)
 {
     if (badge == "VST3")
-        return juce::Colour (0xff4f8fd6);
+        return ColourMenu::named ("Blue");
     if (badge == "CLAP")
-        return juce::Colour (0xffd68a3c);
+        return ColourMenu::named ("Orange");
     if (badge == "LV2")
-        return juce::Colour (0xff5fae6a);
+        return ColourMenu::named ("Green");
     if (badge == "VST2")
-        return juce::Colour (0xff8a74c9);
+        return ColourMenu::named ("Purple");
     if (badge == "WIN")
-        return juce::Colour (0xffc95c5c);
-    return juce::Colour (0xff808080);
+        return ColourMenu::named ("Red");
+    return ColourMenu::named ("Grey");
 }
 
 int textWidth (const juce::String& text, float size, int style = juce::Font::plain)
@@ -91,7 +92,7 @@ Browser::Browser (Session& s) : session (s), devices (s.getDeviceList())
     setHelpText ("Browser: double-click an instrument to add a channel, an effect to add it to the selected mixer "
                  "insert, or drag it there");
 
-    search.setTextToShowWhenEmpty ("Search", juce::Colours::grey);
+    search.setTextToShowWhenEmpty ("Search", Theme::of (*this).get ("textDim"));
     search.setHelpText (
         "Type to find an instrument, effect or plugin by name, maker or format, or a sample or project by name");
     search.onTextChange = [this] { rebuildRows(); };
@@ -852,7 +853,7 @@ void Browser::paintListBoxItem (int row, juce::Graphics& g, int width, int heigh
                     area.removeFromLeft (14), juce::Justification::centredLeft);
         if (r.note.isNotEmpty())
         {
-            g.setColour (r.note == "missing" ? theme.get ("danger") : theme.get ("textDim"));
+            g.setColour (r.note == "missing" ? theme.get ("dangerText") : theme.get ("textDim"));
             g.setFont (juce::FontOptions (10.5f, juce::Font::italic));
             g.drawText (r.note, area.removeFromRight (96).withTrimmedRight (4), juce::Justification::centredRight);
             g.setColour (theme.get (section ? "text" : "textDim"));
@@ -874,7 +875,7 @@ void Browser::paintListBoxItem (int row, juce::Graphics& g, int width, int heigh
         if (r.note.isNotEmpty())
         {
             g.setFont (juce::FontOptions (10.5f, r.available ? juce::Font::plain : juce::Font::italic));
-            g.setColour (r.available ? theme.get ("textDim") : theme.get ("danger").withAlpha (0.8f));
+            g.setColour (r.available ? theme.get ("textDim") : theme.get ("dangerText").withAlpha (0.8f));
             const auto noteWidth = juce::jmin (
                 area.getWidth() / 2, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), r.note) + 8);
             g.drawText (r.note, area.removeFromRight (noteWidth).withTrimmedRight (4),
@@ -892,9 +893,12 @@ void Browser::paintListBoxItem (int row, juce::Graphics& g, int width, int heigh
         if (r.badge.isNotEmpty())
         {
             auto badge = area.removeFromRight (40).reduced (3, 4).toFloat();
-            g.setColour (badgeColour (r.badge).withAlpha (r.kind == RowKind::problem ? 0.5f : 1.0f));
+            const auto badgeFill = r.kind == RowKind::problem
+                                       ? theme.get ("panel").interpolatedWith (badgeColour (r.badge), 0.5f)
+                                       : badgeColour (r.badge);
+            g.setColour (badgeFill);
             g.fillRoundedRectangle (badge, 3.0f);
-            g.setColour (juce::Colours::white);
+            g.setColour (ColourMenu::textOn (badgeFill));
             g.setFont (juce::FontOptions (9.5f, juce::Font::bold));
             g.drawText (r.badge, badge, juce::Justification::centred);
         }

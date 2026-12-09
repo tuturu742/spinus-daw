@@ -160,7 +160,8 @@ AiSettingsDialog::AiSettingsDialog (ai::AiService& s) : service (s)
         const auto index = providerBox.getSelectedItemIndex();
         const bool local = index == 3;
         keyField.setEnabled (! local);
-        keyField.setTextToShowWhenEmpty (local ? "No key needed" : "Paste your API key", juce::Colours::grey);
+        keyField.setTextToShowWhenEmpty (local ? "No key needed" : "Paste your API key",
+                                         Theme::of (*this).get ("textDim"));
         urlField.setText (index == 0   ? "https://api.anthropic.com"
                           : index == 1 ? "https://openrouter.ai/api/v1"
                           : index == 2 ? "https://api.openai.com/v1"
@@ -207,7 +208,7 @@ AiSettingsDialog::AiSettingsDialog (ai::AiService& s) : service (s)
     modelsIntro.setJustificationType (juce::Justification::topLeft);
     modelsStatus.setJustificationType (juce::Justification::topLeft);
     linkField.setTextToShowWhenEmpty ("Hugging Face link, e.g. https://huggingface.co/BAAI/bge-small-en-v1.5",
-                                      juce::Colours::grey);
+                                      Theme::of (*this).get ("textDim"));
     manualSearchButton.setHelpText ("Local models that help the assistant find answers in the manual");
     manualSearchButton.onClick = [this] { showModels (true); };
     engineButton.setHelpText ("PyTorch, which song analysis needs: on the graphics card or the CPU");
@@ -952,7 +953,7 @@ class Window final : public juce::DocumentWindow
 {
 public:
     Window (AiSettingsDialog* dialog, juce::Component* owner)
-        : DocumentWindow ("AI", juce::Colour (0xff1e2227), DocumentWindow::closeButton)
+        : DocumentWindow ("AI", Theme::current().get ("background"), DocumentWindow::closeButton)
     {
         if (owner != nullptr)
             if (auto* lf = dynamic_cast<SpinusLookAndFeel*> (&owner->getLookAndFeel()))

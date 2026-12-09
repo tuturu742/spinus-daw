@@ -1,4 +1,5 @@
 #include "PianoRoll.h"
+#include "Palette.h"
 #include "model/Chords.h"
 #include "model/NoteTools.h"
 #include "engine/Beats.h"
@@ -76,7 +77,7 @@ public:
             g.fillRect (0.0f, y, w, (float)roll.keyHeight);
             if (key && darker)
             {
-                g.setColour (juce::Colours::black.withAlpha (0.18f));
+                g.setColour (palette::shade (0.18f));
                 g.fillRect (0.0f, y, w, (float)roll.keyHeight);
             }
             if (key && pitch % 12 == key->tonic)
@@ -88,8 +89,7 @@ public:
             if (! roll.keyPlays (pitch))
             {
                 const bool switches = roll.getKeyJobs()->keys[(size_t)pitch].job == InstrumentProfiles::Job::switches;
-                g.setColour (switches ? theme.get ("accentAlt").withAlpha (0.14f)
-                                      : juce::Colours::black.withAlpha (0.32f));
+                g.setColour (switches ? theme.get ("accentAlt").withAlpha (0.14f) : palette::shade (0.32f));
                 g.fillRect (0.0f, y, w, (float)roll.keyHeight);
             }
             if (pitch % 12 == 0)
@@ -103,7 +103,7 @@ public:
         const auto endX = roll.tickToX (roll.getPatternLength());
         if (endX < w)
         {
-            g.setColour (juce::Colours::black.withAlpha (0.25f));
+            g.setColour (palette::shade (0.25f));
             g.fillRect (juce::jmax (0.0f, endX), 0.0f, w - endX, h);
         }
 
@@ -671,7 +671,8 @@ public:
             if (y > (float)getHeight() || y + (float)roll.keyHeight < 0.0f)
                 continue;
             const auto r = juce::Rectangle<float> (0.0f, y, (float)getWidth(), (float)roll.keyHeight);
-            g.setColour (isBlackKey (pitch) ? juce::Colour (0xff1a1a1a) : juce::Colour (0xffe8e8e8));
+            const auto keyColour = juce::Colour (isBlackKey (pitch) ? palette::keys::black : palette::keys::white);
+            g.setColour (keyColour);
             g.fillRect (isBlackKey (pitch) ? r.withTrimmedRight ((float)getWidth() * 0.35f) : r);
             if (const auto key = roll.getHighlightedKey())
             {
@@ -691,23 +692,24 @@ public:
                 const auto& k = roll.getKeyJobs()->keys[(size_t)pitch];
                 const bool named =
                     k.job == InstrumentProfiles::Job::switches || k.job == InstrumentProfiles::Job::special;
-                g.setColour (named ? theme.get ("accentAlt").withAlpha (0.55f)
-                                   : juce::Colour (0xff7a7a7a).withAlpha (0.75f));
+                const auto shading = named ? theme.get ("accentAlt").withAlpha (0.55f)
+                                           : juce::Colour (palette::keys::unused).withAlpha (0.75f);
+                g.setColour (shading);
                 g.fillRect (r);
                 if (named && roll.keyHeight >= 9)
                 {
-                    g.setColour (juce::Colours::white);
+                    g.setColour (palette::textOn (keyColour.overlaidWith (shading)));
                     g.setFont (juce::FontOptions (juce::jmin (10.0f, (float)roll.keyHeight - 1.0f)));
                     g.drawText (k.what.isNotEmpty() ? k.what : InstrumentProfiles::jobName (k.job),
                                 r.withTrimmedLeft (2.0f).withTrimmedRight (pitch % 12 == 0 ? 22.0f : 2.0f),
                                 juce::Justification::centredLeft, true);
                 }
             }
-            g.setColour (juce::Colours::black.withAlpha (0.3f));
+            g.setColour (palette::shade (0.3f));
             g.drawHorizontalLine ((int)r.getBottom() - 1, 0.0f, (float)getWidth());
             if (pitch % 12 == 0)
             {
-                g.setColour (juce::Colours::black);
+                g.setColour (juce::Colour (palette::ink));
                 g.setFont (juce::FontOptions (10.0f));
                 g.drawText (noteName (pitch), r.withTrimmedRight (3.0f), juce::Justification::centredRight, false);
             }
@@ -1309,7 +1311,7 @@ public:
         g.fillRoundedRectangle (getLocalBounds().toFloat(), 4.0f);
         g.setColour (theme.get ("accentAlt"));
         g.drawRoundedRectangle (getLocalBounds().toFloat().reduced (0.5f), 4.0f, 1.0f);
-        g.setColour (error.isNotEmpty() ? theme.get ("danger") : theme.get ("text"));
+        g.setColour (error.isNotEmpty() ? theme.get ("dangerText") : theme.get ("text"));
         g.setFont (juce::FontOptions (12.0f));
         g.drawText (getText(), textArea, juce::Justification::centredLeft, true);
     }

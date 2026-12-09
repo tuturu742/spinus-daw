@@ -42,9 +42,8 @@ void HintBar::setText (const juce::String& t)
 
 void HintBar::paint (juce::Graphics& g)
 {
-    auto* lf = dynamic_cast<SpinusLookAndFeel*> (&getLookAndFeel());
-    g.fillAll (lf != nullptr ? lf->getTheme().get ("hintBar") : juce::Colours::black);
-    g.setColour (lf != nullptr ? lf->getTheme().get ("textDim") : juce::Colours::grey);
+    g.fillAll (Theme::of (*this).get ("hintBar"));
+    g.setColour (Theme::of (*this).get ("textDim"));
     g.setFont (juce::FontOptions (13.0f));
     g.drawText (text, getLocalBounds().reduced (8, 0), juce::Justification::centredLeft, true);
 }

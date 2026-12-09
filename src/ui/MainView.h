@@ -419,7 +419,7 @@ private:
         }
         void paint (juce::Graphics& g) override
         {
-            g.setColour (juce::Colours::grey.withAlpha (isMouseOverOrDragging() ? 0.6f : 0.2f));
+            g.setColour (Theme::of (*this).get ("textDim").withAlpha (isMouseOverOrDragging() ? 0.6f : 0.2f));
             g.fillRect (getLocalBounds().reduced (1, 0));
         }
         void mouseEnter (const juce::MouseEvent&) override { repaint(); }

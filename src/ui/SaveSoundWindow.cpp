@@ -1,4 +1,5 @@
 #include "SaveSoundWindow.h"
+#include "Theme.h"
 
 #include "WindowStacking.h"
 
@@ -254,8 +255,9 @@ bool SaveSoundWindow::open (Session& session, const parts::Choice& start, const 
 SaveSoundWindow::SaveSoundWindow (Session& s, std::unique_ptr<HiddenInstrument> h, const juce::String& title,
                                   const juce::String& name, std::vector<OfflineInstrument::Note> played, Notes range,
                                   OnSave save, juce::Component* owner)
-    : juce::DocumentWindow (title, juce::Colours::black, juce::DocumentWindow::closeButton, false), session (s),
-      hidden (std::move (h)), phrase (std::move (played)), notes (std::move (range)), onSave (std::move (save))
+    : juce::DocumentWindow (title, Theme::current().get ("background"), juce::DocumentWindow::closeButton, false),
+      session (s), hidden (std::move (h)), phrase (std::move (played)), notes (std::move (range)),
+      onSave (std::move (save))
 {
     // Live from now on: what the user does in its window is heard (one window at a time: the newest).
     live = std::make_unique<engine::LiveInstrument> (*hidden->getInstance());

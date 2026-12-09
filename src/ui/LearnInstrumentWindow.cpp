@@ -1,4 +1,5 @@
 #include "LearnInstrumentWindow.h"
+#include "Palette.h"
 
 #include "Theme.h"
 #include "ai/AiService.h"
@@ -81,11 +82,11 @@ juce::Colour jobColour (const Theme& theme, Job job, bool black)
     case Job::special:
         return theme.get ("accentAlt").withMultipliedBrightness (black ? 0.7f : 1.0f);
     case Job::unused:
-        return black ? juce::Colour (0xff303030) : juce::Colour (0xff707070);
+        return juce::Colour (black ? palette::keys::unusedBlack : palette::keys::unused);
     case Job::unknown:
         break;
     }
-    return black ? juce::Colour (0xff181818) : juce::Colour (0xffe8e8e8);
+    return juce::Colour (black ? palette::keys::black : palette::keys::white);
 }
 } // namespace
 
@@ -129,7 +130,7 @@ public:
             const juce::Rectangle<float> r ((float)white * w, 0.0f, w, labels);
             g.setColour (jobColour (theme, keys[(size_t)note].job, false));
             g.fillRect (r);
-            g.setColour (juce::Colours::black.withAlpha (0.6f));
+            g.setColour (palette::shade (0.6f));
             g.drawRect (r, 0.5f);
             if (selected (note))
             {
@@ -152,7 +153,7 @@ public:
                 const auto r = blackBounds (note);
                 g.setColour (jobColour (theme, keys[(size_t)note].job, true));
                 g.fillRect (r);
-                g.setColour (juce::Colours::black);
+                g.setColour (palette::shade (1.0f));
                 g.drawRect (r, 0.5f);
                 if (selected (note))
                 {
@@ -195,7 +196,7 @@ private:
         const auto dot = r.withSizeKeepingCentre (size, size);
         g.setColour (jobColour (theme, mode.keys[(size_t)note].job, false));
         g.fillEllipse (dot);
-        g.setColour (juce::Colours::black);
+        g.setColour (palette::shade (1.0f));
         g.drawEllipse (dot, 1.0f);
     }
 
@@ -244,14 +245,14 @@ LearnInstrumentPanel::LearnInstrumentPanel (const juce::String& instrumentName, 
     removeModeButton.setTooltip ("Remove this mode");
     removeModeButton.onClick = [this] { removeMode(); };
     modeName.setTooltip ("The mode's name, as its manual calls it");
-    enterEditor.setTextToShowWhenEmpty ("as the instrument opens", juce::Colours::grey);
+    enterEditor.setTextToShowWhenEmpty ("as the instrument opens", Theme::of (*this).get ("textDim"));
     enterEditor.setTooltip ("How to get to this mode: a button in the instrument's window, a preset, or a key");
     enterKeyBox.setTooltip ("A key that switches the instrument to this mode, if its manual names one");
     enterKeyBox.addItem ("No key", 1);
     for (int note = 0; note < 128; ++note)
         enterKeyBox.addItem ("Key " + keyName (note) + " (MIDI " + juce::String (note) + ")", note + 2);
     goodForEditor.setTextToShowWhenEmpty ("which parts it suits, e.g. strummed rhythm, country and folk",
-                                          juce::Colours::grey);
+                                          Theme::of (*this).get ("textDim"));
     voicesBox.addItemList ({ "Chords or one note: not known", "Plays chords", "Plays one note at a time" }, 1);
     howToPlayLabel.setText ("How to play " + name + ":", juce::dontSendNotification);
     modeHowToPlayLabel.setText ("How to play in this mode:", juce::dontSendNotification);
@@ -263,18 +264,18 @@ LearnInstrumentPanel::LearnInstrumentPanel (const juce::String& instrumentName, 
     }
     howToPlayEditor.setTextToShowWhenEmpty ("playing techniques, what the wheels and controllers do, which settings "
                                             "to set, what suits which genre",
-                                            juce::Colours::grey);
+                                            Theme::of (*this).get ("textDim"));
     howToPlayEditor.setTooltip ("Notes on how to play this instrument and what is possible, in your own words. "
                                 "Agents read them before they write for it, and can add their own");
     modeHowToPlayEditor.setTextToShowWhenEmpty ("which keys to combine and when, what to watch for in this mode",
-                                                juce::Colours::grey);
+                                                Theme::of (*this).get ("textDim"));
     modeHowToPlayEditor.setTooltip ("Notes on how to play in the mode shown, in your own words");
     for (auto* e : { &modeName, &enterEditor, &goodForEditor, &howToPlayEditor, &modeHowToPlayEditor })
         e->onTextChange = [this] { fieldsChanged(); };
     enterKeyBox.onChange = [this] { fieldsChanged(); };
     voicesBox.onChange = [this] { fieldsChanged(); };
 
-    whatEditor.setTextToShowWhenEmpty ("what the keys do, e.g. palm mute", juce::Colours::grey);
+    whatEditor.setTextToShowWhenEmpty ("what the keys do, e.g. palm mute", Theme::of (*this).get ("textDim"));
     whatEditor.setTooltip ("For switch and special keys: what they do, in a few words");
     playsButton.setTooltip ("These keys sound as notes: Spinus writes on them");
     switchButton.setTooltip ("These keys change the articulation or the mode instead of sounding (palm mute, slide)");
@@ -341,7 +342,7 @@ LearnInstrumentPanel::LearnInstrumentPanel (const juce::String& instrumentName, 
     manualsBox.setTooltip ("The instrument's manuals, for Read the manual: PDF files or web pages, official or not");
     removeManualButton.setTooltip ("Remove the manual shown");
     removeManualButton.onClick = [this] { removeManual (manualsBox.getSelectedItemIndex()); };
-    manualEditor.setTextToShowWhenEmpty ("a web page: https://...", juce::Colours::grey);
+    manualEditor.setTextToShowWhenEmpty ("a web page: https://...", Theme::of (*this).get ("textDim"));
     manualEditor.onReturnKey = [this] { addManual (manualEditor.getText()); };
     addManualButton.setTooltip ("Add the web page or file typed on the left");
     addManualButton.onClick = [this] { addManual (manualEditor.getText()); };
@@ -833,7 +834,7 @@ void LearnInstrumentPanel::paint (juce::Graphics& g)
     {
         const auto colour = jobColour (theme, job, false);
         button->setColour (juce::TextButton::buttonColourId, colour);
-        button->setColour (juce::TextButton::textColourOffId, colour.contrasting (0.8f));
+        button->setColour (juce::TextButton::textColourOffId, palette::textOn (colour));
     }
 }
 
@@ -982,7 +983,7 @@ LearnInstrumentWindow::LearnInstrumentWindow (const juce::File& folder, const ju
                                               ai::AiService* aiService, const InstrumentBank& playing)
     : juce::DocumentWindow ("Learn " + instrumentName +
                                 (playing.isKnown() ? " (" + playing.name + ")" : juce::String()),
-                            juce::Colours::black, juce::DocumentWindow::closeButton, false),
+                            Theme::current().get ("background"), juce::DocumentWindow::closeButton, false),
       indexFolder (folder), instrument (key), bank (playing), saved (std::move (s)), listening (std::move (l)),
       service (aiService), name (instrumentName)
 {

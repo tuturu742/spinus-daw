@@ -102,15 +102,15 @@ LearnEffectPanel::LearnEffectPanel (const juce::String& effectName, std::vector<
     intro.setJustificationType (juce::Justification::topLeft);
     goodForLabel.setText ("Good for", juce::dontSendNotification);
     goodFor.setTextToShowWhenEmpty ("what this effect suits (\"plate reverb, best for vocals and snares\")",
-                                    juce::Colours::grey);
+                                    Theme::of (*this).get ("textDim"));
     goodFor.setText (profile.has_value() ? profile->goodFor : juce::String(), false);
-    searchBox.setTextToShowWhenEmpty ("Search the settings", juce::Colours::grey);
+    searchBox.setTextToShowWhenEmpty ("Search the settings", Theme::of (*this).get ("textDim"));
     searchBox.onTextChange = [this] { search (searchBox.getText()); };
     message.setJustificationType (juce::Justification::centredLeft);
     manualsLabel.setText ("Manuals", juce::dontSendNotification);
     removeManualButton.setTooltip ("Remove the manual shown");
     removeManualButton.onClick = [this] { removeManual (manualsBox.getSelectedItemIndex()); };
-    manualEditor.setTextToShowWhenEmpty ("a web page's address (https://...)", juce::Colours::grey);
+    manualEditor.setTextToShowWhenEmpty ("a web page's address (https://...)", Theme::of (*this).get ("textDim"));
     manualEditor.onReturnKey = [this] { addManual (manualEditor.getText()); };
     addManualButton.setTooltip ("Add the web page or file typed on the left");
     addManualButton.onClick = [this] { addManual (manualEditor.getText()); };
@@ -601,7 +601,8 @@ void LearnEffectWindow::open (const juce::File& indexFolder, const juce::String&
 
 LearnEffectWindow::LearnEffectWindow (const juce::File& folder, const juce::String& key, const juce::String& effectName,
                                       std::vector<Session::ParameterText> pluginSettings, ai::AiService* ai)
-    : juce::DocumentWindow ("Learn " + effectName, juce::Colours::black, juce::DocumentWindow::closeButton, false),
+    : juce::DocumentWindow ("Learn " + effectName, Theme::current().get ("background"),
+                            juce::DocumentWindow::closeButton, false),
       indexFolder (folder), effect (key), name (effectName), settings (std::move (pluginSettings)), service (ai)
 {
     EffectProfiles profiles (indexFolder);

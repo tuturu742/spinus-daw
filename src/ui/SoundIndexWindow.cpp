@@ -791,7 +791,8 @@ SoundIndexWindow* openWindow = nullptr;
 }
 
 SoundIndexWindow::SoundIndexWindow (SoundIndexService& service)
-    : juce::DocumentWindow ("Sound index", juce::Colours::black, juce::DocumentWindow::closeButton, false)
+    : juce::DocumentWindow ("Sound index", Theme::current().get ("background"), juce::DocumentWindow::closeButton,
+                            false)
 {
     setUsingNativeTitleBar (true);
     setContentOwned (new SoundIndexPage (service), true);

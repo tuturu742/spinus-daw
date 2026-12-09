@@ -28,7 +28,8 @@ SoundIndexView::SoundIndexView (const juce::File& f) : folder (f), marked (f)
         juce::dontSendNotification);
     intro.setJustificationType (juce::Justification::topLeft);
     count.setJustificationType (juce::Justification::centredLeft);
-    searchBox.setTextToShowWhenEmpty ("Search (for example: bass, pad, guitar, loop, kick)", juce::Colours::grey);
+    searchBox.setTextToShowWhenEmpty ("Search (for example: bass, pad, guitar, loop, kick)",
+                                      Theme::of (*this).get ("textDim"));
     searchBox.onTextChange = [this] { search (searchBox.getText()); };
     showBox.addItem ("All sounds", 1 + (int)Show::everything);
     showBox.addItem ("Presets", 1 + (int)Show::presets);

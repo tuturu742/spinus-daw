@@ -1,4 +1,5 @@
 #include "HistoryPanel.h"
+#include "ColourMenu.h"
 
 #include "Theme.h"
 
@@ -82,7 +83,9 @@ void HistoryPanel::paintListBoxItem (int row, juce::Graphics& g, int width, int 
         g.fillRect (0, 0, width, height);
     }
 
-    g.setColour (redoable ? theme.get ("textDim").withAlpha (0.6f) : theme.get ("text"));
+    g.setColour (current    ? ColourMenu::textOn (theme.get ("accentAlt"))
+                 : redoable ? theme.get ("textDim").withAlpha (0.6f)
+                            : theme.get ("text"));
     g.setFont (juce::FontOptions (13.0f, row == 0 ? juce::Font::italic : juce::Font::plain));
     g.drawText (getRowText (row), 10, 0, width - 20, height, juce::Justification::centredLeft, true);
 }

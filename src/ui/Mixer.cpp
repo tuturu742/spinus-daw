@@ -148,7 +148,7 @@ public:
             auto bar = juce::Rectangle<float> (area.getX() + (float)ch * (barWidth + 1.0f), area.getY(), barWidth,
                                                area.getHeight());
             auto lit = bar.removeFromBottom (bar.getHeight() * proportion);
-            g.setColour (levels[ch] > 0.0f ? theme.get ("danger") : juce::Colour (0xff6ccf6a));
+            g.setColour (theme.get (levels[ch] > 0.0f ? "danger" : "success"));
             g.fillRect (lit);
         }
     }
@@ -366,7 +366,7 @@ public:
             g.setColour (theme.get ("background"));
             g.fillRect (area);
             const auto depth = juce::jlimit (0.0f, 1.0f, -gainReduction / 24.0f);
-            g.setColour (juce::Colour (0xffe0894a));
+            g.setColour (theme.get ("warning"));
             g.fillRect (area.withHeight (area.getHeight() * depth));
         }
 
@@ -691,7 +691,7 @@ public:
         sendRows = std::move (kept);
 
         status.setText (mixer.getLastError(), juce::dontSendNotification);
-        status.setColour (juce::Label::textColourId, themeOf (*this).get ("danger"));
+        status.setColour (juce::Label::textColourId, themeOf (*this).get ("dangerText"));
         resized();
         repaint();
     }
@@ -759,7 +759,7 @@ public:
             const bool isStopped = std::find (stopped.begin(), stopped.end(), device.id) != stopped.end();
             g.setColour (isStopped         ? theme.get ("danger")
                          : device.bypassed ? theme.get ("textDim").withAlpha (0.4f)
-                                           : juce::Colour (0xff6ccf6a));
+                                           : theme.get ("success"));
             g.fillEllipse (box.removeFromLeft (16.0f).withSizeKeepingCentre (9.0f, 9.0f));
             if (slot < (int)activity.size() && activity[(size_t)slot].isNotEmpty())
             {
@@ -769,7 +769,7 @@ public:
                             juce::Justification::centredRight);
                 g.setFont (juce::FontOptions (12.0f));
             }
-            g.setColour (isMissing || isStopped ? theme.get ("danger")
+            g.setColour (isMissing || isStopped ? theme.get ("dangerText")
                                                 : (device.bypassed ? theme.get ("textDim") : theme.get ("text")));
             g.drawText (isStopped ? "Stopped: " + effectName (device, false) : effectName (device, isMissing),
                         box.reduced (4.0f, 0.0f), juce::Justification::centredLeft, true);

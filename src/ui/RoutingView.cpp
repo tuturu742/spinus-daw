@@ -11,7 +11,6 @@ namespace spinus::ui
 namespace
 {
 constexpr float boxWidth = 130.0f, boxHeight = 26.0f, rowGap = 14.0f, columnGap = 70.0f, margin = 16.0f;
-const juce::Colour sidechainColour { 0xffe0894a };
 
 const Theme& themeOf (const juce::Component& c)
 {
@@ -44,7 +43,7 @@ public:
                                      : juce::Point<float> { nodes[e.to].box.getRight(), nodes[e.to].box.getCentreY() };
 
             const auto alpha = involved (e) ? 1.0f : 0.15f;
-            auto colour = e.kind == Edge::Kind::sidechain ? sidechainColour
+            auto colour = e.kind == Edge::Kind::sidechain ? theme.get ("warning")
                           : e.kind == Edge::Kind::send    ? theme.get ("accent")
                                                           : theme.get ("textDim");
             g.setColour (colour.withAlpha (alpha));

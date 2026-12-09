@@ -178,7 +178,7 @@ class Window final : public juce::DocumentWindow
 {
 public:
     Window (AboutSpinus* content, juce::Component* owner)
-        : DocumentWindow ("About Spinus", juce::Colour (0xff1e2227), DocumentWindow::closeButton)
+        : DocumentWindow ("About Spinus", Theme::current().get ("background"), DocumentWindow::closeButton)
     {
         if (owner != nullptr)
             if (auto* lf = dynamic_cast<SpinusLookAndFeel*> (&owner->getLookAndFeel()))

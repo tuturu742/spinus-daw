@@ -232,7 +232,7 @@ class DownloadWindow final : public juce::DocumentWindow
 {
 public:
     DownloadWindow (PluginDownloadDialog* dialog, juce::Component* owner)
-        : DocumentWindow ("Get free plugins", juce::Colour (0xff1e2227), DocumentWindow::closeButton)
+        : DocumentWindow ("Get free plugins", Theme::current().get ("background"), DocumentWindow::closeButton)
     {
         if (owner != nullptr)
             if (auto* lf = dynamic_cast<SpinusLookAndFeel*> (&owner->getLookAndFeel()))

@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Palette.h"
+
 #include <juce_gui_basics/juce_gui_basics.h>
 
 namespace spinus::ui
@@ -33,11 +35,18 @@ struct ColourMenu
         return panel.interpolatedWith (colour.withAlpha (1.0f), amount);
     }
 
-    /** Text that reads on a coloured surface: near-black on light colours, near-white on dark ones. */
-    static juce::Colour textOn (juce::Colour surface)
+    /** The choice with this name ("Blue"); grey for a name not offered. */
+    static juce::Colour named (const juce::String& name)
     {
-        return surface.getPerceivedBrightness() > 0.62f ? juce::Colour (0xff15171b) : juce::Colour (0xfff3f4f6);
+        for (const auto& c : getChoices())
+            if (name == c.name)
+                return juce::Colour (c.argb);
+        jassertfalse;
+        return juce::Colour (0xff8a8f99);
     }
+
+    /** Text that reads on a coloured surface: near-black or near-white, whichever stands out more. */
+    static juce::Colour textOn (juce::Colour surface) { return palette::textOn (surface); }
 
     /** "#ffd65c5c", as commands take colours. */
     static juce::String toText (juce::uint32 argb)

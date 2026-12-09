@@ -1,4 +1,5 @@
 #include "LoadingOverlay.h"
+#include "Palette.h"
 
 #include "PaintNow.h"
 #include "Theme.h"
@@ -69,33 +70,32 @@ juce::Rectangle<int> LoadingOverlay::getFilledPart() const
 
 void LoadingOverlay::paint (juce::Graphics& g)
 {
-    auto* lf = dynamic_cast<SpinusLookAndFeel*> (&getLookAndFeel());
-    auto colour = [lf] (const char* name, juce::Colour fallback)
-    { return lf != nullptr ? lf->getTheme().get (name) : fallback; };
+    const auto& theme = Theme::of (*this);
+    auto colour = [&theme] (const char* name) { return theme.get (name); };
 
     if (underneath.isValid())
         g.drawImage (underneath, getLocalBounds().toFloat());
     else
-        g.fillAll (colour ("background", juce::Colours::black));
-    juce::DropShadow (juce::Colours::black.withAlpha (0.5f), 12, {}).drawForRectangle (g, card);
-    g.setColour (colour ("panel", juce::Colours::darkgrey));
+        g.fillAll (colour ("background"));
+    juce::DropShadow (palette::shade (0.5f), 12, {}).drawForRectangle (g, card);
+    g.setColour (colour ("panel"));
     g.fillRoundedRectangle (card.toFloat(), 6.0f);
-    g.setColour (colour ("border", juce::Colours::grey));
+    g.setColour (colour ("border"));
     g.drawRoundedRectangle (card.toFloat().reduced (0.5f), 6.0f, 1.0f);
 
     auto area = card.reduced (14);
-    g.setColour (colour ("text", juce::Colours::white));
+    g.setColour (colour ("text"));
     g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
     g.drawText (title, area.removeFromTop (20), juce::Justification::centredLeft, true);
-    g.setColour (colour ("textDim", juce::Colours::grey));
+    g.setColour (colour ("textDim"));
     g.setFont (juce::FontOptions (12.0f));
     g.drawText (detail, area.removeFromTop (20), juce::Justification::centredLeft, true);
 
     // Drawn here rather than by a juce::ProgressBar, which only takes a new value on its timer: not while the loop
     // is busy.
-    g.setColour (colour ("background", juce::Colours::black));
+    g.setColour (colour ("background"));
     g.fillRoundedRectangle (bar.toFloat(), 3.0f);
-    g.setColour (colour ("accent", juce::Colours::orange));
+    g.setColour (colour ("accent"));
     g.fillRoundedRectangle (getFilledPart().toFloat(), 3.0f);
 }
 
