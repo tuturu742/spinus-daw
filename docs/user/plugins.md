@@ -18,10 +18,9 @@ automatically; they are not scanned.
 
 ## Scanning
 
-Spinus checks each new or changed plugin file in a separate helper program. If a plugin crashes or
-does not finish loading within 60 seconds, Spinus is not affected: the plugin goes on the
-**Problem plugins** list with the reason, and later scans skip it until you right-click it in the
-[Browser](browser.md) and choose **Try again on the next scan**.
+Spinus checks each new or changed plugin file in a separate helper program. If a plugin crashes, does
+not finish loading within 60 seconds or cannot be loaded at all, Spinus is not affected: the plugin goes on
+the **Problem plugins** list with the reason (see [Problem plugins](#problem-plugins) below).
 
 Click **Scan plugins** at the bottom of the [Browser](browser.md) to scan. You can also scan from a
 terminal:
@@ -30,9 +29,45 @@ terminal:
 ./build/release/spinus --scan-plugins
 ```
 
-It prints the plugins found and any problem plugins. The results are saved in
-`~/.config/Spinus DAW/` (`plugin-list.xml`, `problem-plugins.xml`). The next scan only checks new or
-changed files.
+It prints the plugins found and any problem plugins, each with the reason in plain words and the full
+message under it. The results are saved in `~/.config/Spinus DAW/` (`plugin-list.xml`,
+`problem-plugins.xml`). The next scan only checks new or changed files, and problem plugins whose file
+changed.
+
+## Problem plugins
+
+![Problem plugins in the Browser, each with why it did not load](images/browser-problem-plugins.png)
+
+**Problem plugins**, at the bottom of the [Browser](browser.md), lists the plugin files Spinus could not
+load: each one's name and format, and why, in plain words. When a scan finds a new one, the list opens by
+itself and the line under **Scan plugins** says how many could not be loaded. When there are none, the list
+isn't shown at all.
+
+Point at a problem plugin to see its file and the full message in the hint bar. Right-click it for:
+
+- **Why** and **Details**: the reason in plain words, and the full message the plugin's loader gave.
+- **Try again**: takes it off the list and scans again at once. Use it after you fixed what was wrong
+  (installed a missing library, for example).
+- **Try all again**: the same for every problem plugin. **Try all again** is also the last line of the list,
+  and in the menu of the **Problem plugins** heading.
+- **Show in the file manager**.
+
+Scans skip a problem plugin, so a plugin that crashes doesn't slow every scan down, **until its file
+changes**. When you install a new version of a plugin (or the same one rebuilt), the next scan tries it
+again by itself: if it loads now, it leaves the list and appears with your other plugins; if it still
+doesn't, it stays on the list with the new reason. For a plugin that is a folder (a `.vst3` bundle), Spinus
+looks at the newest file inside it.
+
+What the reasons mean:
+
+| Reason | What it means | What you can do |
+|---|---|---|
+| needs a newer system library (GLIBC_2.43) than this Spinus has | The plugin was built on a newer Linux than the one Spinus runs on. In the Flatpak, that's the Flatpak's own libraries. | Get a build of the plugin made for older systems, or use the native version of Spinus, which uses your computer's libraries. |
+| needs a library that isn't available: libfftw3f.so.3 | The plugin uses a library that isn't installed (or, in the Flatpak, that the Flatpak doesn't have). | Install the package that has that library, then **Try again**. |
+| was made for another version of a library it uses | A library is there, but not the version the plugin was built for. | Update the plugin or the library. |
+| is not a plugin this computer can run | The file is for another system (Windows, macOS, 32-bit) or damaged. | Install the Linux version; Windows plugins go through [Windows plugins](windows-plugins.md). |
+| crashed while loading | The plugin crashed while Spinus opened it in the helper program. | Update the plugin; **Try again** after. |
+| did not finish loading within 60 s | The plugin hung while it loaded. | The same. A plugin that asks something in a window of its own while it loads may need you to answer it. |
 
 ## When a plugin crashes
 

@@ -45,6 +45,11 @@ public:
         (call after a scan). Other formats load plugins by file and need nothing. */
     static void refreshFormats (juce::AudioPluginFormatManager&);
     ProblemPlugins& getProblems() noexcept { return problems; }
+    const ProblemPlugins& getProblems() const noexcept { return problems; }
+
+    /** "Try again": takes these problem plugins (by file; every one when empty) off the problem list and saves
+        it, so the next scan tries them. Returns how many were taken off. Not while a scan runs. */
+    int forgetProblems (const juce::StringArray& files = {});
 
     /** In the Flatpak, whether a plugin of the computer's loads only with the computer's own libraries (found
         so by a scan): it runs in a process of its own started with them. Any thread. */

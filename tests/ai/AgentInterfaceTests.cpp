@@ -13,6 +13,7 @@
 #include "session/InstrumentProfiles.h"
 #include "session/PluginPresets.h"
 #include "plugins/DeviceList.h"
+#include "plugins/PluginCatalog.h"
 #include "plugins/SandboxList.h"
 #include "plugins/clap/ClapPluginFormat.h"
 #include "plugins/sandbox/SandboxPluginFormat.h"
@@ -81,6 +82,8 @@ struct Fixture
     juce::File savedTo { "/nowhere" };
     juce::var heard;               // what the AI service hears in a vocal (void: AI is off)
     juce::Array<juce::File> asked; // the songs given to analyze_song
+    bool pluginScanning = false;   // the Browser's plugin scan, for problem_plugins
+    juce::StringArray retriedPlugins;
 
     static std::unique_ptr<engine::DeviceFactory> makeDevices (tracktion::Engine& engine)
     {
@@ -139,6 +142,14 @@ struct Fixture
             return songs();
         };
         h.analysisProgress = songs;
+        // A stand-in for the Browser's plugin scan: Try again takes the plugins off the list and "starts" a scan.
+        h.pluginScanRunning = [this] { return pluginScanning; };
+        h.retryProblemPlugins = [this] (const juce::StringArray& files)
+        {
+            retriedPlugins = files;
+            session.getDeviceList().getCatalog()->forgetProblems (files);
+            pluginScanning = true;
+        };
         h.context = [] { return object ({ { "project", juce::var (new juce::DynamicObject()) } }); };
         if (withHarness)
         {
@@ -2791,4 +2802,72 @@ TEST_CASE ("An agent is told when a plugin in its own process stops answering, a
     CHECK_FALSE (f.session.runsSeparately (device));
     CHECK (list.isKeptInside (plugins::SandboxList::keyOf ("CLAP", file)));
     CHECK ((bool)f.call (id, "reload_device", object ({ { "device", 999 } }))["isError"]);
+}
+
+TEST_CASE ("problem_plugins lists the plugins that did not load, with why, and tries them again", "[ai][agents]")
+{
+    Fixture f;
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+
+    // No plugin list in this Spinus: said so.
+    CHECK ((bool)f.call (id, "problem_plugins", juce::var (new juce::DynamicObject()))["isError"]);
+
+    plugins::PluginCatalog catalog (f.folder.root.getChildFile ("settings"), f.folder.root);
+    const auto guitar = f.folder.root.getChildFile ("Guitar.clap").getFullPathName();
+    const auto synth = f.folder.root.getChildFile ("Synth.vst3").getFullPathName();
+    catalog.getProblems().add (
+        { "CLAP", guitar,
+          "does not load: /usr/lib/libc.so.6: version `GLIBC_2.43' not found (required by " + guitar + ")",
+          juce::Time (2026, 11, 9, 7, 0) });
+    catalog.getProblems().add ({ "VST3", synth, "crashed while loading", juce::Time (2026, 11, 9, 7, 1) });
+    f.session.getDeviceList().setCatalog (&catalog);
+    const juce::ScopeGuard noCatalog { [&f] { f.session.getDeviceList().setCatalog (nullptr); } };
+
+    // The list: name, format, file, why in plain words and the full message.
+    const auto read = f.call (id, "problem_plugins", juce::var (new juce::DynamicObject()));
+    REQUIRE_FALSE ((bool)read["isError"]);
+    const auto answer = juce::JSON::parse (said (read));
+    CHECK_FALSE ((bool)answer["scanning"]);
+    REQUIRE (answer["problems"].size() == 2);
+    const auto first = answer["problems"][0];
+    CHECK (first["name"].toString() == "Guitar");
+    CHECK (first["format"].toString() == "CLAP");
+    CHECK (first["file"].toString() == guitar);
+    CHECK (first["reason"].toString() == "needs a newer system library (GLIBC_2.43) than this Spinus has");
+    CHECK (first["details"].toString().contains ("GLIBC_2.43"));
+    CHECK (answer["problems"][1]["reason"].toString() == "crashed while loading");
+
+    // Only files on the list can be tried again.
+    CHECK ((bool)f.call (id, "problem_plugins", object ({ { "retry", "/elsewhere/Other.clap" } }))["isError"]);
+    CHECK (f.retriedPlugins.isEmpty());
+
+    // Try one again: off the list, and a scan starts; while it runs the list isn't read, nor another retry.
+    const auto retried = f.call (id, "problem_plugins", object ({ { "retry", guitar } }));
+    REQUIRE_FALSE ((bool)retried["isError"]);
+    CHECK ((bool)juce::JSON::parse (said (retried))["scanning"]);
+    CHECK (f.retriedPlugins == juce::StringArray { guitar });
+    CHECK_FALSE (catalog.getProblems().contains ("CLAP", guitar));
+    CHECK (catalog.getProblems().contains ("VST3", synth));
+    CHECK ((bool)juce::JSON::parse (
+        said (f.call (id, "problem_plugins", juce::var (new juce::DynamicObject()))))["scanning"]);
+    CHECK ((bool)f.call (id, "problem_plugins", object ({ { "retry", "all" } }))["isError"]);
+
+    // The scan is over: "all" tries every one again.
+    f.pluginScanning = false;
+    REQUIRE_FALSE ((bool)f.call (id, "problem_plugins", object ({ { "retry", "all" } }))["isError"]);
+    CHECK (f.retriedPlugins.isEmpty()); // every one
+    CHECK (catalog.getProblems().getAll().empty());
+
+    // Not read-only (retry changes the list), and nothing in the song is replaced.
+    const auto tools = f.request ("POST", Fixture::rpc ("tools/list"), id).json["result"]["tools"];
+    bool listed = false;
+    for (auto& t : *tools.getArray())
+        if (t["name"].toString() == "problem_plugins")
+        {
+            listed = true;
+            CHECK_FALSE ((bool)t["annotations"]["readOnlyHint"]);
+            CHECK_FALSE ((bool)t["annotations"]["destructiveHint"]);
+        }
+    CHECK (listed);
 }

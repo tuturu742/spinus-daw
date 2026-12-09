@@ -2,6 +2,7 @@
 
 #include "engine/BundledDevices.h"
 #include "engine/EngineHost.h"
+#include "plugins/PluginCatalog.h"
 #include "project/ProjectFiles.h"
 #include "session/DemoSong.h"
 #include "session/ProjectDocument.h"
@@ -169,6 +170,45 @@ TEST_CASE ("Browser projects and Manual screenshots for the manual", "[.screensh
         juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
         write (manual.createComponentSnapshot (manual.getLocalBounds(), true, 1.0f), "manual.png");
         manual.setLookAndFeel (nullptr);
+    }
+    root.deleteRecursively();
+}
+
+TEST_CASE ("Browser problem plugins screenshot for the manual", "[.screenshot][manual]")
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                          .getChildFile ("spinus-problems-shot-" + juce::Uuid().toString());
+    {
+        EngineHost host { { .openAudioDevice = false } };
+        Session session (host.getEngine(), makeDevices (host.getEngine()));
+        SpinusLookAndFeel lf { Theme::dark() };
+
+        // Three plugins that did not load, for the three common reasons.
+        plugins::PluginCatalog catalog (root.getChildFile ("settings"), root);
+        const auto home = juce::File ("/home/you");
+        catalog.getProblems().add (
+            { "CLAP",
+              home.getChildFile (".clap/Big Guitar.clap").getFullPathName(),
+              "does not load: /usr/lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.43' not found",
+              {} });
+        catalog.getProblems().add (
+            { "VST3",
+              home.getChildFile (".vst3/Tape Echo.vst3").getFullPathName(),
+              "does not load: libfftw3f.so.3: cannot open shared object file: No such file or directory",
+              {} });
+        catalog.getProblems().add (
+            { "LV2", home.getChildFile (".lv2/Old Synth.lv2").getFullPathName(), "crashed while loading", {} });
+        session.getDeviceList().setCatalog (&catalog);
+
+        Browser browser (session);
+        browser.setLookAndFeel (&lf);
+        browser.setSize (560, 330);
+        for (auto key : { "projects", "samples", "instruments", "effects", "problems" })
+            browser.toggleOpen (key);
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        write (browser.createComponentSnapshot (browser.getLocalBounds(), true, 1.0f), "browser-problem-plugins.png");
+        browser.setLookAndFeel (nullptr);
+        session.getDeviceList().setCatalog (nullptr);
     }
     root.deleteRecursively();
 }

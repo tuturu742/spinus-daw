@@ -254,14 +254,25 @@ void Browser::rebuildRows()
         rows.push_back (
             { RowKind::section, "Problem plugins  (" + juce::String ((int)problems.size()) + ")", {}, "problems" });
         if (isOpen ("problems"))
+        {
+            // Each by its name, format and why it failed in plain words (the full text in the hint and menu).
             for (size_t i = 0; i < problems.size(); ++i)
-                if (! searching || problems[i].file.containsIgnoreCase (query))
-                    rows.push_back ({ RowKind::problem,
-                                      juce::File (problems[i].file).getFileName(),
-                                      problems[i].format == "VST" ? juce::String ("VST2") : problems[i].format,
-                                      {},
-                                      -1,
-                                      (int)i });
+            {
+                const auto plain = plugins::plainProblemReason (problems[i].reason);
+                if (searching && ! problems[i].file.containsIgnoreCase (query) && ! plain.containsIgnoreCase (query))
+                    continue;
+                Row row { RowKind::problem,
+                          juce::File (problems[i].file).getFileNameWithoutExtension(),
+                          problems[i].format == "VST" ? juce::String ("VST2") : problems[i].format,
+                          {},
+                          -1,
+                          (int)i };
+                row.note = plain;
+                rows.push_back (std::move (row));
+            }
+            if (! searching)
+                rows.push_back ({ RowKind::action, "Try all again", {}, "retryProblems" });
+        }
     }
 
     int widest = 0;
@@ -891,8 +902,12 @@ void Browser::paintListBoxItem (int row, juce::Graphics& g, int width, int heigh
         {
             // The open-source project, dimmed after the name: these plugins are not made by Spinus.
             g.setFont (juce::FontOptions (10.5f));
-            const auto noteWidth = juce::jmin (
-                area.getWidth() / 2, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), r.note) + 8);
+            // A problem's reason may take all but its (short) name: it is what the row is for.
+            const auto room = r.kind == RowKind::problem
+                                  ? juce::jmax (area.getWidth() / 2, area.getWidth() - textWidth (r.text, 12.5f) - 12)
+                                  : area.getWidth() / 2;
+            const auto noteWidth =
+                juce::jmin (room, juce::GlyphArrangement::getStringWidthInt (g.getCurrentFont(), r.note) + 8);
             g.setColour (theme.get ("textDim"));
             g.drawText (r.note, area.removeFromRight (noteWidth).withTrimmedRight (4),
                         juce::Justification::centredRight, true);
@@ -999,7 +1014,9 @@ void Browser::listBoxItemClicked (int row, const juce::MouseEvent& e)
         toggleProjectFolder (juce::File (r.path));
     else if (r.kind == RowKind::action)
     {
-        if (r.key == "addProjects")
+        if (r.key == "retryProblems")
+            retryProblems();
+        else if (r.key == "addProjects")
             chooseProjectFolder();
         else
             chooseSampleFolder();
@@ -1092,18 +1109,20 @@ void Browser::showRowMenu (int row)
         if (catalog == nullptr)
             return;
         const auto problem = catalog->getProblems().getAll()[(size_t)r.problem];
-        menu.addSectionHeader (juce::File (problem.file).getFileName());
-        menu.addItem ("Why: " + problem.reason, false, false, [] {});
-        menu.addItem ("Try again on the next scan",
-                      [this, problem]
-                      {
-                          if (auto* c = devices.getCatalog(); c != nullptr && ! isScanning())
-                          {
-                              c->getProblems().remove (problem.format, problem.file);
-                              c->save();
-                              rebuildRows();
-                          }
-                      });
+        const auto plain = plugins::plainProblemReason (problem.reason);
+        menu.addSectionHeader (r.text + " (" + r.badge + ")");
+        menu.addItem ("Why: " + plain, false, false, [] {});
+        if (plain != problem.reason)
+            menu.addItem ("Details: " + problem.reason, false, false, [] {});
+        menu.addItem ("File: " + problem.file, false, false, [] {});
+        menu.addSeparator();
+        menu.addItem ("Try again", ! isScanning(), false, [this, file = problem.file] { retryProblems ({ file }); });
+        menu.addItem ("Try all again", ! isScanning(), false, [this] { retryProblems(); });
+        menu.addItem ("Show in the file manager", [file = problem.file] { juce::File (file).revealToUser(); });
+    }
+    else if (r.kind == RowKind::section && r.key == "problems")
+    {
+        menu.addItem ("Try all again", ! isScanning(), false, [this] { retryProblems(); });
     }
     else if (r.kind == RowKind::sample)
     {
@@ -1239,7 +1258,8 @@ void Browser::mouseMove (const juce::MouseEvent& e)
         else if (r.kind == RowKind::problem && devices.getCatalog() != nullptr)
         {
             const auto& p = devices.getCatalog()->getProblems().getAll()[(size_t)r.problem];
-            hint = p.file + ": " + p.reason + ". Right-click to try it again on the next scan";
+            hint = p.file + " (" + p.format + ") " + plugins::plainProblemReason (p.reason) + ". Details: " + p.reason +
+                   ". Right-click to try it again";
         }
     }
     list.setHelpText (hint);
@@ -1264,6 +1284,16 @@ void Browser::startScan()
     status.setText ("Scanning...", juce::dontSendNotification);
     rebuildRows();
     startTimerHz (10);
+}
+
+void Browser::retryProblems (const juce::StringArray& files)
+{
+    auto* catalog = devices.getCatalog();
+    if (catalog == nullptr || isScanning())
+        return;
+    // Off the problem list, then a scan: it reads only those files and anything new or changed.
+    catalog->forgetProblems (files);
+    startScan();
 }
 
 void Browser::cancelScan()
@@ -1327,14 +1357,21 @@ void Browser::scanFinished()
 
     scanButton.setButtonText ("Scan plugins");
     status.setText ({}, juce::dontSendNotification);
+    // Plugins that failed in this scan: their list opens, so the user sees which and why.
+    if (summary.newProblems > 0)
+        closed.erase ("problems");
     rebuildRows();
 
     // What the list shows: one entry per plugin (a plugin in several formats, or with many parts inside one
     // file, is counted as the list shows it), not every description the scanner read.
     juce::String text = cancelled ? "Scan cancelled. " : "Scan finished: ";
     text << countInstalled() << " installed plugins";
+    if (summary.fixedProblems > 0)
+        text << ", " << summary.fixedProblems
+             << (summary.fixedProblems == 1 ? " problem plugin loads" : " problem plugins load") << " now";
     if (summary.newProblems > 0)
-        text << ", " << summary.newProblems << " could not be loaded"; // listed under Problem plugins
+        text << ". " << summary.newProblems << (summary.newProblems == 1 ? " plugin" : " plugins")
+             << " could not be loaded: see Problem plugins below";
     status.setText (text + ".", juce::dontSendNotification);
 
     // Asked to scan while this one ran: again, for what arrived meanwhile (only new files are read).

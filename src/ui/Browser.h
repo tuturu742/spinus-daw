@@ -111,6 +111,9 @@ public:
     bool isRescanPending() const noexcept { return rescanPending; }
     void cancelScan();
     bool isScanning() const;
+    /** "Try again" on problem plugins (by file; every one when empty): takes them off the problem list and scans,
+        which reads them again (and anything new or changed). Nothing while a scan runs. */
+    void retryProblems (const juce::StringArray& files = {});
 
     /** Waits for a running scan and applies its result (tests). */
     void finishScanForTests();
@@ -126,7 +129,8 @@ public:
         message,
         folder,  // a sample folder (`path`), indented by `depth`; the starter pack's has key "starter"
         sample,  // an audio file (`path`)
-        action,  // "+ Add a folder of samples" (key "addSamples"), "+ Add a folder of projects" ("addProjects")
+        action,  // "+ Add a folder of samples" (key "addSamples"), "+ Add a folder of projects" ("addProjects"),
+                 // "Try all again" under Problem plugins ("retryProblems")
         project, // a project folder (`path`), indented by `depth`; a demo song (its shipped folder) has key "demo"
         projectFolder, // a subfolder of a folder of projects that has projects in it (`path`), indented by `depth`
         preset         // an instrument's preset (`text`, its category as `note`, the instrument as `entry`)
@@ -138,7 +142,8 @@ public:
         juce::String text, badge, key; // key: the section or group a header opens and closes
         int entry = -1;                // device rows: index into the device list
         int problem = -1;              // problem rows: index into the problem list
-        juce::String note;             // device rows: shown dimmed, e.g. the open-source project
+        juce::String note;             // device rows: shown dimmed, e.g. the open-source project; problem rows:
+                                       // why it failed, in plain words
         bool available = true;         // device rows: false for a free plugin not downloaded yet; project
                                        // rows: false for one that is missing
         juce::String path;             // folder, sample and project rows; a project folder's group

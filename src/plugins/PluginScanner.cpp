@@ -7,6 +7,8 @@
 #include "plugins/windows/PluginDialogs.h"
 #include "session/ProgramFolder.h"
 
+#include <set>
+
 #if JUCE_LINUX || JUCE_BSD
 #include <dlfcn.h>
 #endif
@@ -28,8 +30,14 @@ void ProblemPlugins::remove (const juce::String& format, const juce::String& fil
 
 bool ProblemPlugins::contains (const juce::String& format, const juce::String& file) const
 {
-    return std::any_of (problems.begin(), problems.end(),
-                        [&] (const Problem& p) { return p.format == format && p.file == file; });
+    return find (format, file) != nullptr;
+}
+
+const ProblemPlugins::Problem* ProblemPlugins::find (const juce::String& format, const juce::String& file) const
+{
+    const auto it = std::find_if (problems.begin(), problems.end(),
+                                  [&] (const Problem& p) { return p.format == format && p.file == file; });
+    return it != problems.end() ? &*it : nullptr;
 }
 
 std::unique_ptr<juce::XmlElement> ProblemPlugins::toXml() const
@@ -42,6 +50,8 @@ std::unique_ptr<juce::XmlElement> ProblemPlugins::toXml() const
         e->setAttribute ("file", p.file);
         e->setAttribute ("reason", p.reason);
         e->setAttribute ("when", p.when.toISO8601 (true));
+        if (p.fileTime.toMilliseconds() != 0)
+            e->setAttribute ("fileTime", juce::String (p.fileTime.toMilliseconds())); // exact, for comparing
     }
     return xml;
 }
@@ -52,7 +62,75 @@ void ProblemPlugins::loadFromXml (const juce::XmlElement& xml)
     for (auto* e : xml.getChildWithTagNameIterator ("PROBLEM"))
         problems.push_back ({ e->getStringAttribute ("format"), e->getStringAttribute ("file"),
                               e->getStringAttribute ("reason"),
-                              juce::Time::fromISO8601 (e->getStringAttribute ("when")) });
+                              juce::Time::fromISO8601 (e->getStringAttribute ("when")),
+                              juce::Time (e->getStringAttribute ("fileTime").getLargeIntValue()) });
+}
+
+//==============================================================================
+juce::Time pluginFileTime (const juce::String& fileOrIdentifier)
+{
+    if (! juce::File::isAbsolutePath (fileOrIdentifier))
+        return {};
+    const juce::File file (fileOrIdentifier);
+    if (! file.isDirectory())
+        return file.existsAsFile() ? file.getLastModificationTime() : juce::Time();
+    // A bundle: rebuilt or updated, some file inside it is newer (its program, usually).
+    auto newest = file.getLastModificationTime();
+    for (const auto& entry : juce::RangedDirectoryIterator (file, true, "*", juce::File::findFiles))
+        newest = juce::jmax (newest, entry.getModificationTime());
+    return newest;
+}
+
+bool problemFileChanged (const ProblemPlugins::Problem& problem)
+{
+    const auto now = pluginFileTime (problem.file);
+    if (now.toMilliseconds() == 0)
+        return false; // not a file (an LV2 URI), or gone
+    if (problem.fileTime.toMilliseconds() != 0)
+        return now != problem.fileTime;
+    // Listed before the file's time was kept: changed if it is newer than the failure.
+    return problem.when.toMilliseconds() != 0 && now > problem.when;
+}
+
+juce::String plainProblemReason (const juce::String& reason)
+{
+    auto text = reason.trim();
+    if (text.startsWith ("does not load: "))
+        text = text.fromFirstOccurrenceOf ("does not load: ", false, false).trim();
+    if (text.isEmpty())
+        return "could not be loaded";
+
+    // "/usr/lib/libc.so.6: version `GLIBC_2.43' not found (required by ...)": built on a newer system.
+    if (text.contains ("version `") && text.contains ("' not found"))
+    {
+        const auto version =
+            text.fromFirstOccurrenceOf ("version `", false, false).upToFirstOccurrenceOf ("'", false, false);
+        auto plain = "needs a newer system library (" + version + ") than this Spinus has";
+        if (text.contains ("cannot run inside the Flatpak"))
+            plain << ": use the native version of Spinus for it";
+        return plain;
+    }
+    // "libfftw3f.so.3: cannot open shared object file: No such file or directory"
+    if (text.contains ("cannot open shared object file"))
+    {
+        auto library = text.upToFirstOccurrenceOf (": cannot open shared object file", false, false);
+        library = library.fromLastOccurrenceOf ("(", false, false).fromLastOccurrenceOf (": ", false, false).trim();
+        auto plain = "needs a library that isn't available: " + library;
+        if (text.contains ("cannot run inside the Flatpak"))
+            plain << " (use the native version of Spinus for it)";
+        return plain;
+    }
+    // "/path/X.so: undefined symbol: _ZN3foo3barEv"
+    if (text.contains ("undefined symbol"))
+        return "was made for another version of a library it uses (" +
+               text.fromFirstOccurrenceOf ("undefined symbol", true, false)
+                   .upToFirstOccurrenceOf (",", false, false)
+                   .upToFirstOccurrenceOf (")", false, false)
+                   .trim() +
+               ")";
+    if (text.contains ("wrong ELF class") || text.contains ("invalid ELF header") || text.contains ("file too short"))
+        return "is not a plugin this computer can run (made for another system, or damaged)";
+    return text;
 }
 
 //==============================================================================
@@ -157,6 +235,7 @@ PluginScanner::Summary PluginScanner::scanAll (juce::AudioPluginFormatManager& f
     };
 
     std::vector<Job> jobs;
+    std::set<juce::String> retried; // "format\nfile"
     Summary summary;
     forgetVanishedPlugins (known, &problems);
 
@@ -171,9 +250,19 @@ PluginScanner::Summary PluginScanner::scanAll (juce::AudioPluginFormatManager& f
             // for it: scanned again, now with the computer's own.
             if (canRetryWithHostLibraries (format->getName(), file) && isFlatpakLibraryProblem (problems, file))
                 problems.remove (format->getName(), file);
-            if (problems.contains (format->getName(), file))
+            if (const auto* problem = problems.find (format->getName(), file))
             {
-                ++summary.skippedProblems;
+                // Changed since it failed (rebuilt, updated): tried again; otherwise skipped.
+                if (! problemFileChanged (*problem))
+                {
+                    ++summary.skippedProblems;
+                    continue;
+                }
+                core::Logs::info ("scan", "Trying again a problem plugin whose file changed: " + file);
+                retried.insert (format->getName() + "\n" + file);
+                ++summary.retriedProblems;
+                problems.remove (format->getName(), file);
+                jobs.push_back ({ format, file });
                 continue;
             }
 
@@ -234,10 +323,13 @@ PluginScanner::Summary PluginScanner::scanAll (juce::AudioPluginFormatManager& f
         {
             core::Logs::warning ("scan", "Problem plugin (" + job.format->getName() + ") " + job.file + ": " +
                                              result.getErrorMessage());
-            problems.add ({ job.format->getName(), job.file, result.getErrorMessage(), juce::Time::getCurrentTime() });
+            problems.add ({ job.format->getName(), job.file, result.getErrorMessage(), juce::Time::getCurrentTime(),
+                            pluginFileTime (job.file) });
             ++summary.newProblems;
             continue;
         }
+        if (retried.contains (job.format->getName() + "\n" + job.file))
+            ++summary.fixedProblems;
 
         for (auto* desc : found)
         {
