@@ -293,7 +293,7 @@ juce::String instructionsFor (bool musicTools)
                          "The overview's 'learnedInstruments' are the instruments the user taught Spinus (and the "
                          "sample banks learned for them): prefer them, and call learned_instruments for how to add "
                          "each and load a bank. search_manual answers how a device, command or feature works; "
-                         "reference_style gives the style of the user's reference songs, if they have any. "
+                         "reference_style says what analyzed songs share (name them, as list_analyzed_songs does). "
                          "Check your work with check, and render to measure the loudness of the mix, each section "
                          "and each part."
                    : "Start with song_summary. Edit with run_commands (Spinus commands; command_help gives their "

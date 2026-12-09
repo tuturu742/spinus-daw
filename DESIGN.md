@@ -560,8 +560,8 @@ songs with the same tools): its panel (`ui/TrackCreator`, `SongWriterPanel`, `De
 `lyrics` modules, the methods `ai.v1.song.write`, `.describe`, `.prompt`, `.compose`, `.composer`, `.composeStop`
 and `ai.v1.mix.toward` (`mixplan.toward_references`), the sound helper's `tune` mode, and the parts of
 `session/PartSounds` only it used. What stays from it: the analysis library and the style measurement
-(`spinus_ai.style`, `ai.v1.style.summarize`, §12.7 and §12.12), agents' `reference_style` (it reads a
-`track-creator.json` an older Spinus left in the service's folder; nothing writes it now), and below. An old
+(`spinus_ai.style`, `ai.v1.style.summarize`, §12.7 and §12.12), agents' `reference_style` (now on songs the agent names from the analysis library; an old
+`track-creator.json` is no longer read), and below. An old
 workspace layout naming the `trackCreator` panel opens without it, and the View command's number is kept unused
 (`MainView::unusedCommand`) so saved shortcuts keep theirs.
 
@@ -740,8 +740,10 @@ analyses).
   sent as text. `action` steps (loadKit, loadSamples) are refused: they change a device's sounds outside the
   undo history, so kits and samples are loaded in Spinus.
 - **Looking things up** (AI service, listed with the harness's tools, read-only): `search_manual` (the
-  assistant's manual search) and `reference_style` (track-creator.json in the service's folder, left by an older Spinus: the references'
-  names, never their paths, the summary's plain lines, the user's description and lyrics).
+  assistant's manual search) and `reference_style` (`songs`: at least one song of the analysis library, by
+  name or song key as `song_analysis` takes them; their kept features summed up by `style.summarize`, in plain
+  words, names only; an unknown name is refused with the closest names, a song whose style isn't measured with how
+  to measure it).
 - **Playback for the user:** `play` (bars or a section by its marker, looped by default with the song's loop
   region; song mode) and `stop`. Session state only, no undo step; the loop region and mode stay as `play` set
   them. Sections are the harness's (`ProjectHarness.sections`): "Start" before the first marker when it isn't

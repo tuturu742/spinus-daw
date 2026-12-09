@@ -13,6 +13,9 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
   **Save this sound** moved to **Options › Sound index**, as the **Save a sound...** button: see
   [Save a sound](docs/user/sound-index.md#save-a-sound). Sounds you saved before still load by their names.
   An old workspace layout with the Track creator open still opens, without it.
+- **`reference_style` takes the songs to sum up.** It read the references kept in the Track creator; now an agent
+  names analyzed songs (`songs`: names or song keys, as `list_analyzed_songs` and `spinus --songs` give them) and
+  gets what they share in plain words. A name Spinus doesn't know is answered with the closest ones it has.
 
 - **Agents can tell Spinus where a plugin keeps its preset files.** The Channel Rack's **Preset files** had no
   counterpart for coding agents, so an instrument whose preset folder nobody had chosen had no presets for them.

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import difflib
 import functools
 import hashlib
 import importlib.util
@@ -64,15 +65,27 @@ SEARCH_MANUAL = Tool(
         "required": ["query"],
     },
 )
-# The user's reference songs (track-creator.json in this service's folder, kept from Spinus 0.2 and older): what their
-# style shares, in plain words, with the song the user described.
+# What songs of the analysis library share, in plain words (spinus_ai.style on their kept features).
 REFERENCE_STYLE = Tool(
     "reference_style",
-    "The user's reference songs, if they kept any in Spinus: their names, the style they share in plain words "
-    "(tempo, key, chords, drums, parts, sections, loudness), and the song the user described (and its "
-    "lyrics). Use it when the user asks for a song like their references.",
-    {"type": "object", "properties": {}, "required": []},
+    "What the songs you name share, in plain words: tempo, key, chords, drums, parts, sections, loudness. Name "
+    "songs from the analysis library, as list_analyzed_songs (or spinus --songs) lists them and song_analysis "
+    "takes them: a name or a song key each. Each must have its style measured (the Analyzer's Also measure its "
+    "style, spinus --analyze or analyze_song). Use it when the user asks for a song like some songs they like.",
+    {
+        "type": "object",
+        "properties": {
+            "songs": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "description": "Analyzed songs, by name (without the extension is fine) or song key",
+            }
+        },
+        "required": ["songs"],
+    },
 )
+LIBRARY_VERSION = 1  # song.json's version in the analysis library (AnalysisLibrary::version in Spinus)
 
 
 class RpcError(Exception):
@@ -1304,37 +1317,82 @@ class Service:
             said = "\n\n".join(f"[{s.page}] {s.title}\n{s.text[:1500]}" for s in found)
             return {"text": said or "Nothing found in the manual.", "isError": False, "proposal": None}
         if name == REFERENCE_STYLE.name:
-            return {"text": self.reference_style(), "isError": False, "proposal": None}
+            try:
+                said = await run_blocking(lambda: self.reference_style(arguments.get("songs")))
+            except ValueError as error:
+                return {"text": str(error), "isError": True, "proposal": None}
+            return {"text": said, "isError": False, "proposal": None}
         text, failed = harness.call(name, arguments)
         proposal = None if failed else harness.take_proposal(f"{name}: " + "; ".join(harness.changes))
         return {"text": text, "isError": failed, "proposal": proposal}
 
-    def reference_style(self) -> str:
-        """What Spinus kept of the user's references, for an agent (names only, never paths)."""
-        try:
-            saved = json.loads((self.config / "track-creator.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            saved = {}
-        if not isinstance(saved, dict):
-            saved = {}
-        songs = [Path(str(r.get("path", ""))).stem for r in saved.get("references") or [] if isinstance(r, dict)]
-        summary = saved.get("summary")
-        plain = summary.get("plain") if isinstance(summary, dict) else None
-        lines = [str(line) for line in plain] if isinstance(plain, list) else []
-        if not songs and not lines:
-            return (
-                "The user has no reference songs kept in Spinus. Ask them which songs they like; list_analyzed_songs "
-                "and song_analysis read the songs they analyzed."
+    def analyzed_songs(self) -> list[dict[str, Any]]:
+        """The analysis library's current songs (song.json of this version): [{key, name, features?}]."""
+        found = []
+        for entry in sorted((self.config / "library").glob("*/song.json")):
+            try:
+                song = json.loads(entry.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(song, dict) and song.get("version") == LIBRARY_VERSION:
+                found.append({"key": entry.parent.name, "name": str(song.get("name") or ""),
+                              "features": song.get("features")})  # fmt: skip
+        return found
+
+    def reference_style(self, names: Any) -> str:
+        """What the named songs of the analysis library share, for an agent (names only, never paths). Found as
+        song_analysis finds a song: its key, its name (with or without the extension), or a unique part of it.
+        ValueError says what is wrong in words."""
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError("songs must be a list of song names.")
+        asked = [n.strip() for n in names if n.strip()]
+        if not asked:
+            raise ValueError(
+                "Name at least one analyzed song: list_analyzed_songs (or spinus --songs) lists the songs in the "
+                "analysis library."
             )
-        said = [f"Reference songs: {', '.join(songs) or 'none'}."]
-        said += ["What they share:", *lines] if lines else ["Their style isn't measured."]
-        if description := str(saved.get("description") or "").strip():
-            said.append(f"The song the user described: {description}")
-        if lyrics := str(saved.get("lyrics") or "").strip():
-            said.append(f"Its lyrics:\n{lyrics}")
-        elif saved.get("noVocals"):
-            said.append("The song has no vocals.")
-        return "\n".join(said)
+        if importlib.util.find_spec("numpy") is None:
+            raise ValueError("Summing up a style needs NumPy: install the python-numpy package.")
+        from . import style
+
+        library = self.analyzed_songs()
+
+        def bare(name: str) -> str:
+            return Path(name).stem
+
+        chosen = []
+        for query in asked:
+            q = query.lower()
+            exact = [s for s in library if q in (s["key"].lower(), s["name"].lower(), bare(s["name"]).lower())]
+            matches = exact or [s for s in library if q in s["name"].lower()]
+            if not matches:
+                close = difflib.get_close_matches(query, [bare(s["name"]) for s in library], n=3, cutoff=0.5)
+                hint = f" Did you mean {', '.join(close)}?" if close else ""
+                raise ValueError(
+                    f'No analyzed song is called "{query}".{hint} list_analyzed_songs (or spinus --songs) lists them.'
+                )
+            if len(matches) > 1:
+                raise ValueError(
+                    f'Several analyzed songs match "{query}": {", ".join(s["name"] for s in matches)}. Name one (or '
+                    "give its song key from list_analyzed_songs)."
+                )
+            chosen.append(matches[0])
+        features = []
+        for song in chosen:
+            measured = song["features"]
+            if not isinstance(measured, dict):
+                raise ValueError(
+                    f"{bare(song['name'])}'s style isn't measured: analyze it with its style (the Analyzer's Also "
+                    "measure its style, spinus --analyze or analyze_song)."
+                )
+            if measured.get("version") != style.FEATURES_VERSION:
+                raise ValueError(
+                    f"{bare(song['name'])} was measured by an older Spinus: analyze it again (Analyze anew)."
+                )
+            features.append(measured)
+        summary = style.summarize(features)
+        lines = [str(line) for line in summary.get("plain") or []]
+        return "\n".join([f"Songs: {', '.join(bare(s['name']) for s in chosen)}.", "What they share:", *lines])
 
     async def cancel_job(self, params: dict[str, Any], notify: Notify) -> Any:
         task = self.jobs.get(str(params.get("job", "")))
