@@ -1,4 +1,5 @@
 #include "ManualDemo.h"
+#include "ColourMenu.h"
 
 #include "ChannelRack.h"
 #include "MainView.h"
@@ -35,10 +36,10 @@ void makeManualDemo (MainView& view, Session& session)
     rack->addChannel ("spinus.3x-osc", "Bass");
     const auto& channels = session.getProject().channels;
     const auto lead = channels[0].id, kick = channels[1].id, hat = channels[2].id, bass = channels[3].id;
-    rack->setChannelColour (lead, 0xff4a90e0);
-    rack->setChannelColour (kick, 0xffe0894a);
-    rack->setChannelColour (hat, 0xffd9c34a);
-    rack->setChannelColour (bass, 0xff9a6ae0);
+    rack->setChannelColour (lead, ColourMenu::named ("Blue").getARGB());
+    rack->setChannelColour (kick, ColourMenu::named ("Orange").getARGB());
+    rack->setChannelColour (hat, ColourMenu::named ("Yellow").getARGB());
+    rack->setChannelColour (bass, ColourMenu::named ("Purple").getARGB());
     for (int step : { 0, 4, 8, 12 })
         rack->toggleStep (kick, step);
     for (int step = 2; step < 16; step += 4)
@@ -76,9 +77,9 @@ void makeManualDemo (MainView& view, Session& session)
         playlist->addMarker (0, "Intro");
         playlist->addMarker ((model::Ticks)2 * 3840, "Drop");
         playlist->renameLane (0, "Verse");
-        playlist->setLaneColour (0, 0xff4a90e0);
+        playlist->setLaneColour (0, ColourMenu::named ("Blue").getARGB());
         playlist->renameLane (1, "Drop");
-        playlist->setLaneColour (1, 0xffe0894a);
+        playlist->setLaneColour (1, ColourMenu::named ("Orange").getARGB());
     }
 
     if (auto* mixer = dynamic_cast<Mixer*> (workspace.getPanel ("mixer")))

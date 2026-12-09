@@ -24,6 +24,7 @@ Read `DESIGN.md` before starting any task. It is the source of truth. If your ta
 ## Code style
 
 - C++20, JUCE conventions for classes and naming, `clang-format` config at repo root.
+- Colours: only from the palette (theme roles, `src/ui/Palette.h`, `ColourMenu`), never a literal colour in UI code; see [docs/dev/colours.md](docs/dev/colours.md).
 - Python 3.12, `ruff` + `mypy --strict` for `ai/`.
 - Prefer small, testable units. Headless engine tests over UI tests where possible.
 

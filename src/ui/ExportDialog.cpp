@@ -122,7 +122,7 @@ class Window final : public juce::DocumentWindow
 {
 public:
     Window (ExportDialog* content, juce::Component* owner)
-        : DocumentWindow ("Export audio", juce::Colour (0xff1e2227), DocumentWindow::closeButton)
+        : DocumentWindow ("Export audio", Theme::current().get ("background"), DocumentWindow::closeButton)
     {
         if (owner != nullptr)
             if (auto* lf = dynamic_cast<SpinusLookAndFeel*> (&owner->getLookAndFeel()))

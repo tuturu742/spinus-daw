@@ -254,7 +254,7 @@ std::vector<Manual::Result> Manual::search (const juce::String& query, int maxRe
 //==============================================================================
 ManualWindow::ManualWindow (const juce::File& folder) : manual (folder)
 {
-    search.setTextToShowWhenEmpty ("Search the manual", juce::Colours::grey);
+    search.setTextToShowWhenEmpty ("Search the manual", Theme::of (*this).get ("textDim"));
     search.setHelpText ("Type words to find them in every page of the manual (no AI needed)");
     search.onTextChange = [this] { setSearchText (search.getText()); };
     search.onEscapeKey = [this] { search.clear(); };
@@ -493,7 +493,7 @@ class Window final : public juce::DocumentWindow
 {
 public:
     Window (ManualWindow* content, juce::Component* owner)
-        : DocumentWindow ("Spinus manual", juce::Colour (0xff1e2227), DocumentWindow::allButtons)
+        : DocumentWindow ("Spinus manual", Theme::current().get ("background"), DocumentWindow::allButtons)
     {
         if (owner != nullptr)
             if (auto* lf = dynamic_cast<SpinusLookAndFeel*> (&owner->getLookAndFeel()))

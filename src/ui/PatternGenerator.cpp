@@ -1,4 +1,5 @@
 #include "PatternGenerator.h"
+#include "Theme.h"
 
 #include "dsp/drums/DrumMachineProcessor.h"
 #include "model/StockDevices.h"
@@ -275,7 +276,8 @@ class GenerateDialog final : public juce::Component
 public:
     GenerateDialog (PatternGenerator& g, Session& s) : generator (g), session (s)
     {
-        prompt.setTextToShowWhenEmpty ("e.g. a funky bass line for these drums, 2 bars", juce::Colours::grey);
+        prompt.setTextToShowWhenEmpty ("e.g. a funky bass line for these drums, 2 bars",
+                                       Theme::of (*this).get ("textDim"));
         prompt.setMultiLine (true, true);
         prompt.setReturnKeyStartsNewLine (false);
         prompt.onReturnKey = [this] { submit (false); };
@@ -336,7 +338,7 @@ public:
         addAndMakeVisible (write);
         addAndMakeVisible (change);
 
-        error.setColour (juce::Label::textColourId, juce::Colours::orange);
+        error.setColour (juce::Label::textColourId, Theme::of (*this).get ("dangerText"));
         addAndMakeVisible (error);
         updateButtons();
         setSize (480, 330);

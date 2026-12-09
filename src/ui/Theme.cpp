@@ -1,23 +1,30 @@
 #include "Theme.h"
 
+#include "Palette.h"
+
 namespace spinus::ui
 {
 
 namespace
 {
-// Role, dark, light.
+// Role, dark, light. docs/dev/colours.md says when to use each.
 const std::tuple<const char*, juce::uint32, juce::uint32> builtIn[] = {
-    { "background", 0xff1e2227, 0xffeceef1 },  // main window behind the panels
-    { "panel", 0xff2a2f36, 0xfff8f9fa },       // panel content
-    { "panelHeader", 0xff343a42, 0xffdde1e6 }, // panel title bars, top bar
-    { "border", 0xff14171b, 0xffb8bec6 },      // separators and outlines
-    { "text", 0xffe6e9ec, 0xff1d2125 },        // normal text
-    { "textDim", 0xff9aa3ad, 0xff5d6670 },     // secondary text
-    { "accent", 0xffe8c547, 0xffc79a00 },      // the Spinus yellow: selection, active state
-    { "accentAlt", 0xff5c8dd6, 0xff2f6bc4 },   // second highlight (e.g. patterns)
-    { "danger", 0xffe05252, 0xffc62828 },      // errors, record
-    { "frozen", 0xff7cc6e6, 0xff1f7fa8 },      // frozen channels and inserts (Freeze)
-    { "hintBar", 0xff16191d, 0xffd3d8de },     // the bottom hint bar
+    { "background", 0xff1e2227, 0xffeceef1 },    // main window behind the panels, windows, editors
+    { "panel", 0xff2a2f36, 0xfff8f9fa },         // panel content
+    { "panelHeader", 0xff343a42, 0xffdde1e6 },   // panel title bars, top bar, buttons, menus
+    { "border", 0xff14171b, 0xffb8bec6 },        // separators, outlines, grid lines
+    { "text", 0xffe6e9ec, 0xff1d2125 },          // normal text, the playhead, selected outlines
+    { "textDim", 0xff9da6b0, 0xff525b65 },       // secondary text, placeholders, muted lights
+    { "accent", 0xffe8c547, 0xffc79a00 },        // the Spinus yellow: selection, active state, solo
+    { "accentAlt", 0xff5c8dd6, 0xff2f6bc4 },     // second highlight (e.g. patterns, the selected channel)
+    { "danger", 0xffe05252, 0xffc62828 },        // errors, record, clipping (fills, icons, lights)
+    { "dangerText", 0xfff58585, 0xffb71c1c },    // error text (danger is too dark for text on panels)
+    { "dangerSurface", 0xff5a2a2a, 0xfff6d4d4 }, // behind danger text: an armed record button
+    { "warning", 0xffe0894a, 0xffb85c12 },       // warnings, gain reduction, sidechain routes
+    { "success", 0xff6ccf6a, 0xff2e8b3a },       // meters, "on" lights (a channel, track or effect that plays)
+    { "automation", 0xff9a7ad6, 0xff7a58c2 },    // automation clips and curves
+    { "frozen", 0xff7cc6e6, 0xff1f7fa8 },        // frozen channels and inserts (Freeze)
+    { "hintBar", 0xff16191d, 0xffd3d8de },       // the bottom hint bar
 };
 } // namespace
 
@@ -92,6 +99,20 @@ juce::var Theme::toJson() const
     return juce::var (o);
 }
 
+const Theme& Theme::of (const juce::Component& c)
+{
+    static const Theme fallback = dark();
+    auto* lf = dynamic_cast<SpinusLookAndFeel*> (&c.getLookAndFeel());
+    return lf != nullptr ? lf->getTheme() : fallback;
+}
+
+const Theme& Theme::current()
+{
+    static const Theme fallback = dark();
+    auto* lf = dynamic_cast<SpinusLookAndFeel*> (&juce::LookAndFeel::getDefaultLookAndFeel());
+    return lf != nullptr ? lf->getTheme() : fallback;
+}
+
 juce::Colour Theme::get (const juce::String& role) const
 {
     auto it = colours.find (role);
@@ -112,9 +133,13 @@ void Theme::applyTo (juce::LookAndFeel_V4& lf) const
     lf.setColour (juce::TextButton::buttonColourId, header);
     lf.setColour (juce::TextButton::buttonOnColourId, accent);
     lf.setColour (juce::TextButton::textColourOffId, text);
-    lf.setColour (juce::TextButton::textColourOnId, bg);
+    lf.setColour (juce::TextButton::textColourOnId, palette::textOn (accent));
     lf.setColour (juce::TooltipWindow::backgroundColourId, header);
     lf.setColour (juce::TooltipWindow::textColourId, text);
+    // Menu items are in the accent where it reads on the menu (the dark theme), else in text; the item under the
+    // mouse is drawn on textDim, where dark text reads (light text did not).
+    lf.setColour (juce::PopupMenu::textColourId, palette::contrast (accent, header) >= 4.5f ? accent : text);
+    lf.setColour (juce::PopupMenu::highlightedTextColourId, bg);
 }
 
 //==============================================================================

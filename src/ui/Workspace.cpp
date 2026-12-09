@@ -12,12 +12,7 @@ namespace
 {
 constexpr int headerHeight = 24;
 
-juce::Colour themed (const juce::Component& c, const char* role, juce::Colour fallback)
-{
-    if (auto* lf = dynamic_cast<SpinusLookAndFeel*> (&c.getLookAndFeel()))
-        return lf->getTheme().get (role);
-    return fallback;
-}
+juce::Colour themed (const juce::Component& c, const char* role) { return Theme::of (c).get (role); }
 } // namespace
 
 //==============================================================================
@@ -63,18 +58,17 @@ public:
 
     void paint (juce::Graphics& g) override
     {
-        g.fillAll (themed (*this, "panel", juce::Colours::darkgrey));
+        g.fillAll (themed (*this, "panel"));
         auto header = getLocalBounds().removeFromTop (headerHeight);
         const bool front = workspace.getFrontPanelId() == panel.getPanelId();
-        g.setColour (themed (*this, "panelHeader", juce::Colours::grey));
+        g.setColour (themed (*this, "panelHeader"));
         g.fillRect (header);
-        g.setColour (front ? themed (*this, "accent", juce::Colours::yellow)
-                           : themed (*this, "border", juce::Colours::black));
+        g.setColour (front ? themed (*this, "accent") : themed (*this, "border"));
         g.fillRect (header.removeFromBottom (front ? 2 : 1));
-        g.setColour (themed (*this, "text", juce::Colours::white));
+        g.setColour (themed (*this, "text"));
         g.setFont (juce::FontOptions (14.0f, juce::Font::bold));
         g.drawText (panel.getPanelTitle(), header.withTrimmedLeft (8), juce::Justification::centredLeft);
-        g.setColour (themed (*this, "border", juce::Colours::black));
+        g.setColour (themed (*this, "border"));
         g.drawRect (getLocalBounds());
     }
 
@@ -167,9 +161,8 @@ class Workspace::DetachedWindow : public juce::DocumentWindow
 {
 public:
     DetachedWindow (Workspace& w, Panel& p, juce::Rectangle<int> size)
-        : DocumentWindow (p.getPanelTitle(), themed (w, "background", juce::Colours::black),
-                          DocumentWindow::closeButton),
-          workspace (w), panel (p)
+        : DocumentWindow (p.getPanelTitle(), themed (w, "background"), DocumentWindow::closeButton), workspace (w),
+          panel (p)
     {
         // A window of its own is not inside the main view: it needs the Spinus look (colours, knobs) itself.
         setLookAndFeel (&w.getLookAndFeel());
@@ -426,6 +419,6 @@ juce::String Workspace::getFrontPanelId() const
     return {};
 }
 
-void Workspace::paint (juce::Graphics& g) { g.fillAll (themed (*this, "background", juce::Colours::black)); }
+void Workspace::paint (juce::Graphics& g) { g.fillAll (themed (*this, "background")); }
 
 } // namespace spinus::ui

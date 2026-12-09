@@ -7,7 +7,7 @@
 namespace spinus::ui
 {
 
-/** The colours of the Spinus UI. Every colour comes from a theme, so themes are
+/** The colours of the Spinus UI by role (docs/dev/colours.md). Every colour comes from a theme, so themes are
     user-editable JSON files:
 
         { "name": "Dark", "colours": { "background": "#ff1e2227", "accent": "#ffe8c547", ... } }
@@ -26,6 +26,11 @@ public:
     /** Parses a theme file. Unknown roles and malformed colours are reported in `errors` and ignored. */
     static Theme fromJson (const juce::var&, juce::StringArray& errors);
     juce::var toJson() const;
+
+    /** The theme the component draws with: its SpinusLookAndFeel's, or the dark theme. */
+    static const Theme& of (const juce::Component&);
+    /** The default look's theme (for a window being made, before it has a look): or the dark theme. */
+    static const Theme& current();
 
     juce::String getName() const { return name; }
     juce::Colour get (const juce::String& role) const;

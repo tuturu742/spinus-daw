@@ -60,13 +60,12 @@ void TempoControl::commit (double bpm, bool continuing)
 
 void TempoControl::paint (juce::Graphics& g)
 {
-    auto* lf = dynamic_cast<SpinusLookAndFeel*> (&getLookAndFeel());
-    g.setColour (lf != nullptr ? lf->getTheme().get ("background") : juce::Colours::black);
+    g.setColour (Theme::of (*this).get ("background"));
     g.fillRoundedRectangle (getLocalBounds().toFloat(), 3.0f);
-    g.setColour (lf != nullptr ? lf->getTheme().get (dragging ? "accent" : "text") : juce::Colours::white);
+    g.setColour (Theme::of (*this).get (dragging ? "accent" : "text"));
     g.setFont (juce::FontOptions (16.0f, juce::Font::bold));
     g.drawText (juce::String (shown, 2), getLocalBounds().withTrimmedRight (34), juce::Justification::centredRight);
-    g.setColour (lf != nullptr ? lf->getTheme().get ("textDim") : juce::Colours::grey);
+    g.setColour (Theme::of (*this).get ("textDim"));
     g.setFont (juce::FontOptions (11.0f));
     g.drawText ("BPM", getLocalBounds().removeFromRight (30), juce::Justification::centredLeft);
 }

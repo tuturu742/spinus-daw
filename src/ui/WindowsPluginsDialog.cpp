@@ -719,7 +719,7 @@ class Window final : public juce::DocumentWindow
 {
 public:
     Window (WindowsPluginsDialog* dialog, juce::Component* owner)
-        : DocumentWindow ("Windows plugins", juce::Colour (0xff1e2227), DocumentWindow::closeButton)
+        : DocumentWindow ("Windows plugins", Theme::current().get ("background"), DocumentWindow::closeButton)
     {
         if (owner != nullptr)
             if (auto* lf = dynamic_cast<SpinusLookAndFeel*> (&owner->getLookAndFeel()))

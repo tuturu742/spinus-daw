@@ -1,4 +1,5 @@
 #include "SpinusTune.h"
+#include "Palette.h"
 
 #include "Shortcuts.h"
 #include "Theme.h"
@@ -646,12 +647,12 @@ void SpinusTuneEditor::paint (juce::Graphics& g)
         const bool black = juce::String ("01010010101").substring (pitch % 12, pitch % 12 + 1) == "1";
         g.setColour (black ? theme.get ("background") : theme.get ("panel"));
         g.fillRect (juce::Rectangle<float> ((float)grid.getX(), y, (float)grid.getWidth(), rowHeight));
-        g.setColour (black ? juce::Colour (0xff1a1a1a) : juce::Colour (0xffe8e8e8));
+        g.setColour (juce::Colour (black ? palette::keys::black : palette::keys::white));
         g.fillRect (
             juce::Rectangle<float> ((float)keyboard.getX(), y, (float)keyboard.getWidth() - 1.0f, rowHeight - 1.0f));
         if (pitch % 12 == 0)
         {
-            g.setColour (juce::Colours::black);
+            g.setColour (juce::Colour (palette::ink));
             g.setFont (juce::FontOptions (10.0f));
             g.drawText (noteName (pitch), keyboard.withY ((int)y).withHeight ((int)rowHeight).reduced (3, 0),
                         juce::Justification::centredRight);
@@ -891,7 +892,7 @@ bool SpinusTuneEditor::keyPressed (const juce::KeyPress& key)
 
 //==============================================================================
 SpinusTuneWindow::SpinusTuneWindow (Session& session, model::ClipId clip, ai::AiService* service)
-    : juce::DocumentWindow ("Spinus Tune", juce::Colours::black, juce::DocumentWindow::allButtons)
+    : juce::DocumentWindow ("Spinus Tune", Theme::current().get ("background"), juce::DocumentWindow::allButtons)
 {
     auto content = std::make_unique<SpinusTuneEditor> (session, clip, service);
     editor = content.get();

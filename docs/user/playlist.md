@@ -22,7 +22,7 @@ any pattern can go on any track. Switch to **song mode** (the PAT/SONG button, o
 | Move with the keys | **Shift+Left** / **Shift+Right** move the selected clips a grid step, **Shift+Up** / **Shift+Down** a track up or down. Each press is one undo step. |
 | Open a clip | Double-click it: an audio clip opens in [Spinus Tune](spinus-tune.md); an automation clip opens in the [Automation editor](#the-automation-editor). |
 | Mute a track | Click the light next to its name. |
-| Solo a track | **Ctrl+click** the light (or right-click the track › **Solo**): only soloed tracks play, the others' lights turn grey and the soloed one's turns amber. Solo more tracks to hear them together; Ctrl+click again to unsolo. Soloing a group plays everything in it. The song exports as you hear it. |
+| Solo a track | **Ctrl+click** the light (or right-click the track › **Solo**): only soloed tracks play, the others' lights turn grey and the soloed one's turns yellow, like the Mixer's solo buttons. Solo more tracks to hear them together; Ctrl+click again to unsolo. Soloing a group plays everything in it. The song exports as you hear it. |
 | Move a track up or down | Drag it by its name, or right-click it › **Move up** / **Move down**. Its clips go with it, and a group moves with the tracks in it. |
 | Rename, colour or delete a track | Right-click its name. The track's name is drawn on its colour, and the track itself is faintly tinted with it. Deleting a track also removes its clips. |
 | Group tracks | Right-click a track › **Group with the track above** (see [Track groups](#track-groups)). |

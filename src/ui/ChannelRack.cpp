@@ -131,7 +131,7 @@ public:
 
         // Mute light.
         const auto light = juce::Rectangle<float> (8.0f, (float)rowHeight / 2.0f - 5.0f, 10.0f, 10.0f);
-        g.setColour (muted ? theme.get ("textDim").withAlpha (0.3f) : juce::Colour (0xff6ccf6a));
+        g.setColour (muted ? theme.get ("textDim").withAlpha (0.3f) : theme.get ("success"));
         g.fillEllipse (light);
 
         // Name, in the channel's colour; the selected channel (edited in the Piano Roll) is outlined.
@@ -166,7 +166,7 @@ public:
 
         // An instrument in a separate process that stopped, or one that could not be loaded: its name in red.
         const bool missing = rack.isInstrumentMissing (id);
-        g.setColour (rack.isInstrumentStopped (id) || missing ? theme.get ("danger")
+        g.setColour (rack.isInstrumentStopped (id) || missing ? theme.get ("dangerText")
                      : muted                                  ? ColourMenu::textOn (nameFill).withAlpha (0.5f)
                                                               : ColourMenu::textOn (nameFill));
         g.setFont (juce::FontOptions (13.0f));

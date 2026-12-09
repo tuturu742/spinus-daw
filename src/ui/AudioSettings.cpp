@@ -1,4 +1,5 @@
 #include "AudioSettings.h"
+#include "Palette.h"
 
 #include "Theme.h"
 #include "engine/AudioSetup.h"
@@ -384,17 +385,17 @@ void AudioSettings::timerCallback()
 
 void AudioSettings::paint (juce::Graphics& g)
 {
-    auto* lf = dynamic_cast<SpinusLookAndFeel*> (&getLookAndFeel());
-    g.fillAll (lf != nullptr ? lf->getTheme().get ("panel") : juce::Colours::darkgrey);
+    const auto& theme = Theme::of (*this);
+    g.fillAll (theme.get ("panel"));
 
     // The chosen input's level: is the microphone heard?
     if (channelBox.isVisible() && ! meterArea.isEmpty())
     {
-        g.setColour (juce::Colours::black.withAlpha (0.3f));
+        g.setColour (palette::shade (0.3f));
         g.fillRoundedRectangle (meterArea.toFloat(), 3.0f);
         const auto db = juce::Decibels::gainToDecibels (shownLevel, -60.0f);
         const auto fill = juce::jlimit (0.0f, 1.0f, (db + 60.0f) / 60.0f);
-        g.setColour (db > -3.0f ? juce::Colour (0xffd65c5c) : juce::Colour (0xff6ccf6a));
+        g.setColour (theme.get (db > -3.0f ? "danger" : "success"));
         g.fillRoundedRectangle (meterArea.toFloat().withWidth ((float)meterArea.getWidth() * fill), 3.0f);
     }
 }

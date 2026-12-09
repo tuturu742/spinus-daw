@@ -116,7 +116,7 @@ void DynamicsEditorBase::drawReductionMeter (juce::Graphics& g, juce::Rectangle<
     g.fillRoundedRectangle (area, 3.0f);
     const auto inner = area.reduced (3.0f);
     const auto depth = juce::jlimit (0.0f, 1.0f, -reductionDb / rangeDb);
-    g.setColour (juce::Colour (0xffe8913a)); // the Mixer's gain-reduction orange
+    g.setColour (look::warning); // the Mixer's gain-reduction orange
     g.fillRect (inner.withHeight (inner.getHeight() * depth));
     g.setColour (look::dim);
     g.setFont (juce::FontOptions (10.0f));
@@ -240,7 +240,7 @@ void CompressorEditor::paint (juce::Graphics& g)
     // Gain reduction over the last seconds (growing down from the top) and now.
     g.setColour (look::background.withAlpha (0.6f));
     g.fillRect (historyArea);
-    drawHistory (g, historyArea, reduction, -reductionRangeDb, juce::Colour (0xffe8913a), true);
+    drawHistory (g, historyArea, reduction, -reductionRangeDb, look::warning, true);
     g.setColour (look::dim);
     g.drawText ("gain reduction, last 5 s", historyArea.reduced (4.0f), juce::Justification::bottomLeft);
     drawReductionMeter (g, meter, shownReduction, reductionRangeDb);
@@ -283,7 +283,7 @@ void LimiterEditor::paint (juce::Graphics& g)
 
     g.setColour (look::background.withAlpha (0.6f));
     g.fillRect (area);
-    drawHistory (g, area, reduction, -reductionRangeDb, juce::Colour (0xffe8913a), true);
+    drawHistory (g, area, reduction, -reductionRangeDb, look::warning, true);
     g.setColour (look::dim);
     g.setFont (juce::FontOptions (10.0f));
     g.drawText ("gain reduction, last 5 s", area.reduced (4.0f), juce::Justification::bottomLeft);

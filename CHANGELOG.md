@@ -5,6 +5,15 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Easier-to-read colours.** Spinus now has one colour palette, and a few places that didn't follow it do now.
+  Text you could barely read is clearer: a clip's name on a dark colour (Slate, Indigo) is light instead of
+  black, and a track's or channel's name on a light colour (Yellow, Lime, Cyan) is dark instead of white; the
+  menu item under the mouse, the current step in History and the Browser's plugin-format badges have readable
+  text; error text ("Missing: ...", "Stopped: ...") and the record button when armed are a lighter red; the
+  grey hint text in empty boxes ("Search") and other secondary text are a touch brighter. Colours that meant the
+  same thing but differed slightly are now the same: a soloed Playlist track's light is the yellow of the
+  Mixer's Solo, the top bar's armed record button looks like an audio track's, and an error in the pattern
+  generator is red instead of orange. Your own channel, pattern and track colours are unchanged.
 - **Removed: the Track creator.** The experimental Track creator (View › Track creator: reference songs, a
   description, sounds for each part and a written song) is gone, with its AI writer and its parts of the AI
   service. Coding agents connected to Spinus now write songs far better than it did, with the same tools, so it

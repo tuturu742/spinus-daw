@@ -1,4 +1,5 @@
 #include "PluginWindow.h"
+#include "Theme.h"
 #include "Shortcuts.h"
 
 #include "WindowStacking.h"
@@ -69,7 +70,8 @@ private:
 
 //==============================================================================
 PluginWindow::PluginWindow (te::Plugin& p, const juce::String& title, juce::Component* owner)
-    : juce::DocumentWindow (title, juce::Colours::black, juce::DocumentWindow::closeButton, false), plugin (p)
+    : juce::DocumentWindow (title, Theme::current().get ("background"), juce::DocumentWindow::closeButton, false),
+      plugin (p)
 {
     setUsingNativeTitleBar (true);
 

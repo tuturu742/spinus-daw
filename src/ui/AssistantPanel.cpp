@@ -244,7 +244,7 @@ AssistantPanel::AssistantPanel (Session& s, ai::AiService& a) : session (s), ser
     addAndMakeVisible (status);
     input.setMultiLine (true, true);
     input.setReturnKeyStartsNewLine (false);
-    input.setTextToShowWhenEmpty ("Ask the assistant...", juce::Colours::grey);
+    input.setTextToShowWhenEmpty ("Ask the assistant...", Theme::of (*this).get ("textDim"));
     input.onReturnKey = [this] { sendButton.triggerClick(); };
     addAndMakeVisible (input);
     sendButton.onClick = [this]
