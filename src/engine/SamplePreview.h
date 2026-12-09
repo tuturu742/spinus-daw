@@ -17,7 +17,7 @@ namespace spinus::engine
     never touching the input, which may share the output's memory). Sounds are handed to the audio
     thread through an atomic pointer and handed back through a lock-free FIFO, to be freed on the
     message thread (docs/dev/realtime-checklist.md). One engine has one: a second SamplePreview on the
-    same engine stays silent. A live instrument (LiveInstrument: Save this sound's window) is added to the
+    same engine stays silent. A live instrument (LiveInstrument: Save a sound's window) is added to the
     output too, while one is set.
 */
 class SamplePreview final : private juce::Timer

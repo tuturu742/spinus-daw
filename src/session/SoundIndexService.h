@@ -11,7 +11,7 @@ namespace spinus
 
 /** The sound index for all of Spinus (Session::getSoundIndex()): where it is kept, which plugins it measures,
     and its updates, one at a time in the background. Options › Sound index shows and edits it, the Browser's
-    Refresh sound index measures one instrument or some samples again, and the Track creator reads it.
+    Refresh sound index measures one instrument or some samples again, and agents read it (find_sounds).
 
     Spinus's own instruments and the downloaded ones are always measured; the user's other plugins only when
     ticked (`plugins.json` beside the index: `{include: [keys]}`), so an update loads none of them unasked.
@@ -50,6 +50,10 @@ public:
     /** One instrument measured again from the start (ticked first when it is one of the user's plugins). False
         when it is not an instrument Spinus could measure. */
     bool refreshInstrument (const juce::String& key);
+    /** What is new of one instrument measured (the sounds the user just saved, Save a sound), leaving what was
+        measured before as it is (ticked first when it is one of the user's plugins, so the next update keeps it).
+        False when it is not an instrument Spinus could measure. */
+    bool measureNewSounds (const juce::String& key);
     /** These sample files, and those in these folders, measured again. */
     void refreshSamples (const juce::Array<juce::File>& filesOrFolders);
     /** Measured again at the next update: one instrument, or (empty key) every silent or failed one. Returns how

@@ -8,7 +8,7 @@
 namespace spinus
 {
 
-/*  A song made ready for the analysis steps (the Analyzer, the Track creator): decoded to a stereo 32-bit
+/*  A song made ready for the analysis steps (the Analyzer, SongAnalyzer): decoded to a stereo 32-bit
     float WAV file that the AI service reads, named by the song's contents so that it is decoded once.
     Any thread (the panels decode on a thread of their own). */
 

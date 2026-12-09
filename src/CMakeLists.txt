@@ -279,7 +279,6 @@ add_library (spinus_core STATIC
     session/SoundRender.h
     session/PartSounds.cpp
     session/PartSounds.h
-    session/SongWriter.cpp
     session/EffectProfiles.cpp
     session/EffectProfiles.h
     session/InstrumentBanks.cpp
@@ -307,7 +306,6 @@ add_library (spinus_core STATIC
     session/InstrumentTeaching.h
     session/UserRoles.cpp
     session/UserRoles.h
-    session/SongWriter.h
     session/InstrumentPresets.cpp
     session/PresetPreviews.cpp
     session/PluginPresets.cpp
@@ -331,26 +329,18 @@ add_library (spinus_core STATIC
     ui/AiSettingsDialog.cpp
     ui/AiSettingsDialog.h
     ui/Analyzer.cpp
-    ui/TrackCreator.cpp
-    ui/DescribeSongPanel.cpp
-    ui/DescribeSongPanel.h
-    ui/PartSoundsPanel.cpp
     ui/LearnEffectWindow.cpp
     ui/LearnEffectWindow.h
     ui/LearnInstrumentWindow.cpp
     ui/LearnInstrumentWindow.h
     ui/SaveSoundWindow.cpp
     ui/SaveSoundWindow.h
-    ui/PartSoundsPanel.h
-    ui/SongWriterPanel.cpp
-    ui/SongWriterPanel.h
     ui/AnalysisLibraryView.cpp
     ui/AnalysisLibraryView.h
     ui/SoundIndexView.cpp
     ui/SoundIndexView.h
     ui/SoundIndexWindow.cpp
     ui/SoundIndexWindow.h
-    ui/TrackCreator.h
     ui/AudioTracks.cpp
     ui/AudioTracks.h
     ui/AutomationEditor.cpp

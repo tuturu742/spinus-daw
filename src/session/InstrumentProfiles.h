@@ -13,8 +13,8 @@ namespace spinus
 
 /** The keys an instrument (in one of its modes) plays as notes. Many sampled instruments use other keys as
     switches (a low C changes a guitar to palm mutes) or for other jobs (a strummer's chord keys), so a note that
-    lands on one changes the instrument instead of playing it. The Track creator moves every note it plays on such
-    an instrument onto these keys (fit): Listen, Play in Save this sound, the sounds added and the written song. */
+    lands on one changes the instrument instead of playing it. Spinus moves every note it plays on such an
+    instrument onto these keys (fit): the sound index's test notes, Play in Save a sound, agents' parts. */
 struct PlayableKeys
 {
     std::bitset<128> keys;

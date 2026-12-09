@@ -10,7 +10,7 @@ class Session;
 
 /** A plugin's presets for coding agents and scripts (device.loadPreset on a plugin, spinus --presets, the live
     interface's list_presets): the ones InstrumentPresets finds (its programs, the presets a CLAP plugin lists,
-    Surge XT's patches, OB-Xf's and Odin 2's) and the sounds the user saved for it with Save this sound. Found on a
+    Surge XT's patches, OB-Xf's and Odin 2's) and the sounds the user saved for it with Save a sound. Found on a
     copy of the plugin made for it, out of the project, so the one playing does not change. Message thread. */
 namespace pluginPresets
 {

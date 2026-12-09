@@ -6,7 +6,7 @@
 #include <functional>
 #include <vector>
 
-/** How a sound sounds, in a few plain numbers, for the Track creator's sound index (session/SoundIndex):
+/** How a sound sounds, in a few plain numbers, for the sound index (session/SoundIndex):
     measured on an instrument preset playing test notes, or on a sample file. The same measurements can be
     made of a reference song's stems, so a part of the style summary can be matched with the closest sound
     the user owns.

@@ -10,9 +10,9 @@ namespace spinus
 /** The roles the user gave the sound bank's instruments and sounds ("this plugin's default sound is a rhythm
     guitar"), by the sound index's instrument key and a preset's id (empty: the instrument as a whole). Kept
     beside the index's folder (`sound-roles.json` next to it), which nothing of the index writes or deletes, so they
-    survive a new scan and deleting the index; the Track creator's choosing (parts::choose), its parts from an
-   instrument and its notes use them before any role guessed from a name or a sound. Roles are the song's
-   (parts::songRoles()). Plain data: any thread but the audio thread, one at a time. */
+    survive a new scan and deleting the index; the Sound index window and agents (find_sounds) use them before any
+   role guessed from a name or a sound. Roles are parts::songRoles(). Plain data: any thread but the audio thread, one
+   at a time. */
 class UserRoles
 {
 public:

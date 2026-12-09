@@ -18,9 +18,8 @@ connection you chose. Untick **Turn on AI features** at any time: the AI part st
 work exactly as before.
 
 **Show experimental features** (below the connections) shows features that are still being worked on and
-may change, be slow or not work well. For now that is the [Analyzer](analyzer.md) and the
-[Track creator](track-creator.md). It is off at first; tick it and **View › Analyzer (experimental)** and
-**View › Track creator (experimental)** appear at once, untick it and they close. Spinus remembers the
+may change, be slow or not work well. For now that is the [Analyzer](analyzer.md). It is off at first; tick it and
+**View › Analyzer (experimental)** appears at once, untick it and it closes. Spinus remembers the
 choice.
 
 **Wait for an answer** (just above it) is how long Spinus waits when the AI service says nothing: 3 minutes at
@@ -74,7 +73,7 @@ Click **Add...**, choose a provider, and **Save and test**. You can add several 
 
 **The context is set for you.** Spinus talks to Ollama through Ollama's own API and tells it how much of
 the conversation to keep for each request (at least 16k tokens, more as a conversation grows, up to what
-the model allows), so long conversations and the Track creator's AI writer aren't cut off at Ollama's
+the model allows), so long conversations and long tool results aren't cut off at Ollama's
 default. Nothing needs changing in Ollama's settings. Other local servers (llama.cpp, LM Studio) are
 asked through the OpenAI-compatible API; set their context length in the server itself.
 
@@ -145,8 +144,8 @@ of your next questions.
 
 ## Changing the song
 
-To change your song, the assistant uses Spinus's music tools, the same ones the
-[Track creator's AI writer](track-creator.md) composes with, working on your open project:
+To change your song, the assistant uses Spinus's music tools, the same ones
+[coding agents](agents.md) use, working on your open project:
 
 - **Reading it:** the song's sections (from the Playlist's markers), each part's notes, and each sound's
   settings with the values they show.

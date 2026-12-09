@@ -37,7 +37,7 @@ struct SoundSource
     bool hostLibraries = false; // in the Flatpak: runs with the computer's own libraries
 };
 
-/** Sounds the user set up in a plugin's own window and saved (the Track creator's Save this sound): a plugin
+/** Sounds the user set up in a plugin's own window and saved (Options › Sound index › Save a sound): a plugin
     that is silent until a kit or a patch is chosen in its window can be used then, and any other sound the
     user made too. Each is the plugin's state, kept as a file beside the sound index (`<index folder>/../
     saved-sounds/`: `sounds.json` {version, sounds: [{id, instrument, name, version, saved}]} and `<id>.state`),
@@ -86,8 +86,8 @@ private:
     (Windows plugins through Wine among them). */
 std::vector<SoundSource> findSoundSources (const plugins::DeviceList&);
 
-/** The sound index (Track creator, milestone 2): how the sounds this computer has sound, so the closest one
-    the user owns can be chosen for each part of a reference song. Built on this computer from its own
+/** The sound index: how the sounds this computer has sound, so the user, the Analyzer and agents (find_sounds)
+    can choose among the sounds the user owns. Built on this computer from its own
     instruments and samples; nothing is shipped or sent anywhere.
 
     Kept in `<plugin list folder>/ai/sounds/` (the settings folder; the Flatpak's own, since what it can load

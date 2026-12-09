@@ -1520,7 +1520,7 @@ TEST_CASE ("Agents read analyzed songs: what was measured, the exact notes only 
     CHECK_FALSE ((bool)result["isError"]);
     CHECK (result["content"][0]["text"].toString().startsWith ("No songs are analyzed yet"));
 
-    // One song in the library, as the Analyzer and the Track creator keep it.
+    // One song in the library, as the Analyzer keeps it.
     const auto aiFolder = f.folder.root.getChildFile ("ai");
     auto library = AnalysisLibrary::inAiFolder (aiFolder);
     const juce::String digest = "0123456789abcdef0123456789abcdef";

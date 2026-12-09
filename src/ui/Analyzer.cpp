@@ -255,8 +255,9 @@ Analyzer::Analyzer (Session& s, ai::AiService* a) : Panel ("analyzer", "Analyzer
     continueButton.onClick = [this] { continueFromEarlier(); };
     anewButton.setTooltip ("Analyze the song again from the start");
     anewButton.onClick = [this] { analyzeAnew(); };
-    libraryButton.setTooltip ("The songs Spinus has analyzed (here and in the Track creator), the space they take, "
-                              "and deleting them");
+    libraryButton.setTooltip (
+        "The songs Spinus has analyzed (here, with spinus --analyze or for agents), the space they take, "
+        "and deleting them");
     libraryButton.onClick = [this] { showLibrary(); };
     fullDataToggle.setTooltip (
         "Lets coding agents connected through MCP read the exact notes and drum hits of the songs "
@@ -264,7 +265,7 @@ Analyzer::Analyzer (Session& s, ai::AiService* a) : Panel ("analyzer", "Analyzer
     fullDataToggle.onClick = [this] { setFullData (fullDataToggle.getToggleState()); };
     styleToggle.setToggleState (true, juce::dontSendNotification);
     styleToggle.setTooltip ("After separating, measure the song's sections, chords per bar, drum groove, loudness and "
-                            "each part's range, for the Track creator and coding agents. It is measured on 6 stems: "
+                            "each part's range, for coding agents. It is measured on 6 stems: "
                             "with another choice, the song is split into 6 stems as well");
     styleToggle.onClick = [this] { setMeasuresStyle (styleToggle.getToggleState()); };
 
@@ -1052,7 +1053,7 @@ bool Analyzer::separate (int count)
     const auto model = separationModel (count);
     stemCount.setSelectedId (count, juce::dontSendNotification); // what the window then says it needs
     resume = [this] { separate (stemCount.getSelectedId()); };
-    // Separated with this model before (here or in the Track creator): those stems, kept in the library.
+    // Separated with this model before (here, or for an agent): those stems, kept in the library.
     if (earlier.isObject() && ! getLibrary().findStems (songDigest, model).empty())
     {
         useKeptStems (model,
@@ -1084,7 +1085,7 @@ bool Analyzer::separate (int count)
                         showStems (model);
                         const juce::String doneText = "Separated. Choose what to do with each stem below, then "
                                                       "click Add to the project.";
-                        // Kept in the library as FLAC, for the next time and the Track creator: in the background,
+                        // Kept in the library as FLAC, for the next time and for agents: in the background,
                         // or first when the style is measured next (it uses the kept stems).
                         if (getLibrary().isAvailable() && songDigest.isNotEmpty())
                         {
@@ -2579,7 +2580,6 @@ bool Analyzer::addNotesToProject()
         for (const auto channel : channels["drums"])
         {
             parts::Choice kit;
-            kit.kind = parts::Choice::Kind::kit;
             kit.source.name = drumKit->name;
             kit.preset = drumKit->kitSound;
             kit.name = drumKit->kitName;

@@ -157,7 +157,7 @@ The Analyzer uses AI models that run on your computer; nothing is sent anywhere.
      in the Browser (effects are not listed). Each instrument is listed once: Surge XT installed by your
      system as well as by Spinus shows only once.
 
-   An instrument you have [taught Spinus](track-creator.md) (**Learn this instrument...**) gets each note on
+   An instrument you have [taught Spinus](channel-rack.md#learn-this-instrument) (**Learn this instrument...**) gets each note on
    the key that sounds it: a bass that sounds an octave below its keys (Ample Bass P, for example) gets its notes
    an octave up, and no note lands on a switch key or another key that does not play a note; such a note moves
    by octaves onto one that does.
@@ -227,7 +227,7 @@ The Analyzer uses AI models that run on your computer; nothing is sent anywhere.
    - **Its own hits (Drum Machine)**: each pad gets the song's clearest hit of that drum (its kick, its
      snare...).
    - **A drum plugin's kit** (BFD Player, a drum sampler...): your drum kits the
-     [sound index](sound-index.md) has measured (a kit you saved as a sound with **Save this sound** counts)
+     [sound index](sound-index.md) has measured (a kit you saved with [Save a sound](sound-index.md#save-a-sound) counts)
      and plugins whose role you set to drums. Each drum goes to the key that plays it in that kit, as the index
      heard it; for a plugin it hasn't measured, the General MIDI drum keys (kick 36, snare 38, closed hat 42...).
      The kit you saved is loaded on the new channel. A drum plugin that plays nothing until a kit is loaded
@@ -247,32 +247,50 @@ full, and right-click it and choose **Copy message** to paste it into a bug repo
 Automixer, the analysis engine window and the AI settings.
 
 **Also measure its style** (beside **Separate**, ticked at first): once the stems are there, Spinus also measures
-the song's sections, chords per bar, drum groove, loudness and each part's range, as the
-[Track creator](track-creator.md) does. That takes a minute or two more (it listens for the notes of every
+the song's sections, chords per bar, drum groove, loudness and each part's range. That takes a minute or two more (it listens for the notes of every
 stem), the line under the buttons says how far it is, and **Cancel** stops it and leaves the stems ready. The
-style is kept with the song for the Track creator and for [coding agents](agents.md#your-analyzed-songs). It is
+style is kept with the song for [coding agents](agents.md#your-analyzed-songs). It is
 measured on 6 stems: with 4 stems or many instruments chosen, the song is split into 6 stems as well. Untick it
 to only separate the stems.
 
-To learn what several songs (an album, say) have in common rather than taking one apart, use the
-[Track creator](track-creator.md). To analyze songs without the window, see
-[Spinus from the command line](command-line.md#analyzing-songs).
+To analyze songs without the window, see [Spinus from the command line](command-line.md#analyzing-songs).
 
 ## A song analyzed before
 
 What the Analyzer finds (tempo, key, the stems, the notes it heard in them and the style) is kept in Spinus's
-[saved analyses](track-creator.md#saved-analyses), shared with the Track creator and recognised by the
-song's contents, whatever its name or project. When you drop a song that was analyzed before (here or in
-the Track creator), the Analyzer says what it has and offers:
+[saved analyses](#saved-analyses), shared with `spinus --analyze` and coding agents and recognised by the
+song's contents, whatever its name or project. When you drop a song that was analyzed before (here, from the
+command line or by an agent), the Analyzer says what it has and offers:
 
 - **Continue from the existing analysis**: the tempo, key and stems come back at once, without separating
   again, and notes already found are not listened for again. Stems come back for the same choice of stems:
-  the Track creator separates into **6 stems** (with guitar and piano), so choose 6 stems to reuse its
-  stems.
+  **Also measure its style** separates into **6 stems** (with guitar and piano), so choose 6 stems to reuse
+  them.
 - **Analyze anew**: everything is found again, as for a new song.
 
 **Saved analyses...** (at the bottom) shows how much space this takes and lets you delete stems or whole
-songs.
+songs: see [Saved analyses](#saved-analyses).
+
+## Saved analyses
+
+**Saved analyses...** (at the bottom of the Analyzer) shows every song Spinus has analyzed, how much space each
+takes and how much of that is stems, and the total. Stems take most of the space (a four-minute song's four stems
+take in the order of 100 MB); what was measured takes a few kilobytes.
+
+- **Delete its stems**: the selected song's stems go; what was measured stays. If you need them again, the
+  song is split again.
+- **Delete**: everything kept of the selected song.
+- **Delete all stems**: every song's stems; the measurements stay.
+- **Delete everything**: the whole list.
+
+Deleting never touches your own audio files, only what Spinus kept. The saved analyses are in Spinus's
+settings folder (`~/.config/Spinus DAW/ai/library`), not in your projects. A song kept by an older version
+of Spinus is shown as not used, and is analyzed again when you drop it here.
+
+The window also shows how much space the [sound index](sound-index.md) takes, with **Delete the sound
+index** (it is made again the next time you click **Update sound index**). If you have
+[saved sounds](sound-index.md#save-a-sound), it asks first: **Keep my saved sounds** (they are listened to again
+at the next update) or **Delete them too**.
 
 ## Sharing with coding agents
 

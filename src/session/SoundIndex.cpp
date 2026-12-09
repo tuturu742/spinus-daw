@@ -1108,7 +1108,7 @@ void visitInstrument (const SoundIndex& index, SoundIndex::Instrument& entry, co
     int sinceSaved = 0;
     tell (source.name, false);
 
-    // The user's saved sounds for it (Save this sound): measured as presets of its own, by their state.
+    // The user's saved sounds for it (Save a sound): measured as presets of its own, by their state.
     juce::Array<juce::var> saved;
     {
         SavedSounds mine (index.getFolder());

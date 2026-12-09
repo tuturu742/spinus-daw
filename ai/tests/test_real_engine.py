@@ -1,5 +1,6 @@
-"""The Track creator's whole path for real: the CPU analysis engine installed with uv, the models it needs
-downloaded, and a short made-up song taken through every step the Track creator runs, up to a written song.
+"""The song analysis's whole path for real: the CPU analysis engine installed with uv, the models it needs
+downloaded, and a short made-up song taken through every step a reference song's analysis runs, up to the style
+its songs share.
 
 It downloads about 300 MB (PyTorch for the CPU, Demucs, Beat This!, Basic Pitch) and takes some minutes,
 so it runs only with SPINUS_TEST_REAL_ENGINE=1 (the Windows workflow sets it: there is no other Windows
@@ -76,7 +77,7 @@ def made_song(path: Path, bars: int = 12) -> Path:
 
 
 async def job(service: Service, method: str, params: dict[str, Any], timeout: float = 1800) -> Any:
-    """Runs a job as the Track creator does and returns its result (or fails with its message)."""
+    """Runs a job as Spinus does and returns its result (or fails with its message)."""
     finished: asyncio.Future[dict[str, Any]] = asyncio.get_running_loop().create_future()
 
     async def notify(name: str, payload: dict[str, Any]) -> None:
@@ -89,7 +90,7 @@ async def job(service: Service, method: str, params: dict[str, Any], timeout: fl
     return payload["result"]
 
 
-async def test_the_track_creator_runs_on_the_real_engine(tmp_path: Path) -> None:
+async def test_a_song_is_analyzed_on_the_real_engine(tmp_path: Path) -> None:
     service = Service(tmp_path / "config", MemoryKeyStore(), None, None, models=tmp_path / "data" / "models")
     try:
         await job(service, "ai.v1.compute.install", {"build": "cpu"})
@@ -139,8 +140,7 @@ async def test_the_track_creator_runs_on_the_real_engine(tmp_path: Path) -> None
             "key": key, "loudness": loudness, "parts": parts, "drums": drums, "stems": stems,
         }  # fmt: skip
         summary = await job(service, "ai.v1.style.summarize", {"songs": [measured, {**measured, "name": "again"}]})
-        written = await job(service, "ai.v1.song.write", {"summary": summary, "seed": 1})
-        assert written["sections"], written.keys()
-        print("tempo", rhythm["tempo"], "key", key, "drum hits", len(drums), "sections", len(written["sections"]))
+        assert summary["kind"] == "spinus.style-summary" and summary["plain"], summary.keys()
+        print("tempo", rhythm["tempo"], "key", key, "drum hits", len(drums), "summary", len(summary["plain"]))
     finally:
         await service.close()

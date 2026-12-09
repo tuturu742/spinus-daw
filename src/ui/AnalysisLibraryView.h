@@ -7,7 +7,7 @@
 namespace spinus::ui
 {
 
-/** The analysis library's window ("Saved analyses...", from the Analyzer and the Track creator): every song
+/** The analysis library's window ("Saved analyses...", from the Analyzer): every song
     Spinus has analyzed, the space it takes and how much of that is stems, the total, and deleting a song's
     stems, a song, all stems or everything. Only the library's own files are deleted, never the user's
     songs; a song is analyzed again when it is needed. With the sound index's folder, also the space the Track
@@ -36,7 +36,7 @@ public:
     bool deleteAllStems();
     bool deleteEverything();
     /** Deletes the sound index (it is made again by Update sound index); false while it is being updated. The
-        user's saved sounds (Save this sound) are kept unless `alsoSavedSounds`; the button asks first when there
+        user's saved sounds (Save a sound) are kept unless `alsoSavedSounds`; the button asks first when there
         are any. */
     bool deleteSoundIndex (bool alsoSavedSounds = false);
     /** The button: asks whether the saved sounds go too, when there are any, then deletes. */

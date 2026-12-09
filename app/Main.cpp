@@ -532,7 +532,8 @@ private:
             return 0;
         }
 
-        // Songs analyzed as the Track creator does, kept in the analysis library; and what was measured, read.
+        // Songs analyzed as the Analyzer does (its style too), kept in the analysis library; and what was measured,
+        // read.
         if (args.contains ("--analyze"))
         {
             juce::Array<juce::File> given;

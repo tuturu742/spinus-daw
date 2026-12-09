@@ -102,13 +102,13 @@ public:
 
     /** Also measure its style (the tick box beside Separate, on unless the user unticks it; kept with the Analyzer's
         settings): once the stems are there, the song's sections, chords per bar, drum groove, loudness and each
-        part's range are measured as the Track creator does (ai::SongAnalyzer), and kept in the library for the
-        Track creator and coding agents. The style is measured on 6 stems: with another choice in the Stems box,
+        part's range are measured as `spinus --analyze` does (ai::SongAnalyzer), and kept in the library for
+        coding agents. The style is measured on 6 stems: with another choice in the Stems box,
         the song is split into 6 stems as well. */
     void setMeasuresStyle (bool);
     bool measuresStyle() const { return styleToggle.getToggleState(); }
 
-    /** The analysis library (shared with the Track creator; none without the AI service). What the Analyzer
+    /** The analysis library (shared with `spinus --analyze` and agents; none without the AI service). What the Analyzer
         finds goes there: tempo, key, stems (as FLAC) and notes, by the song's contents. */
     AnalysisLibrary getLibrary() const;
     /** Opens the library's window (its songs, the space they take, deleting). */

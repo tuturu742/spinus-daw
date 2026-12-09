@@ -6,7 +6,6 @@
 #include "dsp/delay/DelayProcessor.h"
 #include "engine/BundledDevices.h"
 #include "engine/EngineHost.h"
-#include "session/SongWriter.h"
 #include "ui/Mixer.h"
 
 #include <cfloat>
@@ -443,7 +442,7 @@ TEST_CASE ("The Delay takes the tempo from the song", "[dsp][delay]")
     CHECK (d.getTailLengthSeconds() > 1.0);
 }
 
-TEST_CASE ("The Delay on a mixer insert, and the AI's sends find it", "[dsp][delay]")
+TEST_CASE ("The Delay on a mixer insert, and in the device list as an effect", "[dsp][delay]")
 {
     EngineHost host { { .openAudioDevice = false } };
     auto devices = std::make_unique<engine::DefaultDeviceFactory>();
@@ -458,7 +457,7 @@ TEST_CASE ("The Delay on a mixer insert, and the AI's sends find it", "[dsp][del
     REQUIRE (plugin != nullptr);
     CHECK (dynamic_cast<DelayProcessor*> (plugin->getAudioPluginInstance()) != nullptr);
 
-    // In the device list as an effect Spinus has, which the Track creator's sends take as a delay.
+    // In the device list as an effect Spinus has.
     const auto& entries = session.getDeviceList().getEntries();
     const auto entry = std::find_if (entries.begin(), entries.end(),
                                      [] (const auto& e) { return e.device.stockType == "spinus.delay"; });
@@ -466,7 +465,6 @@ TEST_CASE ("The Delay on a mixer insert, and the AI's sends find it", "[dsp][del
     CHECK (entry->name == "Spinus Delay");
     CHECK (! entry->instrument);
     CHECK (entry->available);
-    CHECK (song::sendEffectKind (entry->name) == "delay");
 }
 
 TEST_CASE ("Delay window screenshot for the manual", "[.screenshot][delay]")

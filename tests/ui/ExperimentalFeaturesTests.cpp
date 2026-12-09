@@ -10,8 +10,8 @@
 using namespace spinus;
 using namespace spinus::ui;
 
-/* Options > AI > Show experimental features: the Analyzer and the Track creator are experimental, and are
-   nowhere in the main window while that is off. */
+/* Options > AI > Show experimental features: the Analyzer is experimental, and is nowhere in the main window while
+   that is off. */
 
 namespace
 {
@@ -44,7 +44,6 @@ bool viewMenuHas (MainView& view, juce::CommandID command)
 /** The experimental panels and the commands that open them. */
 const std::vector<std::pair<juce::String, juce::CommandID>> experimentalPanels {
     { "analyzer", MainView::showAnalyzer },
-    { "trackCreator", MainView::showTrackCreator },
 };
 
 /** A layout (as layouts.xml keeps it) with a panel open in front of the Playlist. */
@@ -137,7 +136,7 @@ TEST_CASE ("Without the AI service the Analyzer is nowhere", "[ui][experimental]
     CHECK (! ui.view.isCommandAvailable (MainView::showAnalyzer)); // not in Options > Keyboard shortcuts
     CHECK (! invoke (ui.view, MainView::showAnalyzer));
     CHECK (! canOpenAnalyzer (ui.view));
-    CHECK (noneAvailable (ui.view)); // the Track creator neither
+    CHECK (noneAvailable (ui.view));
     // The rest of the window works as before.
     CHECK (invoke (ui.view, MainView::showMixer));
     CHECK (ui.view.getWorkspace().isPanelVisible ("mixer"));
@@ -152,7 +151,7 @@ TEST_CASE ("Show experimental features: off, on, off again", "[ui][ai][experimen
     ui.view.setAiService (&service);
     auto& workspace = ui.view.getWorkspace();
 
-    // Off by default: no Analyzer, no Track creator.
+    // Off by default: no Analyzer.
     CHECK (! ui.view.areExperimentalFeaturesShown());
     CHECK (! viewMenuHas (ui.view, MainView::showAnalyzer));
     CHECK (! ui.view.isCommandAvailable (MainView::showAnalyzer));
@@ -162,7 +161,7 @@ TEST_CASE ("Show experimental features: off, on, off again", "[ui][ai][experimen
     // Turned on in Options > AI (AI itself still off): it is there at once.
     AiSettingsDialog settings (service);
     CHECK (settings.getExperimentalNote().contains ("Analyzer"));
-    CHECK (settings.getExperimentalNote().contains ("Track creator"));
+    CHECK (! settings.getExperimentalNote().contains ("Track creator")); // removed
     settings.setShowExperimental (true);
     CHECK (ui.view.areExperimentalFeaturesShown());
     CHECK (viewMenuHas (ui.view, MainView::showAnalyzer));
@@ -175,12 +174,7 @@ TEST_CASE ("Show experimental features: off, on, off again", "[ui][ai][experimen
     CHECK (info.shortName.contains ("experimental"));
     CHECK (canOpenAnalyzer (ui.view));
     CHECK (allAvailable (ui.view));
-    REQUIRE (invoke (ui.view, MainView::showTrackCreator));
-    CHECK (workspace.getPanel ("trackCreator")->getPanelTitle() == "Track creator (experimental)");
-    juce::ApplicationCommandInfo creatorInfo (MainView::showTrackCreator);
-    ui.view.getCommandInfo (MainView::showTrackCreator, creatorInfo);
-    CHECK (creatorInfo.shortName == "Track creator (experimental)");
-    workspace.hidePanel ("trackCreator");
+    CHECK (workspace.getPanel ("trackCreator") == nullptr); // the Track creator was removed
 
     // A layout saved now, with the Analyzer open (as layouts.xml keeps the last one).
     const auto saved = layoutWithAnalyzer (ui.view);
@@ -200,18 +194,25 @@ TEST_CASE ("Show experimental features: off, on, off again", "[ui][ai][experimen
     CHECK (! canOpenAnalyzer (ui.view));
     CHECK (noneAvailable (ui.view));
 
-    // The same for an open Track creator, in a layout of its own.
+    // A layout saved by an older Spinus with the Track creator open (it was removed) still opens, without it.
     settings.setShowExperimental (true);
-    ui.view.getWindowLayouts().save ("References", layoutWith (ui.view, "trackCreator"));
+    auto older = layoutWithAnalyzer (ui.view);
+    juce::ValueTree creator ("PANEL");
+    creator.setProperty ("id", "trackCreator", nullptr);
+    creator.setProperty ("visible", true, nullptr);
+    creator.setProperty ("detached", false, nullptr);
+    for (const auto* edge : { "x", "y" })
+        creator.setProperty (edge, 0.0f, nullptr);
+    for (const auto* size : { "w", "h" })
+        creator.setProperty (size, 0.5f, nullptr);
+    older.appendChild (creator, nullptr);
+    ui.view.getWindowLayouts().save ("References", older);
     REQUIRE (ui.view.useLayout ("References"));
-    CHECK (workspace.isPanelVisible ("trackCreator"));
+    CHECK (workspace.isPanelVisible ("analyzer"));
+    CHECK (! workspace.isPanelVisible ("trackCreator"));
     settings.setShowExperimental (false);
-    CHECK (! workspace.isPanelVisible ("trackCreator"));
-    REQUIRE (ui.view.useLayout ("References"));
-    CHECK (! workspace.isPanelVisible ("trackCreator"));
-    CHECK (noneAvailable (ui.view));
 
-    // A detached Analyzer (or Track creator) closes too.
+    // A detached Analyzer closes too.
     settings.setShowExperimental (true);
     workspace.showPanel ("analyzer");
     workspace.detachPanel ("analyzer");
@@ -219,13 +220,6 @@ TEST_CASE ("Show experimental features: off, on, off again", "[ui][ai][experimen
     settings.setShowExperimental (false);
     CHECK (! workspace.isPanelVisible ("analyzer"));
     CHECK (! workspace.isPanelDetached ("analyzer"));
-    settings.setShowExperimental (true);
-    workspace.showPanel ("trackCreator");
-    workspace.detachPanel ("trackCreator");
-    CHECK (workspace.isPanelDetached ("trackCreator"));
-    settings.setShowExperimental (false);
-    CHECK (! workspace.isPanelVisible ("trackCreator"));
-    CHECK (! workspace.isPanelDetached ("trackCreator"));
 }
 
 TEST_CASE ("Show experimental features, remembered: the Analyzer is there at the next start", "[ui][ai][experimental]")

@@ -367,7 +367,8 @@ Make it look like a song a person built in Spinus, so the user can find their wa
   saved for it ("Your saved sounds"), and the sample banks learned for it ("Learned banks"). List them first: `list_presets` (live, `{"device": 12, "find": "pad"}`) or
   `spinus --presets <project> [--device 12] [--find pad]`. A name may be "Category/Name" when two share one. It
   is one undo step. A plugin that only changes its sound in its own window (BFD, Ample's) lists none: ask the user
-  to set a sound up and keep it with **Save this sound** in the Track creator, then load it by its name.
+  to set a sound up and keep it with **Save a sound...** in **Options › Sound index** (select the instrument on
+  the Instruments tab), then load it by its name.
 - **Project files:** a project is a folder holding a `.spn` file (plain JSON) and an `audio` folder. Change it
   through commands, never by editing the JSON.
 

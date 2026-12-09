@@ -1,14 +1,15 @@
 # The sound index
 
-To choose sounds for you (the [Track creator](track-creator.md)'s parts, the assistant and coding agents
-looking for "a warm pad"), Spinus first gets to know the sounds you have: it plays each preset of your
+To choose sounds for you (the assistant and coding agents looking for "a warm pad", the
+[Analyzer](analyzer.md)'s closest preset), Spinus first gets to know the sounds you have: it plays each preset of your
 instruments and each of your samples once, in the background, and notes how it sounds. That list is the
 **sound index**. Open it with **Options › Sound index...**.
 
 ![Options › Sound index](images/sound-index.png)
 
 At the top: how big the index is, when it was updated and how many problems it has, with **Update sound
-index**, **Stop**, **Measure again every silent or failed one** and **Delete the index...**. Below, three tabs.
+index**, **Stop**, **Measure again every silent or failed one**, **Save a sound...** and **Delete the index...**.
+Below, three tabs.
 
 ## Instruments
 
@@ -30,6 +31,8 @@ Select an instrument (or right-click it) for:
 - **Show its sounds**: the Sounds tab, showing only its presets.
 - **Learn this instrument...**: tell Spinus which of its keys play notes and which switch what it plays or play
   effects (see [Learn this instrument](channel-rack.md#learn-this-instrument)).
+- **Save a sound...**: set a sound up in the instrument's own window and keep it under a name (see
+  [Save a sound](#save-a-sound)).
 
 **Learned instruments are measured better.** To hear a preset, Spinus plays a few test notes on it, from a very
 low C to a very high one. Many sampled instruments (guitars, basses, orchestral libraries) use some keys to switch
@@ -38,6 +41,52 @@ wrong picture, and a guitar can come out as "drums" or "fx". Once you have learn
 test notes only on the keys that play notes, and the next update measures it again. Under one of your plugins
 that isn't learned, the list says so; when its highest test notes played a loud noise instead of a note, it says
 the instrument seems to have such keys, and learning it gives better guesses.
+
+## Save a sound
+
+Some instruments need you: a drum player that stays silent until you choose a kit in its own window, a synth
+whose best sound is one you made yourself, an instrument whose presets Spinus can't list. **Save a sound...**
+(the button at the top, beside **Delete the index...**: it offers the instrument selected on the Instruments tab
+first, then every instrument; or right-click an instrument on the Instruments tab) opens that instrument in its
+own window, outside your project. It works with any instrument in the list, Windows plugins
+too, even one the index couldn't measure.
+
+![Save a sound: the instrument's own window, with Play, a name and Save](images/save-sound.png)
+
+1. Set the sound up in the instrument's window: choose a kit, a patch, turn its knobs. While the window is open,
+   the instrument plays through your speakers, so clicking a drum or a key in its window is heard.
+2. Click **Play** to hear a short phrase with the sound as it is now (a few notes and a chord; on a drum
+   instrument, a short beat on the General MIDI drum keys: kick 36, snare 38, closed hat 42). If it makes no
+   sound, the window says so: choose a kit or a patch, or wait a moment while a big one loads, and Play again.
+   **Keys: any...** (beside **Play**) opens [Learn this instrument](channel-rack.md#learn-this-instrument):
+   once it is saved, Play keeps to the keys that play, so the phrase doesn't hit keys that switch what the
+   instrument plays.
+3. Give it a name and click **Save**. Closing the window any other way (**Cancel**, or the window's own close
+   button) keeps nothing.
+
+**Several sounds from one window:** click **Save and keep open** instead of **Save**. The sound is kept under its
+name, the window stays open and the name is ready for the next one ("Clean" becomes "Clean 2"): choose the next
+preset or kit, name it and click **Save and keep open** again (or **Save** for the last one). **Close** then keeps
+every sound you saved (not the one set up after the last save). This is the quick way to go through an
+instrument's presets when Spinus can't list them itself (or, when its preset files are its settings, use them
+directly: see [Preset files](channel-rack.md#preset-files)).
+
+Spinus keeps each one as **your saved sound** and listens to it like any preset (in the separate helper
+program, a few seconds; longer for a big instrument). The line under the buttons says when it is done. From
+then on it is one of your sounds:
+
+- it is in the instrument's preset list under **Your saved sounds** (right-click a channel's name ›
+  **Presets**), and loads by its name, on any channel with that instrument;
+- the Sounds tab lists it ("your saved sound"), so **Listen** plays it, and the assistant and coding agents can
+  find it (`find_sounds`) and load it (`list_presets`, `device.loadPreset`);
+- the [Analyzer](analyzer.md) offers a saved drum kit for a song's drums.
+
+A channel that uses it plays the instrument exactly as you saved it. Saved sounds are kept beside the sound
+index (`~/.config/Spinus DAW/ai/saved-sounds`), so they stay when the index is updated or deleted. Nothing in
+your project changes until you load one.
+
+If a saved sound made no sound when Spinus played it, the sound index lists it as a problem: open
+it again and check the instrument's window.
 
 ## Sounds
 
@@ -109,8 +158,7 @@ extension (an AIFF called .wav) is still read. Each preset plays a few short tes
   version found silent, or that failed, are listened to again at the next update. The ones that worked are
   kept as they were, so the update stays quick.
 - Some plugins stay silent until you choose a sound in their own window: a drum player that needs a kit
-  picked first, for example. Set it up once and keep it with the Track creator's
-  [Save this sound](track-creator.md#save-this-sound).
+  picked first, for example. Set it up once and keep it with [Save a sound](#save-a-sound).
 - It needs no AI connection and no analysis engine, and nothing is sent anywhere. The index is kept in
   Spinus's settings folder (`~/.config/Spinus DAW/ai/sounds`). **Delete the index...** deletes it (your saved
   sounds, the roles you gave and your preset folders stay); the next update measures everything again.
@@ -123,4 +171,4 @@ name, this gets the role right for 57 % of them, against 44 % with the rules alo
 of 14 %. Plucks are still often taken for keys or pads.
 
 The guesses are a program's, made from a few test notes: a bass preset that sounds bright can be called a
-lead, and an unusual drum sample "perc" or "other". The Track creator uses them only as a first sorting.
+lead, and an unusual drum sample "perc" or "other". Treat them as a first sorting.

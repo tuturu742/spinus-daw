@@ -491,23 +491,17 @@ async def test_the_live_interface_gets_the_tools_and_each_calls_steps(tmp_path: 
     )
     assert not found["isError"] and found["proposal"] is None and found["text"].startswith("[")
 
-    # The Track creator's references: none yet, then their names (never their paths) and what they share.
-    def style() -> str:
-        return str(service.reference_style())
-
-    assert "no reference songs" in style()
+    # reference_style names the songs it sums up (tests/test_style.py has them measured): with none, it says where
+    # to find them, and an old track-creator.json is not read.
     (tmp_path / "config").mkdir(exist_ok=True)
-    (tmp_path / "config" / "track-creator.json").write_text(
-        json.dumps({
-            "references": [{"path": "/home/someone/Music/Night Drive.flac"}],
-            "summary": {"plain": ["Tempo: about 100 BPM", "Key: A minor"]},
-            "description": "a slow synthwave song",
-            "noVocals": True,
-        })
-    )  # fmt: skip
-    said = style()
-    assert said.startswith("Reference songs: Night Drive.") and "/home" not in said
-    assert "Key: A minor" in said and "a slow synthwave song" in said and "no vocals" in said
+    (tmp_path / "config" / "track-creator.json").write_text(json.dumps({"references": [{"path": "/x/Old.flac"}]}))
+    refused, _ = await collect(
+        service,
+        "ai.v1.project.tool",
+        {"tool": "reference_style", "arguments": {"songs": []}, "context": {"project": song()}},
+    )
+    assert refused["isError"] and "list_analyzed_songs" in refused["text"] and "spinus --songs" in refused["text"]
+    assert "Old" not in refused["text"]
     result, _ = await collect(
         service,
         "ai.v1.project.tool",
