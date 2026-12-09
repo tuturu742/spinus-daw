@@ -691,8 +691,8 @@ TEST_CASE ("Sound index: Save a sound keeps an instrument's sound as the user se
     std::optional<juce::String> heard;
     f.index.listen (page->getSounds().getShown()[0], [&] (const juce::String& problem) { heard = problem; });
     REQUIRE (waitFor ([&] { return heard.has_value(); }, 120000));
-    INFO (*heard);
-    CHECK (heard->isEmpty());
+    INFO (heard.value());
+    CHECK (heard.value().isEmpty());
 
     // Several sounds from one window: Save and keep open for each, then Close keeps them all.
     REQUIRE (page->saveSound (osc));
@@ -724,8 +724,8 @@ TEST_CASE ("Sound index: Save a sound keeps an instrument's sound as the user se
     const auto* added = f.session.getProject().findChannel (channel);
     REQUIRE (added != nullptr);
     REQUIRE (added->instrument);
-    auto* plugin =
-        dynamic_cast<tracktion::ExternalPlugin*> (f.session.getAdapter().getDevicePlugin (added->instrument->id));
+    auto* plugin = dynamic_cast<tracktion::ExternalPlugin*> (
+        f.session.getAdapter().getDevicePlugin (added->instrument.value().id));
     REQUIRE (plugin != nullptr);
     auto* instance = plugin->getAudioPluginInstance();
     REQUIRE (instance != nullptr);

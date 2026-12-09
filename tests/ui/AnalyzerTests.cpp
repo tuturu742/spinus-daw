@@ -1081,6 +1081,10 @@ void splitWithNotes (Analyzer& analyzer, const juce::File& song)
 /** The steps `spinus --analyze` says for the songs, and its last lines. */
 struct Said
 {
+    Said() = default;
+    Said (const Said&) = delete; // say points to this one
+    Said& operator= (const Said&) = delete;
+
     juce::Array<juce::var> lines;
     std::function<void (const juce::String&)> say = [this] (const juce::String& line)
     { lines.add (juce::JSON::parse (line)); };

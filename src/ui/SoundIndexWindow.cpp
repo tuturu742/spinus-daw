@@ -737,12 +737,12 @@ bool SoundIndexPage::saveSound (const SoundSource& source)
         *session, start, source.name + " sound", phraseFor (source), std::move (notes), this,
         [safe = juce::Component::SafePointer<SoundIndexPage> (this), source] (std::vector<SaveSoundWindow::Saved> saved)
         {
-            std::vector<std::pair<juce::String, juce::MemoryBlock>> sounds;
-            sounds.reserve (saved.size());
+            std::vector<std::pair<juce::String, juce::MemoryBlock>> toKeep;
+            toKeep.reserve (saved.size());
             for (auto& s : saved)
-                sounds.emplace_back (s.name, std::move (s.state));
+                toKeep.emplace_back (s.name, std::move (s.state));
             if (safe != nullptr)
-                safe->keepSavedSounds (source, sounds);
+                safe->keepSavedSounds (source, toKeep);
         },
         problem);
     say (opened ? "Set the sound up in " + source.name + "'s window, Play it, name it, then Save."
@@ -751,12 +751,12 @@ bool SoundIndexPage::saveSound (const SoundSource& source)
 }
 
 bool SoundIndexPage::keepSavedSounds (const SoundSource& source,
-                                      const std::vector<std::pair<juce::String, juce::MemoryBlock>>& sounds)
+                                      const std::vector<std::pair<juce::String, juce::MemoryBlock>>& toKeep)
 {
     SavedSounds saved (index.getFolder());
     saved.load();
     juce::StringArray kept, empty;
-    for (const auto& [name, state] : sounds)
+    for (const auto& [name, state] : toKeep)
     {
         if (state.isEmpty())
         {

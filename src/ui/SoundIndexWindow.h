@@ -72,7 +72,7 @@ public:
     /** Keeps sounds saved in that window as the user's own (SavedSounds) and measures them into the index (in the
         background, as an update does). False when none could be kept. */
     bool keepSavedSounds (const SoundSource& source,
-                          const std::vector<std::pair<juce::String, juce::MemoryBlock>>& sounds);
+                          const std::vector<std::pair<juce::String, juce::MemoryBlock>>& toKeep);
     /** The menu of Save a sound...: every installed instrument, the one selected in Instruments first. */
     void fillSaveSoundMenu (juce::PopupMenu&);
     /** What Play plays in Save a sound's window for this instrument (drums: a beat; others: a short phrase, then
