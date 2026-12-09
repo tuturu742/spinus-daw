@@ -41,7 +41,7 @@ in milliseconds, for example **1/8 dotted at 120 BPM: 375 ms**.
   another note length, a tempo change) fades from the old echoes to the new ones, so it never clicks.
 - Every control can be automated, and scripts and the AI set it in its own units: `"note": "1/8 dotted"`,
   `"time": "350 ms"`, `"feedback": "40%"`, `"high_cut": "4.5 kHz"`, `"mode": "Ping-pong"`.
-- The [Track creator](track-creator.md) and the [assistant](assistant.md) use it for their delay sends: a
+- The [assistant](assistant.md) and coding agents use it for their delay sends: a
   **Delay** bus with the Spinus Delay at 100% mix, its echoes in time with the song.
 - The Spinus Delay is also installed as a VST3 and LV2 plugin ("Spinus Delay") for use in other programs.
 - For a drawn delay-time shape (stutters, tape stops), see TIME-12 in [Get free plugins](free-plugins.md).

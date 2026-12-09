@@ -5,10 +5,9 @@ Spinus, while you watch and play it here:
 
 - **Reading the song:** its sections, parts, sounds and mix.
 - **Changing it:** writing parts, adding a bridge, shaping a sound, automating, mixing.
-- **Looking things up:** Spinus's manual, and the style of your reference songs in the
-  [Track creator](track-creator.md) (what they share: tempo, key, chords, drums, parts), so "make it like my
-  references" works.
-- **Your analyzed songs:** what the [Analyzer](analyzer.md) and the Track creator measured of the songs you
+- **Looking things up:** Spinus's manual, and the style of the reference songs you kept in an older Spinus
+  (what they share: tempo, key, chords, drums, parts), so "make it like my references" works.
+- **Your analyzed songs:** what the [Analyzer](analyzer.md) and `spinus --analyze` measured of the songs you
   analyzed (tempo, bars, key, loudness, sections, chords, drum groove, each part's range), to work with one as
   a reference. This works with Spinus's AI off. The exact notes and drum hits only when you allow it (see
   [Your analyzed songs](#your-analyzed-songs)).
@@ -149,15 +148,15 @@ it with `reload_device`. See [Windows plugins](windows-plugins.md#when-a-windows
 ## Your analyzed songs
 
 An agent can list the songs you analyzed (`list_analyzed_songs`) and read what was measured of one
-(`song_analysis`): its tempo and where the bars start, key, loudness and, when the Track creator measured it,
+(`song_analysis`): its tempo and where the bars start, key, loudness and, when its style was measured,
 its sections, chords per bar, drum groove, and each part's range and how busy it is. Songs are named by their
 file name only: an agent never learns where they are on your computer.
 
-An agent can also analyze a song itself with `analyze_song`, as the Analyzer and the Track creator do: an audio
+An agent can also analyze a song itself with `analyze_song`, as the Analyzer does: an audio
 file in the project's folder or your sample folders. It runs in the background on your computer and takes a few
 minutes; the agent asks `analysis_progress` how it is going, then reads the song with `song_analysis`. It needs
 Spinus's AI on, uses the model files you already downloaded (it never downloads any), and doesn't change the
-project. The song then shows as analyzed in the Analyzer and the Track creator too.
+project. The song then shows as analyzed in the Analyzer too.
 
 The **exact notes and drum hits** the Analyzer heard are not shared unless you tick **Provide full data
 through MCP** at the bottom of the [Analyzer](analyzer.md#sharing-with-coding-agents). Spinus asks first,

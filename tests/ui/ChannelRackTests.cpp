@@ -571,7 +571,7 @@ TEST_CASE ("An empty Channel Rack says how to add the first instrument", "[ui][c
     CHECK (r.rack.getEmptyMessage().isVisible());
 }
 
-TEST_CASE ("Learn this instrument opens from a channel's menu, without the Track creator", "[ui][channelrack]")
+TEST_CASE ("Learn this instrument opens from a channel's menu", "[ui][channelrack]")
 {
     Rack r;
     REQUIRE (r.rack.addChannel ("spinus.3x-osc", "Lead"));

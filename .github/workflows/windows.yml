@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   ai:
-    # The AI service on Windows: its tests, and the Track creator's whole path on the real analysis engine
+    # The AI service on Windows: its tests, and a song's whole analysis on the real analysis engine
     # (PyTorch for the CPU installed with uv, the models downloaded; tests/test_real_engine.py).
     name: Windows AI service
     runs-on: windows-latest

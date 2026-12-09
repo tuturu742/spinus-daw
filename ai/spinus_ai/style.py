@@ -1,10 +1,10 @@
-"""The style of a few reference songs, for the Track creator: what the songs share, as plain numbers.
+"""The style of a few reference songs: what the songs share, as plain numbers.
 
 Spinus analyzes each song with the Analyzer's steps (tempo and beats, key, loudness, stems, the stems'
 notes and drum hits) and gives the results here. `analyze_song` turns one song's results into its
 *features* (kept by Spinus per song, so a song added again is not analyzed again); `summarize` combines
-the features of all the songs into the *style summary*. The summary is the input of the Track creator's
-later steps (choosing sounds, writing a new song with rules), so it holds explicit numbers: the drums'
+the features of all the songs into the *style summary*. Spinus keeps each song's features in the analysis
+library, where agents read them (song_analysis), so they hold explicit numbers: the drums'
 probability per sixteenth step, how often each chord progression comes, section lengths in bars, and each
 part's register and note density. It also says it all in plain words (`plain`).
 

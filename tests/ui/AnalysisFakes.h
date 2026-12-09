@@ -95,7 +95,7 @@ inline bool placeBasicPitch (const juce::File& models)
     return false;
 }
 
-/** The drum model's checkpoint (Inverse Drum Machine), as if downloaded: the Analyzer and the Track creator need it. */
+/** The drum model's checkpoint (Inverse Drum Machine), as if downloaded: the Analyzer and SongAnalyzer need it. */
 inline void placeDrumModel (const juce::File& models)
 {
     placeModel (models, "drum_transcriber", { { "drums.ckpt", 2544694 } });

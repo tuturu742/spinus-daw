@@ -1,4 +1,4 @@
-"""The Track creator's style summary (spinus_ai.style) on songs made up for the test: known tempo, keys,
+"""The style summary of reference songs (spinus_ai.style) on songs made up for the test: known tempo, keys,
 chords, drum grooves, sections and loudness."""
 
 from __future__ import annotations

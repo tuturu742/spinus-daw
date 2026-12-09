@@ -491,7 +491,8 @@ async def test_the_live_interface_gets_the_tools_and_each_calls_steps(tmp_path: 
     )
     assert not found["isError"] and found["proposal"] is None and found["text"].startswith("[")
 
-    # The Track creator's references: none yet, then their names (never their paths) and what they share.
+    # The user's kept references (track-creator.json from Spinus 0.2): none, then their names (never their paths) and
+    # what they share.
     def style() -> str:
         return str(service.reference_style())
 

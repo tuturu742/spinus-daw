@@ -4244,7 +4244,7 @@ void addEffectCommands (std::vector<CommandInfo>& list)
         "device.loadPreset",
         "Load a preset on an instrument or effect, by its name. For 3x Osc, one of its built-in presets: every setting "
         "is set to the preset's (\"Default\": a new 3x Osc's settings). For another plugin, one of its own presets "
-        "(its programs, the presets it lists, Surge XT's patches) or a sound the user saved for it (Save this sound): "
+        "(its programs, the presets it lists, Surge XT's patches) or a sound the user saved for it (Save a sound): "
         "spinus --presets or the live interface's list_presets lists them. One undo step, also for a plugin.",
         ParameterSchema()
             .id ("device", "The device ID")

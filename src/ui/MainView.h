@@ -86,7 +86,7 @@ public:
         layout8,
         layout9,
         reportProblem,    // Help › Report a problem: a report file and GitHub's new issue page
-        showTrackCreator, // View › Track creator (experimental)
+        unusedCommand,    // was View › Track creator (removed); kept so the later commands keep their numbers
         soundIndex,       // Options › Sound index
         findMissingAudio, // File › Find missing audio files
         createCheckpoint, // Edit › Checkpoints: named copies of the project kept in its folder
@@ -207,8 +207,8 @@ public:
     void showAiSettings();
 
     /** Options > AI > Show experimental features (off without an AI service). While it is off the experimental
-        panels (the Analyzer, the Track creator) are nowhere: not in the View menu, the keyboard shortcuts or a
-        layout, and their commands do nothing. */
+        panel (the Analyzer) is nowhere: not in the View menu, the keyboard shortcuts or a layout, and its command
+        does nothing. */
     bool areExperimentalFeaturesShown() const noexcept { return experimentalShown; }
     /** False for the commands of experimental features while they are hidden. */
     bool isCommandAvailable (juce::CommandID) const;

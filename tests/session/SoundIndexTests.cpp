@@ -5,6 +5,8 @@
 #include "dsp/threeosc/ThreeOscPresets.h"
 #include "session/SoundDescriptors.h"
 #include "session/ProgramFolder.h"
+#include "session/OfflineInstrument.h"
+#include "session/PartSounds.h"
 #include "session/SoundIndex.h"
 #include "session/PresetFolders.h"
 
@@ -13,6 +15,7 @@
 #include <cmath>
 #include <iostream>
 #include <random>
+#include <thread>
 
 using namespace spinus;
 
@@ -349,7 +352,7 @@ TEST_CASE ("Sound index: a saved sound is measured with its instrument, and kept
     REQUIRE (index.saveIndex());
     CHECK_FALSE (index.needsVisit (threeOsc()));
 
-    // Saved (Save this sound): its state beside the index, and the instrument is measured again for it.
+    // Saved (Save a sound): its state beside the index, and the instrument is measured again for it.
     SavedSounds saved (folder);
     const auto added = saved.add (threeOsc().key, "  My Kit  ", juce::MemoryBlock ("state", 5));
     REQUIRE (added.has_value());
@@ -424,7 +427,7 @@ TEST_CASE ("Sound index: a saved sound plays as the user set it up, in the helpe
     CHECK_FALSE (osc.presetFiles); // a saved sound is no preset file: it doesn't make every update visit 3x Osc
     CHECK_FALSE (index.needsVisit (threeOsc()));
 
-    // One instrument on its own (as Save this sound does), the rest of the index left as it is.
+    // One instrument on its own (as Save a sound does), the rest of the index left as it is.
     REQUIRE (saved.add (threeOsc().key, "Deep Bass 2", state).has_value());
     index.instruments["other"].source.key = "other";
     SoundIndexer::updateInstrument (index, helperOptions(), threeOsc(), {});
@@ -864,4 +867,285 @@ TEST_CASE ("Sound index: an instrument's preset files are listed again only when
     REQUIRE (chosen.add (threeOsc().key, mine));
     REQUIRE (chosen.save());
     CHECK (again.needsVisit (threeOsc()));
+}
+
+TEST_CASE ("Sound index: the role guess learnt from presets that name their role", "[sounds][index]")
+{
+    // Two kinds of preset: dark one-note sounds named basses, bright slow chords named pads; then unnamed
+    // ones of each kind.
+    juce::Random random (3); // the same every time
+    auto jitter = [&random] (auto&) { return 0.9 + 0.2 * random.nextDouble(); };
+    const TempFolder unused; // never saved
+    SoundIndex index (unused.folder.getChildFile ("index"));
+    auto& synth = index.instruments["plugin-synth"];
+    synth.source.key = "plugin-synth";
+    synth.source.name = synth.source.pluginName = "Synth";
+    synth.source.format = "CLAP";
+    auto make = [&] (const juce::String& name, const juce::String& role, bool bass)
+    {
+        juce::DynamicObject::Ptr sound = new juce::DynamicObject();
+        sounds::Descriptors d;
+        d.attack = (bass ? 0.005 : 0.3) * jitter (random);
+        d.sustain = bass ? 0.9 : 0.7;
+        d.release = (bass ? 0.05 : 0.8) * jitter (random);
+        d.brightness = (bass ? 300.0 : 3000.0) * jitter (random);
+        d.harmonicBrightness = bass ? 2.0 : 12.0;
+        d.fundamental = bass ? 65.0 : 130.0;
+        sound->setProperty ("name", name);
+        sound->setProperty ("id", name);
+        sound->setProperty ("role", role);
+        sound->setProperty ("roleFrom", role.isNotEmpty() ? "name" : "sound");
+        sound->setProperty ("soundRole", "lead");
+        sound->setProperty ("tracksPitch", true);
+        sound->setProperty ("polyphonic", ! bass);
+        sound->setProperty ("low", 24);
+        sound->setProperty ("high", bass ? 60 : 96);
+        sound->setProperty ("sound", sounds::toVar (d));
+        synth.sounds.add (juce::var (sound.get()));
+    };
+    for (int i = 0; i < 40; ++i)
+    {
+        make ("Bass " + juce::String (i), "bass", true);
+        make ("Pad " + juce::String (i), "pad", false);
+    }
+    // Too few roles to learn from (two): the rules decide.
+    make ("Mystery Low", "", true);
+    index.learnRoles();
+    CHECK (index.roleExamples == 0);
+    CHECK (synth.sounds.getLast()["soundRoleFrom"].toString() == "rules");
+
+    // With four roles named, the guess is learnt.
+    for (int i = 0; i < 10; ++i)
+    {
+        make ("Lead " + juce::String (i), "lead", true);
+        make ("Keys " + juce::String (i), "keys", false);
+    }
+    make ("Mystery High", "", false);
+    index.learnRoles();
+    CHECK (index.roleExamples == 100);
+    juce::var low, high;
+    for (const auto& s : synth.sounds)
+    {
+        if (s["name"].toString() == "Mystery Low")
+            low = s;
+        if (s["name"].toString() == "Mystery High")
+            high = s;
+    }
+    CHECK (low["soundRoleFrom"].toString() == "learnt");
+    CHECK (juce::StringArray { "bass", "lead" }.contains (low["role"].toString()));
+    CHECK (juce::StringArray { "pad", "keys" }.contains (high["role"].toString()));
+    // A preset its name decides keeps its role; the sound's guess is kept beside it.
+    CHECK (synth.sounds[0]["role"].toString() == "bass");
+    CHECK (synth.sounds[0]["soundRoleFrom"].toString() == "learnt");
+    CHECK (synth.sounds[0].hasProperty ("ruleRole"));
+}
+
+#if defined(SPINUS_PLUGIN_SCANNER) && defined(SPINUS_BROKEN_PLUGINS_DIR)
+TEST_CASE ("Sound index: playing a synth in the helper, out of Spinus", "[sounds][index][helper]")
+{
+    TempFolder temp;
+    SoundIndex index (temp.folder.getChildFile ("index"));
+    const auto synth = testSynth();
+    SoundIndexer::update (index, helperOptions(), { synth }, {}, {}, {});
+    REQUIRE (findSound (index.instruments.at (synth.key), "Dark Square") != nullptr);
+    const auto dark = (*findSound (index.instruments.at (synth.key), "Dark Square"))["id"].toString();
+    REQUIRE (dark.isNotEmpty());
+
+    // The target: Dark Square playing a phrase, rendered in the helper.
+    const std::vector<OfflineInstrument::Note> notes { { 36, 0.0, 0.4, 0.8f },
+                                                       { 43, 0.5, 0.4, 0.8f },
+                                                       { 36, 1.0, 0.8, 0.8f } };
+    juce::Array<juce::var> items;
+    juce::Array<juce::var> list;
+    for (const auto& n : notes)
+        list.add (object ({ { "note", n.note }, { "start", n.start }, { "length", n.length } }));
+    const auto target = temp.folder.getChildFile ("target.wav");
+    items.add (object ({ { "id", "target" },
+                         { "preset", dark },
+                         { "notes", list },
+                         { "tail", 0.3 },
+                         { "output", target.getFullPathName() } }));
+    items.add (object ({ { "id", "missing" },
+                         { "preset", "no such preset" },
+                         { "notes", list },
+                         { "output", temp.folder.getChildFile ("x.wav").getFullPathName() } }));
+    items.add (
+        object ({ { "id", "cut" },
+                  { "cut", object ({ { "file", target.getFullPathName() }, { "from", 0.5 }, { "length", 0.5 } }) },
+                  { "output", temp.folder.getChildFile ("cut.wav").getFullPathName() } }));
+    juce::String problem;
+    const auto rendered = parts::renderInHelper (helperOptions(), synth, items, {}, problem);
+    INFO (problem);
+    CHECK (problem.isEmpty());
+    REQUIRE (rendered.size() == 3);
+    CHECK (rendered[0]["output"].toString() == target.getFullPathName());
+    CHECK ((double)rendered[0]["peak"] > 0.01);
+    CHECK (rendered[1]["problem"].toString().contains ("no preset"));
+    // A saved sound (Save a sound) comes with its state: played from it, or said when it cannot be read.
+    {
+        const auto state = temp.folder.getChildFile ("saved.state");
+        juce::Array<juce::var> saved;
+        saved.add (object ({ { "id", "saved" },
+                             { "preset", "saved:1234" },
+                             { "state", state.getFullPathName() },
+                             { "notes", list },
+                             { "output", temp.folder.getChildFile ("saved.wav").getFullPathName() } }));
+        SoundSource osc;
+        osc.key = "stock-spinus.3x-osc";
+        osc.name = "3x Osc";
+        osc.format = "Spinus";
+        osc.file = "spinus:3x-osc";
+        osc.stockType = "spinus.3x-osc";
+        juce::String why;
+        auto none = parts::renderInHelper (helperOptions(), osc, saved, {}, why);
+        REQUIRE (none.size() == 1);
+        CHECK (none[0]["problem"].toString().contains ("could not read the saved sound"));
+        juce::MemoryBlock data;
+        {
+            auto instance = dsp::SpinusPluginFormat::create ("spinus:3x-osc");
+            REQUIRE (instance != nullptr);
+            instance->getStateInformation (data);
+        }
+        REQUIRE (state.replaceWithData (data.getData(), data.getSize()));
+        const auto heard = parts::renderInHelper (helperOptions(), osc, saved, {}, why);
+        INFO (why);
+        REQUIRE (heard.size() == 1);
+        CHECK_FALSE (heard[0].hasProperty ("problem"));
+    }
+    CHECK (temp.folder.getChildFile ("cut.wav").existsAsFile());
+    std::unique_ptr<juce::AudioFormatReader> reader (
+        juce::WavAudioFormat().createReaderFor (target.createInputStream().release(), true));
+    REQUIRE (reader != nullptr);
+    CHECK (reader->numChannels == 2);
+}
+
+TEST_CASE ("Sound index: an instrument that loads its sounds late is played once it sounds", "[sounds][index][helper]")
+{
+    // Silent for its first seconds, and finding its presets crashes it: the notes are still heard (presets are not
+    // looked for when none is asked for).
+    TempFolder temp;
+    const auto synth = testSynth ("difficult-synth.clap", "Spinus Difficult Synth");
+    juce::Array<juce::var> list;
+    list.add (object ({ { "note", 48 }, { "start", 0.0 }, { "length", 0.5 } }));
+    juce::Array<juce::var> items;
+    items.add (object ({ { "id", "part" },
+                         { "notes", list },
+                         { "output", temp.folder.getChildFile ("part.wav").getFullPathName() } }));
+    juce::String problem;
+    const auto rendered = parts::renderInHelper (helperOptions(), synth, items, {}, problem);
+    INFO (problem);
+    CHECK (problem.isEmpty());
+    REQUIRE (rendered.size() == 1);
+    CHECK ((double)rendered[0]["peak"] > 0.01);
+}
+
+TEST_CASE ("Sound index: a synth that crashes or hangs while it plays takes only the helper down",
+           "[sounds][index][helper]")
+{
+    TempFolder temp;
+    // The misbehaving synth's presets: "Crashes" and "Hangs" (left out of the index, so read from the plugin's list).
+    SoundIndex index (temp.folder.getChildFile ("index"));
+    const auto synth = testSynth ("misbehaving-synth.clap", "Spinus Misbehaving Synth");
+    SoundIndexer::update (index, helperOptions(), { synth }, {}, {}, {});
+    const auto& entry = index.instruments.at (synth.key);
+    REQUIRE (entry.problemPresets.size() == 2);
+    juce::Array<juce::var> notes;
+    notes.add (object ({ { "note", 45 }, { "start", 0.0 }, { "length", 1.5 } }));
+    for (const auto& id : entry.problemPresets)
+    {
+        juce::Array<juce::var> items;
+        items.add (object ({ { "id", "part" },
+                             { "preset", id },
+                             { "notes", notes },
+                             { "output", temp.folder.getChildFile (id + ".wav").getFullPathName() } }));
+        juce::String problem;
+        // Only here a short limit: the hang is the point.
+        const auto rendered = parts::renderInHelper (helperOptions (4000), synth, items, {}, problem);
+        CHECK (rendered.isEmpty());
+        INFO (problem);
+        CHECK ((problem.contains ("crashed") || problem.contains ("stopped answering")));
+    }
+
+    // Stopped by the user: the helper is killed at once.
+    juce::Array<juce::var> longNotes;
+    for (int i = 0; i < 600; ++i)
+        longNotes.add (object ({ { "note", 48 + i % 12 }, { "start", i * 1.0 }, { "length", 0.9 } }));
+    juce::Array<juce::var> items;
+    items.add (object ({ { "id", "long" },
+                         { "notes", longNotes },
+                         { "output", temp.folder.getChildFile ("long.wav").getFullPathName() } }));
+    juce::String problem;
+    const auto started = juce::Time::getMillisecondCounterHiRes();
+    std::atomic<bool> stop { false };
+    std::thread stopper (
+        [&]
+        {
+            juce::Thread::sleep (300);
+            stop = true;
+        });
+    parts::renderInHelper (helperOptions(), testSynth(), items, [&] { return stop.load(); }, problem);
+    stopper.join();
+    CHECK (problem == "Stopped.");
+    CHECK (juce::Time::getMillisecondCounterHiRes() - started < 30000.0);
+}
+#endif
+
+//==============================================================================
+//==============================================================================
+TEST_CASE ("Role guess on an instrument's measured presets (a file named by SPINUS_ROLE_EVAL)", "[.roles]")
+{
+    // A check by hand: the sound helper's output for an instrument whose presets' categories name their role
+    // (Surge XT's factory presets: spinus-plugin-scanner --sound-index). Each named preset is guessed from the
+    // others in 5 folds; prints how often the rules and the learnt guess agree with the name, per role.
+    const juce::File file (juce::SystemStats::getEnvironmentVariable ("SPINUS_ROLE_EVAL", {}));
+    if (! file.existsAsFile())
+        SKIP ("set SPINUS_ROLE_EVAL to the helper's output (one JSON line per preset)");
+    juce::StringArray lines;
+    file.readLines (lines);
+    std::vector<juce::var> named;
+    for (const auto& line : lines)
+    {
+        const auto v = juce::JSON::parse (line);
+        const auto& s = v["sound"];
+        if (s.isObject() && ! s.hasProperty ("problem") && ! (bool)s["silent"] && s["roleFrom"].toString() == "name")
+            named.push_back (s);
+    }
+    REQUIRE (named.size() > 100);
+    auto foldOf = [] (const juce::var& s) { return (int)((juce::uint32)s["id"].toString().hashCode() % 5u); };
+    std::map<juce::String, std::pair<int, int>> rules, learnt; // role: right, all
+    for (int fold = 0; fold < 5; ++fold)
+    {
+        sounds::RoleGuess guess;
+        for (const auto& s : named)
+            if (foldOf (s) != fold)
+                guess.add (s, s["role"].toString());
+        guess.prepare();
+        for (const auto& s : named)
+            if (foldOf (s) == fold)
+            {
+                const auto role = s["role"].toString();
+                ++rules[role].second;
+                ++learnt[role].second;
+                rules[role].first += s["ruleRole"].toString() == role ? 1 : 0;
+                learnt[role].first += guess.guess (s) == role ? 1 : 0;
+            }
+    }
+    auto line = [] (const char* name, const std::map<juce::String, std::pair<int, int>>& counts)
+    {
+        int right = 0, all = 0;
+        juce::String text;
+        for (const auto& [role, c] : counts)
+        {
+            right += c.first;
+            all += c.second;
+            text << " " << role << " " << juce::roundToInt (100.0 * c.first / juce::jmax (1, c.second)) << "% ("
+                 << c.second << ")";
+        }
+        std::cout << name << ": " << juce::String (100.0 * right / juce::jmax (1, all), 1) << "% of " << all << ";"
+                  << text << "\n";
+        return (double)right / juce::jmax (1, all);
+    };
+    const auto byRules = line ("rules ", rules);
+    const auto byLearning = line ("learnt", learnt);
+    CHECK (byLearning > byRules);
 }

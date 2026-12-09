@@ -1,9 +1,15 @@
 #pragma once
 
 #include "SoundIndexView.h"
+#include "session/OfflineInstrument.h"
 #include "session/SoundIndexService.h"
 
 #include <juce_gui_basics/juce_gui_basics.h>
+
+namespace spinus
+{
+class Session;
+}
 
 namespace spinus::ai
 {
@@ -13,7 +19,8 @@ class AiService;
 namespace spinus::ui
 {
 
-/** Options › Sound index: the whole sound index in one place. Its state and Update / Stop at the top, then:
+/** Options › Sound index: the whole sound index in one place. Its state, Update / Stop and Save a sound at the top,
+    then:
     - **Instruments**: every instrument Spinus could measure, ticked when the index measures it (Spinus's own
       and the downloaded ones always are; the user's plugins when ticked), with what was measured and what went
       wrong; Measure again, Forget its sounds, Show its sounds, Learn this instrument. One of the user's plugins
@@ -22,7 +29,10 @@ namespace spinus::ui
     - **Sounds**: every measured preset and sample, with search, problems and the user's own roles
       (SoundIndexView).
     - **Samples**: the Browser's sample folders with how many of their files are measured; Measure again.
-    Everything goes through the session's SoundIndexService, so the Track creator and the Browser see the same
+    Save a sound... opens an instrument's own window outside the project (SaveSoundWindow), where the user sets a
+    sound up (a kit, a patch) and saves it as their own (SavedSounds): measured into the index, listed under Your
+    saved sounds and loaded by name like a preset.
+    Everything goes through the session's SoundIndexService, so the Browser and agents (find_sounds) see the same
     index and the same update. */
 class SoundIndexPage final : public juce::Component, private juce::ChangeListener
 {
@@ -53,6 +63,24 @@ public:
     /** For Learn this instrument's Read the manual. */
     void setAiService (ai::AiService* service) noexcept { aiService = service; }
 
+    /** Save a sound needs the session: the instrument is loaded in it, outside the project, and plays through its
+        sample preview. Without one the button is off. */
+    void setSession (Session*);
+    /** Save a sound: `source`'s own window, outside the project, to set a sound up and save it (SaveSoundWindow).
+        False (and getMessage() says why) when it cannot open. */
+    bool saveSound (const SoundSource& source);
+    /** Keeps sounds saved in that window as the user's own (SavedSounds) and measures them into the index (in the
+        background, as an update does). False when none could be kept. */
+    bool keepSavedSounds (const SoundSource& source,
+                          const std::vector<std::pair<juce::String, juce::MemoryBlock>>& sounds);
+    /** The menu of Save a sound...: every installed instrument, the one selected in Instruments first. */
+    void fillSaveSoundMenu (juce::PopupMenu&);
+    /** What Play plays in Save a sound's window for this instrument (drums: a beat; others: a short phrase, then
+        a chord). */
+    static std::vector<OfflineInstrument::Note> phraseFor (const SoundSource&);
+    /** A line under the buttons: what Save a sound did. */
+    juce::String getMessage() const { return message.getText(); }
+
     struct FolderRow
     {
         juce::File folder;
@@ -81,14 +109,18 @@ private:
     void changeListenerCallback (juce::ChangeBroadcaster*) override;
     void updateButtons();
     void confirmDelete();
+    void showSaveSoundMenu();
+    void say (const juce::String& text);
 
     SoundIndexService& index;
     ai::AiService* aiService = nullptr;
+    Session* session = nullptr;
     std::vector<InstrumentRow> instruments;
     std::vector<FolderRow> folders;
-    juce::Label status;
+    juce::Label status, message;
     juce::TextButton updateButton { "Update sound index" }, stopButton { "Stop" },
-        againButton { "Measure again every silent or failed one" }, deleteButton { "Delete the index..." };
+        againButton { "Measure again every silent or failed one" }, saveButton { "Save a sound..." },
+        deleteButton { "Delete the index..." };
     juce::TabbedComponent tabs { juce::TabbedButtonBar::TabsAtTop };
     std::unique_ptr<InstrumentList> instrumentList;
     std::unique_ptr<SoundIndexView> sounds;
@@ -99,8 +131,8 @@ private:
 class SoundIndexWindow final : public juce::DocumentWindow
 {
 public:
-    /** Opens it (or brings it to the front) beside `near`. */
-    static void show (SoundIndexService&, juce::Component* near, ai::AiService* = nullptr);
+    /** Opens it (or brings it to the front) beside `near`. `session` for Save a sound. */
+    static void show (SoundIndexService&, juce::Component* near, ai::AiService* = nullptr, Session* session = nullptr);
     /** The open one's page (tests); null when it is closed. */
     static SoundIndexPage* getOpenPage();
     static void close();

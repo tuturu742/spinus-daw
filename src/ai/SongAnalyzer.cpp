@@ -1,7 +1,6 @@
 #include "SongAnalyzer.h"
 
 #include "AnalysisJobs.h"
-#include "session/PartSounds.h"
 #include "session/SongPreparation.h"
 
 #include <algorithm>
@@ -20,7 +19,8 @@ juce::var object (std::initializer_list<std::pair<const char*, juce::var>> items
     return juce::var (o);
 }
 
-using parts::separationModel; // 6 stems: guitars and piano apart from the other instruments
+/** Demucs with 6 stems: guitars and piano apart from the other instruments. */
+constexpr const char* separationModel = "htdemucs_6s";
 } // namespace
 
 //==============================================================================

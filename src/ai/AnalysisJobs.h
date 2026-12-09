@@ -8,7 +8,7 @@
 namespace spinus::ai
 {
 
-/*  The steps the analysis panels (the Analyzer, the Track creator) share with the AI service. Message
+/*  The steps the analysis (the Analyzer, SongAnalyzer) shares with the AI service. Message
     thread only; nothing is called back once `alive` is false (the panel is gone). */
 
 /** Starts a job (a method that answers {job}) and calls `finished` once when it ends: with its result, or

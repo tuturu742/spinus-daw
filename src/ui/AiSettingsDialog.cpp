@@ -115,8 +115,7 @@ AiSettingsDialog::AiSettingsDialog (ai::AiService& s) : service (s)
     experimentalToggle.setToggleState (service.showsExperimentalFeatures(), juce::dontSendNotification);
     experimentalToggle.onClick = [this] { setShowExperimental (experimentalToggle.getToggleState()); };
     experimentalNote.setText ("Shows features that are still being worked on and may change, be slow or not work "
-                              "well: for now the Analyzer and the Track creator in the View menu. Turning this off "
-                              "closes them.",
+                              "well: for now the Analyzer in the View menu. Turning this off closes it.",
                               juce::dontSendNotification);
     timeLimitLabel.setText ("Wait for an answer:", juce::dontSendNotification);
     timeLimitBox.setTooltip ("How long Spinus waits for the AI service before it stops and says there was no "

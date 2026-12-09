@@ -293,7 +293,7 @@ juce::String instructionsFor (bool musicTools)
                          "The overview's 'learnedInstruments' are the instruments the user taught Spinus (and the "
                          "sample banks learned for them): prefer them, and call learned_instruments for how to add "
                          "each and load a bank. search_manual answers how a device, command or feature works; "
-                         "reference_style gives the style of the user's reference songs (from the Track creator). "
+                         "reference_style gives the style of the user's reference songs, if they have any. "
                          "Check your work with check, and render to measure the loudness of the mix, each section "
                          "and each part."
                    : "Start with song_summary. Edit with run_commands (Spinus commands; command_help gives their "
@@ -1124,15 +1124,14 @@ juce::var AgentInterface::nativeTools() const
                 object ({ { "type", "array" }, { "description", "The commands, in order" }, { "items", step } }) } },
             { "steps" }),
         Does::replaces));
-    tools.add (
-        tool ("list_analyzed_songs",
-              "The songs the user has analyzed in Spinus (the Analyzer or the Track creator), by name, with what "
-              "was measured of each. Works without Spinus's AI. song_analysis tells what was found.",
-              noInput, Does::reads));
+    tools.add (tool ("list_analyzed_songs",
+                     "The songs the user has analyzed in Spinus (the Analyzer, or analyze_song), by name, with what "
+                     "was measured of each. Works without Spinus's AI. song_analysis tells what was found.",
+                     noInput, Does::reads));
     tools.add (tool (
         "song_analysis",
         "What Spinus measured of an analyzed song, to work with it as a reference: tempo and where the bars start, "
-        "key, loudness, and (when the Track creator measured it) its sections, chords per bar, drum groove, each "
+        "key, loudness, and (when its style was measured) its sections, chords per bar, drum groove, each "
         "part's range and how busy it is. The exact notes and drum hits only when the user allows it in the "
         "Analyzer (Provide full data through MCP): then ask for one part with `part`.",
         schema (
@@ -1145,7 +1144,7 @@ juce::var AgentInterface::nativeTools() const
         Does::reads));
     tools.add (tool (
         "analyze_song",
-        "Analyze a song (an audio file) as a reference, as the user does in the Analyzer or the Track creator: its "
+        "Analyze a song (an audio file) as a reference, as the user does in the Analyzer: its "
         "tempo and bars, key, loudness, stems, notes, sections, chords per bar and drum groove, kept with the "
         "user's analyzed songs. It runs in the background on the user's computer and takes minutes (a song analyzed "
         "before is ready at once): this answers at once with the songs being analyzed. Ask analysis_progress until "
@@ -2122,7 +2121,7 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
             return reply (text (songs.getArray() != nullptr && ! songs.getArray()->isEmpty()
                                     ? juce::JSON::toString (songs)
                                     : "No songs are analyzed yet. analyze_song analyzes one, or the user does in "
-                                      "Spinus's Analyzer (Track Analyzer) or the Track creator."));
+                                      "Spinus's Analyzer (Track Analyzer)."));
         }
         juce::String error;
         const auto readSeconds = [&arguments] (const char* key)

@@ -1,10 +1,10 @@
 """The project harness: the music harness's tools working on the open project (DESIGN.md §12.11).
 
-The Track creator's harness (harness.py) edits a song plan of its own; this one reads the project Spinus sends
-(the assistant's context: project.json, the devices that can be added, each device's parameters with the values
-they show) and turns every edit into Spinus commands. A working copy of the project follows the edits, so a later
-tool sees an earlier one's channels, notes and clips; what an edit makes before Spinus has made it is named by a
-reference to its step ("$3.channel"), which Spinus fills in when it performs the steps.
+It reads the project Spinus sends (the assistant's context: project.json, the devices that can be added, each
+device's parameters with the values they show) and turns every edit into Spinus commands. A working copy of the
+project follows the edits, so a later tool sees an earlier one's channels, notes and clips; what an edit makes
+before Spinus has made it is named by a reference to its step ("$3.channel"), which Spinus fills in when it
+performs the steps.
 
 Two callers: the assistant collects the steps into one proposal the user applies (AGENTS rule 3); the live
 interface for outside agents performs each tool call's steps at once, as one undo step (AGENTS rule 3's

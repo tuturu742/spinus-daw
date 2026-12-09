@@ -11,8 +11,8 @@
 namespace spinus
 {
 
-/** What Spinus has learnt about songs, kept for every project: the analysis library, shared by the Analyzer
-    and the Track creator, in the settings folder (settings/ai/library), never inside a project.
+/** What Spinus has learnt about songs, kept for every project: the analysis library, shared by the Analyzer,
+    `spinus --analyze` and agents, in the settings folder (settings/ai/library), never inside a project.
 
     One folder per song, named by its contents (the first 20 hex digits of its SHA-256), so a song renamed,
     moved or used in another project is still recognised:
@@ -21,7 +21,7 @@ namespace spinus
       last file name, and what was found: `rhythm` (ai.v1.analyze.tempo's result), `key`, `loudness`
       (ai.v1.mix.analyze's measurements of the whole song), `notes` and `drums` per separation
       ("<model>/<stem>": Basic Pitch's notes in seconds, the drum hits), `stems` (per separation model: its
-      stems' names), and `features` (the Track creator's measurements, with their own version).
+      stems' names), and `features` (the song's style, SongAnalyzer, with their own version).
     - `stems/<model>/<stem>.flac`: the stems, as 24-bit FLAC (smaller than the 32-bit float WAV files the AI
       service writes, and exact enough to listen to and analyze again). A model names its number
       of stems (htdemucs: 4, htdemucs_6s: 6, mvsep_mega_53: many), so stems are reused only for the same

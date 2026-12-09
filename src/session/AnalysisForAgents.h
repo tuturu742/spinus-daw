@@ -9,7 +9,7 @@ namespace spinus::agents
     without the AI service: it only reads song.json.
 
     Songs are named by their file name and library key, never by where they are on this computer. By default
-    an agent gets what was measured about a song (tempo, bars, key, loudness, and the Track creator's
+    an agent gets what was measured about a song (tempo, bars, key, loudness, and the song's
     structure, chords, groove, ranges and parts); the exact notes and drum hits only when the user allows it in
     the Analyzer ("Provide full data through MCP", off by default), since they can copy a song's melodies and
     go to the agent's provider. */

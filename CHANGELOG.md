@@ -5,6 +5,15 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Removed: the Track creator.** The experimental Track creator (View › Track creator: reference songs, a
+  description, sounds for each part and a written song) is gone, with its AI writer and its parts of the AI
+  service. Coding agents connected to Spinus now write songs far better than it did, with the same tools, so it
+  was no longer worth keeping. What it shared with the rest of Spinus stays: the Analyzer and your saved
+  analyses, the sound index, Learn this instrument, the assistant, agents' `reference_style` and the Automixer.
+  **Save this sound** moved to **Options › Sound index**, as the **Save a sound...** button: see
+  [Save a sound](docs/user/sound-index.md#save-a-sound). Sounds you saved before still load by their names.
+  An old workspace layout with the Track creator open still opens, without it.
+
 - **Agents can tell Spinus where a plugin keeps its preset files.** The Channel Rack's **Preset files** had no
   counterpart for coding agents, so an instrument whose preset folder nobody had chosen had no presets for them.
   The new `preset_folders` tool lists the folders chosen for a device's plugin, adds one (and says how many
@@ -76,7 +85,7 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
   with the new `teach_instrument` tool: notes, modes and keys, added to what is there; keys you marked stay as
   you set them. `export_instrument_profile` and `import_instrument_profile` do Export... and Import... for
   agents. For agents, the text Spinus itself gives for a strummer's chord keys is now `howToPlayChords`. See
-  [Track creator](docs/user/track-creator.md#sounds-for-each-part) and
+  [Learn this instrument](docs/user/channel-rack.md#learn-this-instrument) and
   [Agents](docs/user/agents.md#learning-an-instrument).
 
 - **Pitch wheel, mod wheel and MIDI controllers as automation.** Bends and vibrato for instruments that do
@@ -1225,13 +1234,12 @@ The first release: 0.1.0-rc.1 (below) with these fixes and additions.
   in common: tempo, key and mode, the chords they use and their favourite progressions, the drum groove
   step by step, which parts play and how high or low, how long the sections are, and how loud the songs
   are. Each song is analyzed once and remembered, so adding it again is instant. The summary is shown in
-  plain words and can be saved as a file. Your list of songs and the summary are remembered. See
-  [the Track creator](docs/user/track-creator.md).
+  plain words and can be saved as a file. Your list of songs and the summary are remembered. (The Track creator was removed later.)
 - **Saved analyses** (Analyzer and Track creator): what Spinus finds about a song (tempo, key, stems,
   notes, style) is kept and shared by both, so a song is never split or analyzed twice. Dropping a song
   the Analyzer has seen before offers **Continue from the existing analysis** or **Analyze anew**.
   **Saved analyses...** shows the space it takes and deletes stems or songs (never your own audio files).
-  See [Saved analyses](docs/user/track-creator.md#saved-analyses).
+  See [Saved analyses](docs/user/analyzer.md#saved-analyses).
 - **Track creator, better summaries** (checked on 23 real songs in five styles): the drum groove comes from
   the drum part itself, so straight songs no longer read as swung; songs with different grooves are no
   longer averaged into one; sections follow 4- and 8-bar phrases; a chord loop counts the same whichever
@@ -1244,7 +1252,7 @@ The first release: 0.1.0-rc.1 (below) with these fixes and additions.
   separate program, so a plugin that crashes or freezes is only skipped; later updates listen only to what
   is new or changed. **Show sounds...** lists and searches the results, and **Saved analyses...** shows the
   space they take and deletes them. No AI is needed. See
-  [Your sounds](docs/user/track-creator.md#your-sounds).
+  [The sound index](docs/user/sound-index.md).
 - **Track creator, sounds for each part:** on its new **Sounds for each part** page, **Choose sounds** picks
   the closest sounds you have for the songs' bass, chords and melody, lead and drums: the right kind of
   sound, covering the part's notes, playing chords when the part does, and closest to the songs' own parts,
@@ -1253,7 +1261,7 @@ The first release: 0.1.0-rc.1 (below) with these fixes and additions.
   **Tune toward the references**, on each synth part, tunes it toward the songs in a separate program (a
   crashing synth cannot take Spinus down). **Listen** and **The songs'** let you compare, the list beside each part swaps
   it, and **Add these sounds to the project** makes the channels, effects and a pattern with a short phrase
-  on each, as one undo step. See [Sounds for each part](docs/user/track-creator.md#sounds-for-each-part).
+  on each, as one undo step.
 - **Track creator, write a song:** on its new **Write a song** page, **Write** writes a new song in the style
   of your songs: sections as long as theirs, chord loops from the chords they use (new combinations, not a
   copy of one song), the drums on the steps they play with a fill at each section's end, a bass on the
@@ -1262,8 +1270,7 @@ The first release: 0.1.0-rc.1 (below) with these fixes and additions.
   again and keeps the rest, and **Apply** puts it in the project (tempo, key, channels, a pattern per
   section, a Playlist track and markers) as one undo step. **Mix it...** opens the Automixer toward your
   first song. With **Let the AI vary the plan** and an AI connection, the AI may change the sections, the
-  chord loops and the melody's shape, checked against the style. See
-  [Write a song](docs/user/track-creator.md#write-a-song).
+  chord loops and the melody's shape, checked against the style.
 - **Track creator, one path in four steps:** **1. References** (optional: songs you like), **2. Description**,
   **3. Parts**, **4. Write a song**. With references, the description starts as their style in words ("Like
   your songs: about 128 BPM, in A minor, four-on-the-floor drums; with drums, bass, synth chords and a lead
@@ -1275,7 +1282,7 @@ The first release: 0.1.0-rc.1 (below) with these fixes and additions.
   tempo, key, pace, mood and energy (slowburn, brooding, euphoric, laid-back, darker...), length,
   instruments and what to leave out; a genre it doesn't know is said ("not recognized: a neutral style").
   It reads on your computer; with **Let the AI read it** and an AI connection, the AI reads it instead,
-  checked. See [Describe a song](docs/user/track-creator.md#describe-a-song).
+  checked.
 - **Track creator, your parts:** step 3 holds the song's parts, and they are yours: it starts with the
   instruments your description names ("guitar, bass and drums") or empty; **Suggest parts...** proposes your
   genre's (rock: drums, bass, two rhythm guitars and a lead guitar), a sketch or a full arrangement; **Add

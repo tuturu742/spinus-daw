@@ -115,6 +115,30 @@ bool SoundIndexService::refreshInstrument (const juce::String& key)
     return true;
 }
 
+bool SoundIndexService::measureNewSounds (const juce::String& key)
+{
+    std::optional<SoundSource> source;
+    for (auto& s : getAllSources())
+        if (s.key == key)
+            source = s;
+    if (! source)
+        return false;
+    if (! isAlwaysMeasured (source.value()))
+        setIncluded (key, true);
+    enqueue ({ source.value().name,
+               [o = options, s = source.value()] (SoundIndex& index, const std::function<bool()>& stop,
+                                                  const std::function<void (const SoundIndexer::Progress&)>& report)
+               {
+                   SoundIndexer::Progress p;
+                   p.stage = "instruments";
+                   p.total = 1;
+                   p.current = s.name;
+                   report (p);
+                   return SoundIndexer::updateInstrument (index, o, s, stop);
+               } });
+    return true;
+}
+
 void SoundIndexService::refreshSamples (const juce::Array<juce::File>& filesOrFolders)
 {
     if (filesOrFolders.isEmpty())
@@ -325,6 +349,8 @@ void SoundIndexService::listen (const SoundIndex::Row& row, const std::function<
     auto* item = new juce::DynamicObject();
     item->setProperty ("id", "listen");
     item->setProperty ("preset", row.id);
+    if (SavedSounds::isSaved (row.id)) // a saved sound comes with its state
+        item->setProperty ("state", SavedSounds::stateFileIn (getFolder(), row.id).getFullPathName());
     item->setProperty ("notes", notes);
     item->setProperty ("tail", 1.0);
     item->setProperty ("output", output.getFullPathName());
