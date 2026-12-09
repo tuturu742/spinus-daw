@@ -297,8 +297,8 @@ Markdown files (an `AGENTS.md`, for example).
 - Plugins you installed yourself work in scripts by their name and file, as `--describe` can't list them:
   add one in Spinus, save, and look at the project with `--check` to see how it is named.
 - A plugin's presets load by name with `device.loadPreset`, like 3x Osc's: its programs, the presets a CLAP
-  plugin lists, Surge XT's patches, OB-Xf's and Odin 2's, and the sounds you saved for it with **Save this sound**
-  (Track creator). `spinus --presets <project>` lists them. It is one undo step, like any command. Some plugins
+  plugin lists, Surge XT's patches, OB-Xf's and Odin 2's, and the sounds you saved for it with
+  [Save a sound](sound-index.md#save-a-sound). `spinus --presets <project>` lists them. It is one undo step, like any command. Some plugins
   only change their sound in their own window (BFD, Ample's): save a sound for them first, then load it by name.
 - `--run` and `--render` load Spinus's instruments and effects, and Windows plugins through Wine, as
   Spinus does. A slow plugin makes them slow too.
@@ -323,12 +323,12 @@ spinus --learn ~/Music/Song --device 6
 
 ## Analyzing songs
 
-`spinus --analyze <song or folder>` measures songs as the [Analyzer](analyzer.md) and the
-[Track creator](track-creator.md) do, without the window: tempo and bars, key, loudness, the stems, the notes
+`spinus --analyze <song or folder>` measures songs as the [Analyzer](analyzer.md) does,
+without the window: tempo and bars, key, loudness, the stems, the notes
 and drum hits, and the style (sections, chords per bar, drum groove, each part's range). You can name several
 songs; a folder means its songs and those one folder down (an album with CD 1 and CD 2). What it measures is
-kept with your [saved analyses](track-creator.md#saved-analyses), so the songs then show as analyzed in the
-Analyzer and the Track creator, and coding agents can read them.
+kept with your [saved analyses](analyzer.md#saved-analyses), so the songs then show as analyzed in the
+Analyzer, and coding agents can read them.
 
 It needs AI turned on in Spinus (Options › AI) and the analysis engine installed, as the Analyzer does, and it
 runs on this computer. A song takes a few minutes; one analyzed before is ready at once. If model files are

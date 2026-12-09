@@ -41,12 +41,81 @@ agents can learn an instrument too, without the window: `spinus --learn` on the
 [command line](command-line.md#learning-an-instrument), and the `learn_instrument` tool for
 [agents](agents.md). The window also has two **How to play** boxes for notes in your own words (techniques,
 what the wheels do, which settings to set); agents read them, and can write down what they work out with
-`teach_instrument`. The window is the same
-as in the Track creator; [Learn this instrument](track-creator.md#sounds-for-each-part) there explains it in
-full. Spinus's own instruments that play every key (3x Osc, the Sampler) and the free synths it gets (Surge XT,
+`teach_instrument`. It also opens from **Options › Sound index**. Spinus's own instruments that play every key (3x Osc, the Sampler) and the free synths it gets (Surge XT,
 OB-Xf, Odin 2, Six Sines) come with what it knows of them: every key plays, with a few words on what they suit.
 The Drum Machine and the Beat Slicer don't: you choose which key plays each pad or slice, and they tell Spinus
 the names themselves.
+
+The window in full:
+
+- **The keyboard.** All 128 keys. Drag across keys to select them, then mark them **Plays** (sounds as a note),
+  **Switch** (changes the articulation or the mode), **Special** (another job, such as a strummer's chord keys),
+  **Unused** or **Not known**; for switch and special keys, type what they do ("palm mute") before marking. Keys
+  are named as the Piano roll names them, middle C being C5; hover a key to see its MIDI number too (instruments'
+  manuals number octaves differently), what it does and where Spinus learned it. From then on **Play** in
+  [Save a sound](sound-index.md#save-a-sound), the sound index's test notes, the [Analyzer](analyzer.md)'s notes
+  and coding agents' notes play only on the keys marked Plays, moving a note up or down by octaves (as few as it
+  takes) onto one. An instrument with no keys marked Plays plays any note.
+- **Listen to every key** lets Spinus find out for you: it plays every key of the mode shown, one at a time (in
+  its separate helper program, a few minutes), and listens. A key that sounds at its own pitch plays; one that
+  sounds at another pitch or plays a chord is special; a silent key after which notes sound different is a switch
+  key; a silent one that changes nothing is unused. A drum kit works too: each drum is a special key (a sound, not
+  a note), and Spinus waits for a cymbal to stop ringing before the next key, so the keys after it aren't taken
+  for drums. A cymbal's choke key (it stops the cymbal) makes no sound of its own, so it shows as unused. For a
+  mode entered by a key, set that key under **How to enter it** first: Spinus plays it before every key. What it
+  heard is shown as a proposal: the keys that would change get a dot of their new colour, and nothing changes
+  until **Apply** (**Discard** drops it). Keys you marked yourself stay as you set them, and so do keys a manual
+  or an imported file named: listening only fills in the keys they don't mention. So when listening gets an
+  instrument wrong (one that plays a slightly different recording on every hit can fool it into hearing switch
+  keys that aren't there), mark those keys yourself or read its manual, and listening again won't undo it. It
+  listens to the sound the channel has (or the instrument as it opens, from the sound index); **Stop listening**
+  keeps nothing. Then **Save**. It also notes the octave the keys sound in: some basses sound an octave under
+  their keys (key 40 plays the low E that sounds as E1), and the Analyzer and coding agents then write notes on
+  the keys that sound the pitches meant.
+- **Ask the plugin** reads the names the instrument gives its keys itself, in a few seconds: a drum machine's
+  "Kick" and "Snare", a sampled instrument's key switches ("Palm mute"). A key the instrument calls a key switch
+  (or whose name says so, such as "KS Legato" or "Articulation 2") is proposed as a switch with that name; any
+  other named key as one that plays, with its name. Few instruments name their keys (most commercial sampled
+  instruments don't), so it often says the instrument names none; Listen to every key works on any instrument.
+  What it says is a proposal like a listening's: **Apply** or **Discard**. When they disagree, what counts most is
+  what you marked yourself, then a manual or an imported file, then the plugin's own names, then listening.
+  Spinus's own Drum Machine names its pads by their sounds.
+- **Read the manual** has the AI read the instrument's manuals and propose what they say: its modes (a guitar's
+  normal and strummer modes), how to enter each (a button, or the key that switches to it), what each suits,
+  whether it plays chords, and what the keys of each mode do: each switch key gets a short name ("palm mute")
+  and, where the manual gives one, its rule (when to press it, what its velocity does), which you see when you
+  point at the key and which agents read before they use it. Add manuals on the **Manuals** row: type or paste
+  a web page's address and press **Add**, or **Choose file...** for a PDF (or a page saved as a file) on this
+  computer. Add as many as you have, official or not, one per mode if that is how they come; a manual behind a
+  login or a paywall can be downloaded and added as a file. Then press **Read the manual**. What it says is a
+  proposal: the keys that would change get a dot, and **Apply** adds the modes it names, fills in what a mode
+  doesn't say yet and marks the keys, leaving everything you set yourself as it is (**Discard** drops it).
+  Manuals number octaves differently (middle C is C3 in many, C4 in others; Spinus calls it C5); when a manual
+  doesn't say, Spinus moves its keys by octaves to fit what it heard with Listen to every key, so listening
+  first helps. Each manual is noted with the instrument's version it was read for; after the instrument is
+  updated, the list says it may be out of date, so you can read it again. Read the manual needs the AI turned
+  on (Options > AI) and an AI connection; the manuals' text goes only to the AI you chose, and Spinus keeps
+  only what they say about the keys (where the manuals are, not their text).
+- **Modes.** An instrument can have several (a sampled guitar's normal and strummer modes): **Add mode**, name
+  it, and say how to enter it (in words, or the key that switches to it), what it is good for ("strummed rhythm,
+  country and folk") and whether it plays chords. Each mode has its own keyboard. A coding agent writing a part
+  picks the mode that suits it.
+- **How to play**: two text boxes for notes in your own words, over as many lines as you like. The left one is
+  about the whole instrument: playing techniques, what the pitch wheel, the mod wheel and other MIDI
+  controllers do and how far they go, which of the plugin's settings to set (to turn a strummer on, say), what
+  suits which genre. The right one is about the mode shown: which keys to combine and when. Coding agents read
+  these notes before they write for the instrument, and can add their own
+  ([agents](agents.md#learning-an-instrument)); the notes are saved, exported and imported with the rest.
+- Nothing is kept until **Save**; **Forget this instrument** removes what Spinus knew of it (for an instrument
+  that came with a profile, it brings the original back). It is kept per instrument, beside the sound index.
+- **Export...** saves what Spinus knows of the instrument as a file you can share (the facts about its keys
+  and modes, the notes on how to play, and the manuals that are web pages; never the manuals' text).
+  **Import...** reads such a file as a proposal, like a manual's: Apply takes it, the keys you marked yourself
+  stay yours, and its notes on how to play fill only the boxes that are empty. Imported keys say
+  "from an imported profile" when you hover them. Notes it plays, set in an earlier version, becomes the first
+  mode's playing keys.
+
+![Learn this instrument](images/learn-instrument.png)
 
 ### Sample banks
 
@@ -80,8 +149,10 @@ with its minimal one are two banks. Listen to every key finds each kit's drums f
 Many sampled instruments keep their presets as files in a folder of their own that no host can list (many sampled
 guitars and basses keep them in a "Presets" folder under Documents). Right-click a channel's name › **Preset files** › **Add a folder of its
 preset files...** and choose that folder: the assistant and coding agents can then list and load those presets
-on any channel with that instrument (`list_presets`, `device.loadPreset`), the Track creator can pick them, and
-the [Analyzer](analyzer.md)'s **Closest preset** chooses from them.
+on any channel with that instrument (`list_presets`, `device.loadPreset`), the [sound index](sound-index.md)
+measures them like any preset, and the [Analyzer](analyzer.md)'s **Closest preset** chooses from them. If the
+files aren't the instrument's own settings, the sound index shows them as "(not measured)": keep the sounds with
+[Save a sound](sound-index.md#save-a-sound) instead.
 **Stop using** a folder in the same menu. It is there for plugins, but not VST2 plugins, which keep their sound in
 a format Spinus can't write: use the instrument's VST3 version.
 

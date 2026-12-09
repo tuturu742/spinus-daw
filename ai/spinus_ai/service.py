@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import difflib
 import functools
 import hashlib
 import importlib.util
@@ -64,15 +65,27 @@ SEARCH_MANUAL = Tool(
         "required": ["query"],
     },
 )
-# The user's reference songs in the Track creator (track-creator.json, which Spinus keeps in this service's folder):
-# what their style shares, in plain words, with the song the user described.
+# What songs of the analysis library share, in plain words (spinus_ai.style on their kept features).
 REFERENCE_STYLE = Tool(
     "reference_style",
-    "The user's reference songs in Spinus's Track creator: their names, the style they share in plain words "
-    "(tempo, key, chords, drums, parts, sections, loudness), and the song the user described there (and its "
-    "lyrics). Use it when the user asks for a song like their references.",
-    {"type": "object", "properties": {}, "required": []},
+    "What the songs you name share, in plain words: tempo, key, chords, drums, parts, sections, loudness. Name "
+    "songs from the analysis library, as list_analyzed_songs (or spinus --songs) lists them and song_analysis "
+    "takes them: a name or a song key each. Each must have its style measured (the Analyzer's Also measure its "
+    "style, spinus --analyze or analyze_song). Use it when the user asks for a song like some songs they like.",
+    {
+        "type": "object",
+        "properties": {
+            "songs": {
+                "type": "array",
+                "items": {"type": "string"},
+                "minItems": 1,
+                "description": "Analyzed songs, by name (without the extension is fine) or song key",
+            }
+        },
+        "required": ["songs"],
+    },
 )
+LIBRARY_VERSION = 1  # song.json's version in the analysis library (AnalysisLibrary::version in Spinus)
 
 
 class RpcError(Exception):
@@ -107,7 +120,6 @@ class Service:
         self.connections = ConnectionStore(config, keys)
         self.routing = Routing(config, self.connections)
         self.usage = UsageLog(config)
-        self.compose_stops: dict[str, dict[str, bool]] = {}  # an AI writer's job -> "stop now" said
         self.manual = Manual(docs)
         self.commands = load_commands(schema)
         self.models = ModelStore(config, models)
@@ -177,14 +189,7 @@ class Service:
             "ai.v1.presets.match": self.presets_match,
             "ai.v1.mix.analyze": self.mix_analyze,
             "ai.v1.mix.plan": self.mix_plan,
-            "ai.v1.mix.toward": self.mix_toward,
             "ai.v1.style.summarize": self.style_summarize,
-            "ai.v1.song.write": self.song_write,
-            "ai.v1.song.describe": self.song_describe,
-            "ai.v1.song.prompt": self.song_prompt,
-            "ai.v1.song.compose": self.song_compose,
-            "ai.v1.song.composer": self.song_composer,
-            "ai.v1.song.composeStop": self.song_compose_stop,
             "ai.v1.instrument.readManual": self.instrument_read_manual,
             "ai.v1.effect.readManual": self.effect_read_manual,
         }
@@ -331,7 +336,6 @@ class Service:
                 await say({"kind": "error", "message": str(error)})
             finally:
                 self.jobs.pop(job, None)
-                self.compose_stops.pop(job, None)
 
         self.jobs[job] = asyncio.create_task(run())
         return job
@@ -1015,7 +1019,7 @@ class Service:
         return {"job": self.job(notify, work)}
 
     # -----------------------------------------------------------------------------------------------
-    # Track creator: the style of reference songs (spinus_ai.style).
+    # The style of reference songs (spinus_ai.style).
 
     async def style_summarize(self, params: dict[str, Any], notify: Notify) -> Any:
         """What reference songs share: {songs: [song]}, each song either {features} (from an earlier result's
@@ -1025,7 +1029,7 @@ class Service:
         The result is the style summary, with each song's features in perSong (kept by Spinus, so a song
         is measured once). Needs NumPy only."""
         if importlib.util.find_spec("numpy") is None:
-            raise RpcError(-32000, "The Track creator needs NumPy: install the python-numpy package.")
+            raise RpcError(-32000, "Summing up a style needs NumPy: install the python-numpy package.")
         songs = params.get("songs")
         if not isinstance(songs, list) or not songs or not all(isinstance(s, dict) for s in songs):
             raise RpcError(-32602, "songs must be a list of songs.")
@@ -1067,205 +1071,6 @@ class Service:
             return await run_blocking(lambda: style.summarize(features))
 
         return {"job": self.job(notify, work)}
-
-    async def song_write(self, params: dict[str, Any], notify: Notify) -> Any:
-        """A new song in the style of a summary (spinus_ai.songwriter): {summary (ai.v1.style.summarize's
-        result), seed, parts (the user's list: [{id, name, role}], roles as songwriter.ROLES), arrangement (without
-        parts, what proposes them: "sketch", the default, four; "full", about ten), refine
-        (let the AI vary the plan; default false), variety (how far its choices may move from the songs':
-        "close", "balanced", the default, or "adventurous"; songwriter.VARIETIES), song and redo ({part} or
-        {section}): that song with one part or section written anew from the seed, with the song's own variety} ->
-        the song. Rules only, with no model
-        and no AI connection; with refine and a connection, the AI may vary the plan (checked), the rules still
-        write every note, and without one (or when it fails) the rules' song stands, with a note saying so."""
-        from . import songwriter
-
-        summary = params.get("summary")
-        if not isinstance(summary, dict) or summary.get("kind") != "spinus.style-summary":
-            raise RpcError(-32602, "summary must be the Track creator's style summary.")
-        try:
-            seed = int(params.get("seed", 0)) & 0x7FFFFFFF
-        except (TypeError, ValueError) as error:
-            raise RpcError(-32602, "seed must be a number.") from error
-        size = str(params.get("arrangement") or "sketch")
-        if size not in songwriter.SIZES:
-            raise RpcError(-32602, "arrangement is sketch or full.")
-        try:
-            variety = songwriter.variety_of(params.get("variety"))
-        except ValueError as error:
-            raise RpcError(-32602, str(error)) from error
-        parts = params.get("parts")
-        if parts is not None:
-            try:
-                parts = songwriter.check_parts(parts)
-            except ValueError as error:
-                raise RpcError(-32602, str(error)) from error
-        redo = params.get("redo")
-        if redo is not None and (not isinstance(redo, dict) or not (redo.get("part") or redo.get("section"))):
-            raise RpcError(-32602, "redo names a part or a section.")
-        if redo is not None:
-            try:
-                songwriter.check_song(params.get("song"))
-            except ValueError as error:
-                raise RpcError(-32602, str(error)) from error
-
-        async def work(say: Callable[[dict[str, Any]], Awaitable[None]]) -> Any:
-            if redo is not None:
-                from .compose import redo_kept
-
-                part, section = redo.get("part"), redo.get("section")
-                section = str(section).removesuffix("-last") if section else None  # the last chorus is the chorus
-                again = redo_kept(songwriter.unlifted(dict(params["song"])), summary, seed,
-                                  str(part) if part else None, section)  # fmt: skip
-                return songwriter.lift_last_chorus(again)
-            song = songwriter.write(summary, seed, size, parts, variety)
-            if not params.get("refine"):
-                return songwriter.lift_last_chorus(song)
-            try:
-                refined = await songwriter.refine(self.client, self.connections, self.routing, self.usage, summary,
-                                                  song, say)  # fmt: skip
-                return songwriter.lift_last_chorus(refined)
-            except NoConnection:
-                song["note"] = "Written by the rules only: no AI connection is set up."
-            except ProviderError as error:
-                song["note"] = f"Written by the rules only: the AI failed ({error})."
-            song["plain"] = songwriter.describe(song)
-            return songwriter.lift_last_chorus(song)
-
-        return {"job": self.job(notify, work)}
-
-    def compose_setup(self, params: dict[str, Any]) -> tuple[Any, str]:
-        """The Setup (spinus_ai.compose) and reasoning level of an ai.v1.song.compose call, checked."""
-        from . import compose, songwriter
-        from .gateway import EFFORTS
-
-        summary = params.get("summary")
-        if not isinstance(summary, dict) or summary.get("kind") != "spinus.style-summary":
-            raise RpcError(-32602, "summary must be the Track creator's style summary.")
-        size = str(params.get("arrangement") or "sketch")
-        if size not in songwriter.SIZES:
-            raise RpcError(-32602, "arrangement is sketch or full.")
-        effort = str(params.get("effort") or "")
-        if effort and effort not in EFFORTS:
-            raise RpcError(-32602, f"The reasoning level is {', '.join(EFFORTS)}, or none for the model's own.")
-        try:
-            setup = compose.Setup.make(summary, params.get("parts"), size, params.get("candidates"),
-                                       params.get("current"), params.get("effects"), params.get("variety"),
-                                       params.get("modes"))  # fmt: skip
-        except ValueError as error:
-            raise RpcError(-32602, str(error)) from error
-        return setup, effort
-
-    async def song_compose(self, params: dict[str, Any], notify: Notify) -> Any:
-        """A song written by the AI, opt-in: {summary, seed, parts, arrangement, candidates (part id -> [{id, name}]:
-        sounds from the sound index it may pick, each with its instrument's modes when Spinus learned them), current
-        (part id -> its sound in words), modes (part id -> the modes of that sound's instrument: [{name, goodFor, low,
-        high, switches, ...}], partmodes::brief), variety ("close",
-        "balanced", the default, or "adventurous": the freedom the brief gives and how closely Spinus's checks hold the
-        song to the references), effort ("low", "medium",
-        "high", "xhigh" or none: the model's own), tools (the harness's groups of tools allowed: a depth, basic,
-        arrangement, transitions or full, or a list of groups; Basic + arrangement by default), rulesFinding (true:
-        check names each melodic or harmonic part the rules wrote, for the model to write itself), way ("harness", the
-        default: the model composes with the music harness's
-        tools, spinus_ai.harness; "one-shot": one answer with the whole song, spinus_ai.compose), song and
-        levels/problems (a song it wrote, with how loud each part played and why one could not: one revision
-        round)} -> the song, as ai.v1.song.write's, with `composed` (the model, each request's tokens, Spinus's
-        findings) and `sounds` (the picks). ai.v1.song.composeStop {job} stops it, keeping the best checked
-        version. Without a connection, or when the AI fails or its answer is not usable, the rules' song (or the
-        song before the revision) with a note saying so."""
-        from . import compose, harness, songwriter
-
-        setup, effort = self.compose_setup(params)
-        try:
-            seed = int(params.get("seed", 0)) & 0x7FFFFFFF
-        except (TypeError, ValueError) as error:
-            raise RpcError(-32602, "seed must be a number.") from error
-        size = str(params.get("arrangement") or "sketch")
-        way = str(params.get("way") or "harness")
-        if way not in ("harness", "one-shot"):
-            raise RpcError(-32602, "way is harness or one-shot.")
-        try:
-            groups = harness.check_groups(params.get("tools"))
-        except ValueError as error:
-            raise RpcError(-32602, str(error)) from error
-        previous = params.get("song")
-        if previous is not None:
-            try:
-                songwriter.check_song(previous)
-            except ValueError as error:
-                raise RpcError(-32602, str(error)) from error
-            if not isinstance(previous.get("composed"), dict):
-                raise RpcError(-32602, "Only a song the AI wrote can be revised.")
-            way = "harness" if previous["composed"].get("harness") else "one-shot"
-        flag = {"stop": False}
-
-        async def work(say: Callable[[dict[str, Any]], Awaitable[None]]) -> Any:
-            try:
-                if way == "harness":
-                    return await harness.write(
-                        self.client,
-                        self.connections,
-                        self.routing,
-                        self.usage,
-                        setup,
-                        seed,
-                        size,
-                        effort,
-                        say,
-                        lambda: flag["stop"],
-                        previous,
-                        params.get("levels"),
-                        params.get("problems"),
-                        groups,
-                        bool(params.get("rulesFinding")),
-                    )
-                if previous is not None:
-                    return await compose.revise(
-                        self.client,
-                        self.connections,
-                        self.routing,
-                        self.usage,
-                        setup,
-                        previous,
-                        params.get("levels"),
-                        params.get("problems"),
-                        effort,
-                        say,
-                    )
-                return await compose.compose(
-                    self.client, self.connections, self.routing, self.usage, setup, seed, size, effort, say
-                )
-            except NoConnection:
-                note = "no AI connection is set up"
-            except ProviderError as error:
-                note = f"the AI failed ({error})"
-            if previous is not None:
-                kept = dict(previous)
-                kept["note"] = f"Not revised: {note}; the song before stands."
-                return kept
-            return compose.rules_song(setup, seed, size, f"Written by the rules: {note}.", [])
-
-        job = self.job(notify, work)
-        self.compose_stops[job] = flag
-        return {"job": job}
-
-    async def song_compose_stop(self, params: dict[str, Any], notify: Notify) -> Any:
-        """Stops an AI writer's job after the model's current turn, keeping the best checked version: {job} ->
-        {stopping}."""
-        flag = self.compose_stops.get(str(params.get("job", "")))
-        if flag is None:
-            return {"stopping": False}
-        flag["stop"] = True
-        return {"stopping": True}
-
-    async def song_composer(self, params: dict[str, Any], notify: Notify) -> Any:
-        """Who would write the song for the AI writer: {} -> {available, connection, model, reason}."""
-        from .compose import FEATURE
-
-        routes = self.routing.resolve(FEATURE)
-        if not routes:
-            return {"available": False, "reason": "No AI connection is set up: add one in Options > AI."}
-        return {"available": True, "connection": routes[0].connection.name, "model": routes[0].model, "reason": ""}
 
     async def instrument_read_manual(self, params: dict[str, Any], notify: Notify) -> Any:
         """Learn this instrument's Read the manual (spinus_ai.manuals): {instrument (its name), manuals: [{file} or
@@ -1319,77 +1124,6 @@ class Service:
 
         return {"job": self.job(notify, work)}
 
-    async def song_describe(self, params: dict[str, Any], notify: Notify) -> Any:
-        """A song described in words read into a style summary (spinus_ai.describe): {text, ai (let the AI read
-        it; default false), summary and generated (the reference songs' summary and the prompt written for it:
-        the description then changes it where it differs), lyrics (the song's words, tagged by section: read into
-        the summary's `lyrics`, spinus_ai.lyrics; the AI counts their syllables when it reads)} -> the summary, its
-        `described` saying what was understood. Rules only by default; with ai and a connection the AI reads it
-        (checked), and without one (or when it fails) the rules' reading stands, with a note saying so."""
-        from . import describe, lyrics
-
-        text = params.get("text")
-        if not isinstance(text, str) or not text.strip():
-            raise RpcError(-32602, "Describe the song in a few words first.")
-        if len(text) > 4000:
-            raise RpcError(-32602, "The description is too long: a few sentences are enough.")
-
-        base = params.get("summary") if isinstance(params.get("summary"), dict) else None
-        if base is not None and base.get("kind") != "spinus.style-summary":
-            raise RpcError(-32602, "summary must be the Track creator's style summary.")
-        generated = str(params.get("generated") or "")
-        words: str = params["lyrics"] if isinstance(params.get("lyrics"), str) else ""
-        if words.strip():
-            try:
-                lyrics.split(words)  # too long or too many lines: said now, before any work
-            except lyrics.LyricsError as error:
-                raise RpcError(-32602, str(error)) from error
-
-        async def read_words(say: Callable[[dict[str, Any]], Awaitable[None]]) -> dict[str, Any]:
-            if not params.get("ai"):
-                return lyrics.read(words)
-            try:
-                return await lyrics.read_with_ai(self.client, self.connections, self.routing, self.usage, words, say)
-            except NoConnection:
-                return lyrics.read(words)
-            except ProviderError as error:
-                read = lyrics.read(words)
-                read["note"] = f"Spinus counted the syllables itself: the AI failed ({error})."
-                return read
-
-        async def read_text(say: Callable[[dict[str, Any]], Awaitable[None]]) -> dict[str, Any]:
-            if not params.get("ai"):
-                return describe.describe(text, base, generated)
-            try:
-                return await describe.read_with_ai(self.client, self.connections, self.routing, self.usage, text, say,
-                                                   base, generated)  # fmt: skip
-            except NoConnection:
-                note = "Read by Spinus's own rules: no AI connection is set up."
-            except ProviderError as error:
-                note = f"Read by Spinus's own rules: the AI failed ({error})."
-            summary = describe.describe(text, base, generated)
-            summary["described"]["note"] = note
-            return summary
-
-        async def work(say: Callable[[dict[str, Any]], Awaitable[None]]) -> Any:
-            summary = await read_text(say)
-            if words.strip():
-                summary["lyrics"] = await read_words(say)
-                summary["plain"] = [*summary.get("plain", []), lyrics.words(summary["lyrics"])]
-            return summary
-
-        return {"job": self.job(notify, work)}
-
-    async def song_prompt(self, params: dict[str, Any], notify: Notify) -> Any:
-        """The reference songs' summary as a description to edit (spinus_ai.describe.prompt_from): {summary} ->
-        {text}."""
-        from . import describe
-
-        summary = params.get("summary")
-        if not isinstance(summary, dict) or summary.get("kind") != "spinus.style-summary":
-            raise RpcError(-32602, "summary must be the Track creator's style summary.")
-        return {"text": describe.prompt_from(summary)}
-
     async def mix_plan(self, params: dict[str, Any], notify: Notify) -> Any:
         """Changes to the mix, each with a reason: {mix (from ai.v1.mix.analyze), master (the whole mix's
         measurements, optional), target ("streaming", "club" or "none"), reference (a song's measurements
@@ -1423,21 +1157,6 @@ class Service:
             return {"items": reviewed, "reviewedBy": model, "note": ""}
 
         return {"job": self.job(notify, work)}
-
-    async def mix_toward(self, params: dict[str, Any], notify: Notify) -> Any:
-        """Effects and levels moving the Track creator's chosen sounds toward the reference songs: {mix (from
-        ai.v1.mix.analyze: each part's sound as "<part>" and its stem as "<part> reference"), parts ([part]),
-        referenceLoudness (LUFS, optional)} -> {items, estimate} (spinus_ai.mixplan.toward_references). Rules
-        only: no AI connection is needed."""
-        from .mixplan import toward_references
-
-        mix = params.get("mix")
-        parts = params.get("parts")
-        if not isinstance(mix, dict) or not isinstance(parts, list):
-            raise RpcError(-32602, "mix must be ai.v1.mix.analyze's result and parts a list of names.")
-        loudness = params.get("referenceLoudness")
-        target = float(loudness) if isinstance(loudness, int | float) else None
-        return toward_references(mix, [str(p) for p in parts], target)
 
     # -----------------------------------------------------------------------------------------------
     # Listening: a take's notes or beatbox hits. Results are cached by the take's contents.
@@ -1598,41 +1317,82 @@ class Service:
             said = "\n\n".join(f"[{s.page}] {s.title}\n{s.text[:1500]}" for s in found)
             return {"text": said or "Nothing found in the manual.", "isError": False, "proposal": None}
         if name == REFERENCE_STYLE.name:
-            return {"text": self.reference_style(), "isError": False, "proposal": None}
+            try:
+                said = await run_blocking(lambda: self.reference_style(arguments.get("songs")))
+            except ValueError as error:
+                return {"text": str(error), "isError": True, "proposal": None}
+            return {"text": said, "isError": False, "proposal": None}
         text, failed = harness.call(name, arguments)
         proposal = None if failed else harness.take_proposal(f"{name}: " + "; ".join(harness.changes))
         return {"text": text, "isError": failed, "proposal": proposal}
 
-    def reference_style(self) -> str:
-        """What the Track creator knows of the user's references, for an agent (names only, never paths)."""
-        try:
-            saved = json.loads((self.config / "track-creator.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            saved = {}
-        if not isinstance(saved, dict):
-            saved = {}
-        songs = [Path(str(r.get("path", ""))).stem for r in saved.get("references") or [] if isinstance(r, dict)]
-        summary = saved.get("summary")
-        plain = summary.get("plain") if isinstance(summary, dict) else None
-        lines = [str(line) for line in plain] if isinstance(plain, list) else []
-        if not songs and not lines:
-            return (
-                "The user has no reference songs in the Track creator. They add songs they like there "
-                "(Track creator, Reference songs) and Spinus measures their style."
+    def analyzed_songs(self) -> list[dict[str, Any]]:
+        """The analysis library's current songs (song.json of this version): [{key, name, features?}]."""
+        found = []
+        for entry in sorted((self.config / "library").glob("*/song.json")):
+            try:
+                song = json.loads(entry.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if isinstance(song, dict) and song.get("version") == LIBRARY_VERSION:
+                found.append({"key": entry.parent.name, "name": str(song.get("name") or ""),
+                              "features": song.get("features")})  # fmt: skip
+        return found
+
+    def reference_style(self, names: Any) -> str:
+        """What the named songs of the analysis library share, for an agent (names only, never paths). Found as
+        song_analysis finds a song: its key, its name (with or without the extension), or a unique part of it.
+        ValueError says what is wrong in words."""
+        if not isinstance(names, list) or not all(isinstance(n, str) for n in names):
+            raise ValueError("songs must be a list of song names.")
+        asked = [n.strip() for n in names if n.strip()]
+        if not asked:
+            raise ValueError(
+                "Name at least one analyzed song: list_analyzed_songs (or spinus --songs) lists the songs in the "
+                "analysis library."
             )
-        said = [f"Reference songs: {', '.join(songs) or 'none'}."]
-        said += (
-            ["What they share:", *lines]
-            if lines
-            else ["Their style isn't measured yet (Analyze in the Track creator)."]
-        )
-        if description := str(saved.get("description") or "").strip():
-            said.append(f"The song the user described: {description}")
-        if lyrics := str(saved.get("lyrics") or "").strip():
-            said.append(f"Its lyrics:\n{lyrics}")
-        elif saved.get("noVocals"):
-            said.append("The song has no vocals.")
-        return "\n".join(said)
+        if importlib.util.find_spec("numpy") is None:
+            raise ValueError("Summing up a style needs NumPy: install the python-numpy package.")
+        from . import style
+
+        library = self.analyzed_songs()
+
+        def bare(name: str) -> str:
+            return Path(name).stem
+
+        chosen = []
+        for query in asked:
+            q = query.lower()
+            exact = [s for s in library if q in (s["key"].lower(), s["name"].lower(), bare(s["name"]).lower())]
+            matches = exact or [s for s in library if q in s["name"].lower()]
+            if not matches:
+                close = difflib.get_close_matches(query, [bare(s["name"]) for s in library], n=3, cutoff=0.5)
+                hint = f" Did you mean {', '.join(close)}?" if close else ""
+                raise ValueError(
+                    f'No analyzed song is called "{query}".{hint} list_analyzed_songs (or spinus --songs) lists them.'
+                )
+            if len(matches) > 1:
+                raise ValueError(
+                    f'Several analyzed songs match "{query}": {", ".join(s["name"] for s in matches)}. Name one (or '
+                    "give its song key from list_analyzed_songs)."
+                )
+            chosen.append(matches[0])
+        features = []
+        for song in chosen:
+            measured = song["features"]
+            if not isinstance(measured, dict):
+                raise ValueError(
+                    f"{bare(song['name'])}'s style isn't measured: analyze it with its style (the Analyzer's Also "
+                    "measure its style, spinus --analyze or analyze_song)."
+                )
+            if measured.get("version") != style.FEATURES_VERSION:
+                raise ValueError(
+                    f"{bare(song['name'])} was measured by an older Spinus: analyze it again (Analyze anew)."
+                )
+            features.append(measured)
+        summary = style.summarize(features)
+        lines = [str(line) for line in summary.get("plain") or []]
+        return "\n".join([f"Songs: {', '.join(bare(s['name']) for s in chosen)}.", "What they share:", *lines])
 
     async def cancel_job(self, params: dict[str, Any], notify: Notify) -> Any:
         task = self.jobs.get(str(params.get("job", "")))

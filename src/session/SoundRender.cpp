@@ -123,7 +123,7 @@ juce::File indexFolderOf (const juce::var& request)
     return juce::File::isAbsolutePath (path) ? juce::File (path) : juce::File();
 }
 
-/** A sound the user saved (Save this sound): its preset id ("saved:...") and the file with the plugin's state.
+/** A sound the user saved (Save a sound): its preset id ("saved:...") and the file with the plugin's state.
     None when the file cannot be read. */
 std::optional<InstrumentPreset> savedPreset (const juce::String& id, const juce::String& stateFile)
 {
@@ -179,7 +179,7 @@ int runInstrument (const juce::var& request, Lines& out)
         asItIs.name = "Default sound";
         presets.push_back (asItIs);
     }
-    // The user's saved sounds (Save this sound): the plugin's state as they set it up in its window. Measured
+    // The user's saved sounds (Save a sound): the plugin's state as they set it up in its window. Measured
     // with "defaultOnly" too, for an instrument that is silent until a sound is chosen in its window.
     if (const auto* saved = request["saved"].getArray())
         for (const auto& s : *saved)
@@ -563,77 +563,6 @@ bool loadSound (const juce::var& request, juce::AudioPluginInstance& plugin, Off
     return true;
 }
 
-/** Synth match out of Spinus's process: `{"mode": "tune", <the instrument>, "preset" (its id, optional; with "state",
-   the file with a saved sound's state), "profile" (a synth profile's JSON, optional: else its own or an automatic one),
-   "target": {file, start, length}, "notes" [{note, start, length, velocity}] (from the target's start), "tries"}`.
-   Writes
-    `{"profile": {name, settings, automatic}}`, `{"progress": {tries, best}}` now and then, and
-    `{"result": {settings: {parameter ID: value}, startDistance, distance, tries}}` (or `{"error"}`). */
-int runTune (const juce::var& request, Lines& out)
-{
-    juce::String error;
-    auto instance = loadInstrument (request, error);
-    if (instance == nullptr)
-    {
-        out.write ("error", error);
-        out.write ("done", true);
-        return 0;
-    }
-    OfflineInstrument player (*instance);
-    if (! loadSound (request, *instance, player, out))
-        return 0;
-    waitUntilAudible (player, out, 40.0); // an instrument that loads its sounds late is tuned once it sounds
-    auto profile =
-        request["profile"].isObject() ? SynthProfile::fromJson (request["profile"]) : std::optional<SynthProfile> {};
-    if (! profile)
-        profile = SynthSearch::profileFor (*instance, deviceOf (request));
-    const auto settings = SynthSearch::findSettings (*instance, *profile);
-    {
-        auto* o = new juce::DynamicObject();
-        o->setProperty ("name", profile->name);
-        o->setProperty ("settings", (int)settings.size());
-        o->setProperty ("automatic", profile->automatic);
-        out.write ("profile", juce::var (o));
-    }
-    if ((int)settings.size() < SynthProfile::fewestSettings)
-    {
-        out.write ("error", "It has no settings Spinus can tune.");
-        out.write ("done", true);
-        return 0;
-    }
-    const auto& target = request["target"];
-    const auto wanted =
-        readExcerpt (juce::File (target["file"].toString()), (double)target["start"], (double)target["length"], 0.2);
-    const auto notes = notesOf (request["notes"]);
-    if (wanted.getNumSamples() == 0 || notes.empty())
-    {
-        out.write ("error", "There is nothing to tune to.");
-        out.write ("done", true);
-        return 0;
-    }
-    const auto tries =
-        juce::jlimit (1, 5000, request.hasProperty ("tries") ? (int)request["tries"] : profile->getTries());
-    const auto found = SynthSearch::run (
-        settings, [&] { return player.render (notes, 0.2); }, wanted, tries, {},
-        [&] (int done, double best)
-        {
-            auto* o = new juce::DynamicObject();
-            o->setProperty ("tries", done);
-            o->setProperty ("best", best);
-            out.write ("progress", juce::var (o));
-        });
-    auto* values = new juce::DynamicObject();
-    for (const auto& [id, value] : found.settings)
-        values->setProperty (id, value);
-    auto* o = new juce::DynamicObject();
-    o->setProperty ("settings", juce::var (values));
-    o->setProperty ("startDistance", found.startDistance);
-    o->setProperty ("distance", found.distance);
-    o->setProperty ("tries", found.tries);
-    out.write ("result", juce::var (o));
-    out.write ("done", true);
-    return 0;
-}
 /** Listen to every key (keyprobe): `{"mode": "probe", <the instrument>, "preset" (its id, optional; with "state" for
     a saved sound), "enterKey" (the mode's entry key, optional), "from", "to"}`. Writes `{"probing": {done, total}}`
     as it goes and `{"probed": {keys: [{from, to, job, what, source}], reference, octaves, problem}}` at the end (the
@@ -741,8 +670,6 @@ int runSoundIndexProcess (const juce::File& request, const juce::File& output)
         return runSamples (parsed, out);
     if (mode == "render")
         return runRender (parsed, out);
-    if (mode == "tune")
-        return runTune (parsed, out);
     if (mode == "probe")
         return runProbe (parsed, out);
     if (mode == "keynames")

@@ -1,9 +1,12 @@
 #include "SoundIndexWindow.h"
 
 #include "LearnInstrumentWindow.h"
+#include "SaveSoundWindow.h"
 
 #include "Theme.h"
 #include "WindowStacking.h"
+
+#include "session/Session.h"
 
 namespace spinus::ui
 {
@@ -151,6 +154,8 @@ private:
             menu.addItem ("Forget its sounds", ! page.index.isUpdating(), false, [this, row] { page.forget (row); });
             menu.addItem ("Show its sounds", [this, row] { page.showSoundsOf (row); });
             menu.addItem ("Learn this instrument...", r.installed, false, [this, row] { page.learn (row); });
+            menu.addItem ("Save a sound...", r.installed && page.session != nullptr, false,
+                          [this, row] { page.saveSound (page.instruments[(size_t)row].source); });
             menu.showMenuAsync (juce::PopupMenu::Options());
             return;
         }
@@ -160,6 +165,10 @@ private:
 
     void selectedRowsChanged (int) override { updateButtons(); }
 
+public:
+    int getSelectedRow() const { return list.getSelectedRow(); }
+
+private:
     SoundIndexPage& page;
     juce::Label intro;
     juce::ListBox list;
@@ -285,6 +294,11 @@ SoundIndexPage::SoundIndexPage (SoundIndexService& service) : index (service)
     againButton.setTooltip ("Every instrument that did not load, or had a preset that crashed it or sounded silent, "
                             "measured anew");
     againButton.onClick = [this] { index.measureAgain ({}); };
+    saveButton.setTooltip ("Choose an instrument, set a sound up in its own window (a kit, a patch) and save it as "
+                           "your own: it is measured into the index and listed under Your saved sounds");
+    saveButton.onClick = [this] { showSaveSoundMenu(); };
+    message.setJustificationType (juce::Justification::centredLeft);
+    message.setMinimumHorizontalScale (1.0f);
     deleteButton.setTooltip ("Delete everything measured (your saved sounds, roles and preset folders stay)");
     deleteButton.onClick = [this] { confirmDelete(); };
 
@@ -337,8 +351,8 @@ SoundIndexPage::SoundIndexPage (SoundIndexService& service) : index (service)
     tabs.addTab ("Sounds", juce::Colours::transparentBlack, sounds.get(), false);
     tabs.addTab ("Samples", juce::Colours::transparentBlack, folderList.get(), false);
     tabs.setTabBarDepth (28);
-    for (auto* c :
-         std::initializer_list<juce::Component*> { &status, &updateButton, &againButton, &deleteButton, &tabs })
+    for (auto* c : std::initializer_list<juce::Component*> { &status, &updateButton, &againButton, &saveButton,
+                                                             &deleteButton, &message, &tabs })
         addAndMakeVisible (c);
     addChildComponent (stopButton);
     index.addChangeListener (this);
@@ -483,6 +497,7 @@ void SoundIndexPage::updateButtons()
     updateButton.setEnabled (! busy);
     stopButton.setVisible (busy);
     againButton.setEnabled (! busy);
+    saveButton.setEnabled (session != nullptr);
     deleteButton.setEnabled (! busy);
     instrumentList->updateButtons();
     resized();
@@ -581,6 +596,7 @@ void SoundIndexPage::paint (juce::Graphics& g)
     const auto& theme = themeOf (*this);
     g.fillAll (theme.get ("panel"));
     status.setColour (juce::Label::textColourId, theme.get ("text"));
+    message.setColour (juce::Label::textColourId, theme.get ("textDim"));
 }
 
 void SoundIndexPage::resized()
@@ -595,10 +611,177 @@ void SoundIndexPage::resized()
         stopButton.setBounds (buttons.removeFromLeft (70).reduced (0, 1));
         buttons.removeFromLeft (6);
     }
-    againButton.setBounds (buttons.removeFromLeft (280).reduced (0, 1));
     deleteButton.setBounds (buttons.removeFromRight (140).reduced (0, 1));
+    buttons.removeFromRight (6);
+    saveButton.setBounds (buttons.removeFromRight (130).reduced (0, 1));
+    buttons.removeFromRight (6);
+    againButton.setBounds (buttons.removeFromLeft (juce::jmin (280, buttons.getWidth())).reduced (0, 1));
+    if (message.getText().isNotEmpty())
+        message.setBounds (area.removeFromTop (24));
+    else
+        message.setBounds ({});
     area.removeFromTop (8);
     tabs.setBounds (area);
+}
+
+//==============================================================================
+void SoundIndexPage::setSession (Session* s)
+{
+    session = s;
+    updateButtons();
+}
+
+void SoundIndexPage::say (const juce::String& text)
+{
+    message.setText (text, juce::dontSendNotification);
+    resized();
+}
+
+std::vector<OfflineInstrument::Note> SoundIndexPage::phraseFor (const SoundSource& source)
+{
+    std::vector<OfflineInstrument::Note> phrase;
+    if (source.stockType == "spinus.drum-machine")
+    {
+        // A bar of General MIDI drums: kick, snare and closed hats.
+        for (int i = 0; i < 8; ++i)
+        {
+            const auto at = i * 0.25;
+            phrase.push_back ({ 42, at, 0.1, 0.7f });
+            if (i % 4 == 0)
+                phrase.push_back ({ 36, at, 0.2, 0.9f });
+            if (i % 4 == 2)
+                phrase.push_back ({ 38, at, 0.2, 0.9f });
+        }
+        return phrase;
+    }
+    // C3, E3, G3 and C4, then the chord held.
+    double at = 0.0;
+    for (const auto note : { 48, 52, 55, 60 })
+    {
+        phrase.push_back ({ note, at, 0.4, 0.8f });
+        at += 0.5;
+    }
+    for (const auto note : { 48, 52, 55 })
+        phrase.push_back ({ note, at, 1.5, 0.75f });
+    return phrase;
+}
+
+void SoundIndexPage::fillSaveSoundMenu (juce::PopupMenu& menu)
+{
+    std::vector<SoundSource> sources;
+    for (const auto& r : instruments)
+        if (r.installed)
+            sources.push_back (r.source);
+    std::sort (sources.begin(), sources.end(),
+               [] (const SoundSource& a, const SoundSource& b) { return a.name.compareNatural (b.name) < 0; });
+    const auto row = instrumentList->getSelectedRow();
+    if (juce::isPositiveAndBelow (row, (int)instruments.size()) && instruments[(size_t)row].installed)
+    {
+        const auto chosen = instruments[(size_t)row].source;
+        menu.addSectionHeader ("Selected");
+        menu.addItem (chosen.name, [this, chosen] { saveSound (chosen); });
+        menu.addSectionHeader ("Every instrument");
+    }
+    for (const auto& s : sources)
+        menu.addItem (s.name + " (" + s.badge + ")", [this, s] { saveSound (s); });
+    if (sources.empty())
+        menu.addItem ("No instruments found (Browser > Instruments lists them)", false, false, [] {});
+}
+
+void SoundIndexPage::showSaveSoundMenu()
+{
+    if (session == nullptr)
+        return;
+    juce::PopupMenu menu;
+    fillSaveSoundMenu (menu);
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (&saveButton));
+}
+
+bool SoundIndexPage::saveSound (const SoundSource& source)
+{
+    if (session == nullptr)
+    {
+        say ("Save a sound: open the Sound index from Spinus's Options menu.");
+        return false;
+    }
+    parts::Choice start;
+    start.source = source;
+    SaveSoundWindow::Notes notes;
+    if (source.stockType != "spinus.drum-machine")
+    {
+        InstrumentProfiles profiles (index.getFolder());
+        profiles.load();
+        notes.playable = profiles.playable (source.key);
+        notes.learn = [safe = juce::Component::SafePointer<SoundIndexPage> (this),
+                       source] (std::function<void (std::optional<PlayableKeys>)> learned)
+        {
+            if (safe == nullptr)
+                return;
+            LearnInstrumentWindow::Listening listening;
+            listening.helper = safe->index.getOptions();
+            listening.source = source;
+            LearnInstrumentWindow::open (
+                safe->index.getFolder(), source.key, source.name, safe.getComponent(),
+                [safe, learned = std::move (learned)] (std::optional<PlayableKeys> keys)
+                {
+                    if (learned)
+                        learned (keys);
+                    if (safe != nullptr && ! safe->index.isUpdating())
+                        safe->reload();
+                },
+                std::move (listening), safe->aiService);
+        };
+    }
+    juce::String problem;
+    const auto opened = SaveSoundWindow::open (
+        *session, start, source.name + " sound", phraseFor (source), std::move (notes), this,
+        [safe = juce::Component::SafePointer<SoundIndexPage> (this), source] (std::vector<SaveSoundWindow::Saved> saved)
+        {
+            std::vector<std::pair<juce::String, juce::MemoryBlock>> toKeep;
+            toKeep.reserve (saved.size());
+            for (auto& s : saved)
+                toKeep.emplace_back (s.name, std::move (s.state));
+            if (safe != nullptr)
+                safe->keepSavedSounds (source, toKeep);
+        },
+        problem);
+    say (opened ? "Set the sound up in " + source.name + "'s window, Play it, name it, then Save."
+                : "Save a sound: " + problem);
+    return opened;
+}
+
+bool SoundIndexPage::keepSavedSounds (const SoundSource& source,
+                                      const std::vector<std::pair<juce::String, juce::MemoryBlock>>& toKeep)
+{
+    SavedSounds saved (index.getFolder());
+    saved.load();
+    juce::StringArray kept, empty;
+    for (const auto& [name, state] : toKeep)
+    {
+        if (state.isEmpty())
+        {
+            empty.add (name);
+            continue;
+        }
+        if (! saved.add (source.key, name, state))
+        {
+            say ("Spinus could not keep that sound (the settings folder cannot be written).");
+            return false;
+        }
+        kept.add (name);
+    }
+    if (kept.isEmpty())
+    {
+        say (source.name + " gave Spinus nothing to keep: its sound was not saved.");
+        return false;
+    }
+    index.measureNewSounds (source.key);
+    say ("Saved " + kept.joinIntoString (", ") +
+         (empty.isEmpty() ? juce::String()
+                          : " (" + empty.joinIntoString (", ") + ": the instrument gave nothing to keep)") +
+         ". Spinus is listening to " + (kept.size() == 1 ? "it" : "them") + "; then " +
+         (kept.size() == 1 ? "it is" : "they are") + " under Your saved sounds in " + source.name + "'s preset list.");
+    return true;
 }
 
 //==============================================================================
@@ -624,7 +807,8 @@ SoundIndexWindow::~SoundIndexWindow()
         openWindow = nullptr;
 }
 
-void SoundIndexWindow::show (SoundIndexService& service, juce::Component* near, ai::AiService* aiService)
+void SoundIndexWindow::show (SoundIndexService& service, juce::Component* near, ai::AiService* aiService,
+                             Session* session)
 {
     if (openWindow != nullptr)
     {
@@ -633,7 +817,10 @@ void SoundIndexWindow::show (SoundIndexService& service, juce::Component* near, 
     }
     auto* window = new SoundIndexWindow (service);
     if (auto* page = getOpenPage())
+    {
         page->setAiService (aiService);
+        page->setSession (session);
+    }
     if (near != nullptr)
     {
         window->setLookAndFeel (&near->getLookAndFeel());

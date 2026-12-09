@@ -8,7 +8,7 @@
 using namespace spinus;
 
 /* The analysis library: what Spinus learnt about songs, kept in the settings folder for the Analyzer and
-   the Track creator, with stems as FLAC, its size, and deleting. */
+   agents, with stems as FLAC, its size, and deleting. */
 
 namespace
 {

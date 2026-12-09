@@ -51,20 +51,11 @@ public:
         hint.setMinimumHorizontalScale (1.0f);
         nameEditor.setText (name, false);
         nameEditor.setTooltip ("The name your saved sound is listed under (Your saved sounds)");
-        playButton.setTooltip ("Hear the part's phrase with the sound as it is set up now");
+        playButton.setTooltip ("Hear a short phrase with the sound as it is set up now");
         playButton.onClick = [this] { played (window.play()); };
-        notesButton.setTooltip ("Learn this instrument: which keys play and which switch what it plays (Play, Listen "
-                                "and the song keep to the keys that play)");
-        notesButton.onClick = [this]
-        {
-            if (window.notes.learn)
-                window.notes.learn (
-                    [safe = juce::Component::SafePointer<Content> (this)] (std::optional<PlayableKeys> keys)
-                    {
-                        if (safe != nullptr)
-                            safe->window.setNotes (keys);
-                    });
-        };
+        notesButton.setTooltip ("Learn this instrument: which keys play and which switch what it plays (Play, the "
+                                "sound index and agents keep to the keys that play)");
+        notesButton.onClick = [this] { learn(); };
         notesButton.setVisible (window.notes.learn != nullptr);
         saveButton.onClick = [this] { window.save (nameEditor.getText()); };
         saveButton.setTooltip ("Keep this sound under its name and close the window");
@@ -89,6 +80,18 @@ public:
         if (editor != nullptr)
             instance.editorBeingDeleted (editor.get());
         editor.reset();
+    }
+
+    /** Keys...: Learn this instrument; once saved, Play keeps to the keys that play. */
+    void learn()
+    {
+        if (window.notes.learn)
+            window.notes.learn (
+                [safe = juce::Component::SafePointer<Content> (this)] (std::optional<PlayableKeys> keys)
+                {
+                    if (safe != nullptr)
+                        safe->window.setNotes (keys);
+                });
     }
 
     /** Save and keep open: kept, said, and the name ready for the next one. */
@@ -131,7 +134,7 @@ public:
     {
         if (! playing)
         {
-            hint.setText ("There is nothing to play for this part.", juce::dontSendNotification);
+            hint.setText ("There is nothing to play.", juce::dontSendNotification);
             return;
         }
         hint.setText ("Playing...", juce::dontSendNotification);
@@ -211,7 +214,9 @@ bool SaveSoundWindow::open (Session& session, const parts::Choice& start, const 
 {
     if (start.source.key.isEmpty() || (start.source.stockType.isEmpty() && start.source.file.isEmpty()))
     {
-        problem = "Choose an instrument for this part first (Other sound...), then Save this sound.";
+        problem = "Spinus does not know where " +
+                  (start.source.name.isNotEmpty() ? start.source.name : juce::String ("that instrument")) +
+                  " is: update the sound index (or check Browser > Instruments) and try again.";
         return false;
     }
     auto hidden = std::make_unique<HiddenInstrument> (session, deviceOf (start.source));
@@ -238,7 +243,7 @@ bool SaveSoundWindow::open (Session& session, const parts::Choice& start, const 
             found != presets.end())
             hidden->loadPreset (*found);
     }
-    auto* window = new SaveSoundWindow (session, std::move (hidden), "Save this sound: " + start.source.name, name,
+    auto* window = new SaveSoundWindow (session, std::move (hidden), "Save a sound: " + start.source.name, name,
                                         std::move (phrase), std::move (notes), std::move (onSave),
                                         near != nullptr ? near->getTopLevelComponent() : nullptr);
     if (near != nullptr)
@@ -310,6 +315,14 @@ void SaveSoundWindow::closeLastOpened()
 {
     if (! openWindows().empty())
         openWindows().back()->finish();
+}
+
+bool SaveSoundWindow::learnLastOpened()
+{
+    if (openWindows().empty() || ! openWindows().back()->notes.learn)
+        return false;
+    openWindows().back()->content->learn();
+    return true;
 }
 
 bool SaveSoundWindow::playLastOpened() { return ! openWindows().empty() && openWindows().back()->play(); }

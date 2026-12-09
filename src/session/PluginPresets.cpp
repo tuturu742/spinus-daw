@@ -32,7 +32,7 @@ juce::String keyOf (const model::Device& device)
     return InstrumentPresets::libraryOf (device) + "|" + device.plugin.fileOrIdentifier;
 }
 
-/** The sounds the user saved for this plugin (Save this sound), as presets that are its state. */
+/** The sounds the user saved for this plugin (Save a sound), as presets that are its state. */
 std::vector<InstrumentPreset> savedSoundsFor (const model::Device& device)
 {
     SavedSounds saved (SoundIndex::getDefaultFolder());
@@ -150,7 +150,7 @@ juce::Result stateWith (Session& session, const model::Device& device, const juc
         return juce::Result::fail (
             problem.isNotEmpty() ? problem
                                  : title + " has no presets Spinus can list. A sound set up in its window can "
-                                           "be kept with Save this sound (Track creator) and loaded by its name.");
+                                           "be kept with Save a sound (Options > Sound index) and loaded by its name.");
     const auto* found = match (presets, preset);
     if (found == nullptr)
         return juce::Result::fail (title + " has no preset \"" + preset + "\" (or more than one fits); some of its " +

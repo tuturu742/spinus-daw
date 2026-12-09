@@ -128,7 +128,7 @@ public:
     /** Opens the channel's instrument window (FL: clicking the channel button). */
     bool showInstrumentWindow (model::ChannelId);
 
-    /** Learn this instrument (InstrumentProfiles) for the channel's instrument, without the Track creator: its
+    /** Learn this instrument (InstrumentProfiles) for the channel's instrument: its
         profile is found by the instrument itself, and Listen to every key plays its sound as it is set up now. */
     bool learnInstrument (model::ChannelId);
 
@@ -146,7 +146,7 @@ public:
     bool canUsePresetFiles (model::ChannelId) const;
     /** Starts or stops using a folder of the channel's instrument's preset files (Preset files in its menu), for
         every channel and project with that instrument: its presets for agents and scripts (list_presets,
-        device.loadPreset) and the Track creator. False when it can't (not a folder, or not such an instrument). */
+        device.loadPreset) and the sound index. False when it can't (not a folder, or not such an instrument). */
     bool usePresetFolder (model::ChannelId, const juce::File& folder, bool use);
     /** The folders of preset files chosen for the channel's instrument. */
     juce::Array<juce::File> getPresetFolders (model::ChannelId) const;

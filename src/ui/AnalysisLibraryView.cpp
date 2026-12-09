@@ -38,7 +38,7 @@ AnalysisLibraryView::AnalysisLibraryView (AnalysisLibrary l, juce::File sounds)
     for (auto* c : std::initializer_list<juce::Component*> { &intro, &total, &list, &stemsButton, &songButton,
                                                              &allStemsButton, &everythingButton })
         addAndMakeVisible (c);
-    soundsButton.setTooltip ("Delete what the Track creator measured of your instruments and samples (never the sounds "
+    soundsButton.setTooltip ("Delete what Spinus measured of your instruments and samples (never the sounds "
                              "themselves); Update sound index measures them again");
     soundsButton.onClick = [this] { askAndDeleteSoundIndex(); };
     soundsText.setJustificationType (juce::Justification::centredLeft);
@@ -108,9 +108,9 @@ void AnalysisLibraryView::refresh()
     if (soundsFolder != juce::File())
     {
         const auto used = SoundIndex (soundsFolder).getDiskUse();
-        soundsText.setText (used > 0 ? "The Track creator's sound index (how your instruments and samples sound): " +
-                                           sizeText (used) + "."
-                                     : juce::String ("The Track creator's sound index: none yet."),
+        soundsText.setText (used > 0
+                                ? "The sound index (how your instruments and samples sound): " + sizeText (used) + "."
+                                : juce::String ("The sound index: none yet."),
                             juce::dontSendNotification);
     }
     list.updateContent();
@@ -135,7 +135,7 @@ void AnalysisLibraryView::askAndDeleteSoundIndex()
             .withIconType (juce::MessageBoxIconType::QuestionIcon)
             .withTitle ("Delete the sound index")
             .withMessage ("You have " + juce::String (count) + (count == 1 ? " saved sound" : " saved sounds") +
-                          " (Save this sound). Keep them? They are measured again by the next Update sound index; "
+                          " (Save a sound). Keep them? They are measured again by the next Update sound index; "
                           "deleted, they are gone for good.")
             .withButton ("Keep my saved sounds")
             .withButton ("Delete them too")

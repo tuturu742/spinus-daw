@@ -11,7 +11,7 @@
 namespace spinus::engine
 {
 
-/** One instrument played live through the sound card, outside the song: the Track creator's Save this sound
+/** One instrument played live through the sound card, outside the song: the Sound index's Save a sound
     window, so what the user does in the plugin's own window (a drum player's pads, a synth's keyboard) is
     heard, and Play plays a phrase on it. SamplePreview mixes it into the output (setLive).
 

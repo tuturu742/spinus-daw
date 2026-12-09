@@ -12,7 +12,7 @@ namespace spinus::ui
 /** The sound index's sounds, to check what Spinus made of them (the Sounds tab of Options › Sound index): every
     measured preset and sample with where it comes from, its role guess (or a sample's class) and a few of
     its measurements, with a search over all of that ("bass", "pad", "loop"...). Right-click a preset to give it a
-    role of your own ("Use as rhythm guitar"), kept beside the index (UserRoles), which the Track creator uses
+    role of your own ("Use as rhythm guitar"), kept beside the index (UserRoles), which Spinus and agents use
     before its own guesses. */
 class SoundIndexView final : public juce::Component, private juce::ListBoxModel
 {

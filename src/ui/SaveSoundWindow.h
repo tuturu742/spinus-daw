@@ -1,6 +1,7 @@
 #pragma once
 
 #include "engine/LiveInstrument.h"
+#include "session/OfflineInstrument.h"
 #include "session/PartSounds.h"
 #include "session/Session.h"
 
@@ -14,20 +15,18 @@ class HiddenInstrument;
 namespace spinus::ui
 {
 
-/** The Track creator's Save this sound: an instrument's own window, outside the project, where the user sets
-    the sound up (picks a kit in a drum player that is silent until then, or a patch), names it and clicks Save.
-    Save and keep open keeps the sound as it is and leaves the window open for the next one (another preset, another
-    kit): several sounds from one window. The plugin's states go to `onSave`, which keeps them as the user's saved
-    sounds (SavedSounds) for the
-    sound index to measure. Generic for every plugin: the plugin's own editor, or JUCE's generic one (a slider
-    per setting) for a plugin without one. The instrument is loaded as Spinus loads it in a project (Windows
-    plugins through Wine among them), into a hidden edit of its own: nothing in the project changes.
+/** Save a sound (Options › Sound index › Save a sound...): an instrument's own window, outside the project, where
+    the user sets the sound up (picks a kit in a drum player that is silent until then, or a patch), names it and clicks
+   Save. Save and keep open keeps the sound as it is and leaves the window open for the next one (another preset,
+   another kit): several sounds from one window. The plugin's states go to `onSave`, which keeps them as the user's
+   saved sounds (SavedSounds) for the sound index to measure. Generic for every plugin: the plugin's own editor, or
+   JUCE's generic one (a slider per setting) for a plugin without one. The instrument is loaded as Spinus loads it in a
+   project (Windows plugins through Wine among them), into a hidden edit of its own: nothing in the project changes.
 
     The instrument plays live through the sound card while the window is open (LiveInstrument, through the
-    sample preview), so what the user does in its window is heard, and Play plays the part's phrase on it. Keys...
+    sample preview), so what the user does in its window is heard, and Play plays a short phrase on it. Keys...
     opens Learn this instrument (LearnInstrumentWindow): many sampled instruments switch what they play with keys
-    outside their range, so Play (and the rest of the Track creator) keeps to the keys that play, moving the phrase
-    by octaves.
+    outside their range, so Play keeps to the keys that play, moving the phrase by octaves.
 
     Message thread. The window deletes itself when closed (Save, or Close/Cancel, which keeps what was saved with Save
     and keep open and nothing else). `onSave` is called once it has gone, when anything was saved,
@@ -73,6 +72,8 @@ public:
     static bool playLastOpened();
     /** For tests: the notes Play plays in the window opened last, as it is now. */
     static std::vector<int> playedNotesLastOpened();
+    /** For tests: Keys... in the window opened last (Learn this instrument). False when it has none. */
+    static bool learnLastOpened();
     /** For tests: the keys the window opened last plays, as Learn this instrument says once saved. */
     static void setNotesLastOpened (std::optional<PlayableKeys>);
     /** For tests (no sound card): what the window opened last plays in the next `seconds`; its loudest sample. */

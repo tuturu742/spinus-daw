@@ -9,7 +9,7 @@ namespace spinus
 
 /** The sounds the user took out of the sound index (Options › Sound index › Leave out): an instrument's presets
     (by the index's instrument key and the preset's id) and sample files (by path). An update measures none of
-    them again and drops them from the index, so the Track creator and the Analyzer never choose them. Kept
+    them again and drops them from the index, so agents and the Analyzer never choose them. Kept
     beside the index's folder (`sound-left-out.json` next to it, like UserRoles), so they stay left out after the
     index is deleted. Plain data: any thread but the audio thread, one at a time. */
 class LeftOutSounds

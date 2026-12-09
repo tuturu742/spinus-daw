@@ -305,7 +305,7 @@ LearnInstrumentPanel::LearnInstrumentPanel (const juce::String& instrumentName, 
         if (onCancel)
             onCancel();
     };
-    saveButton.setTooltip ("Keep this; Listen, Save this sound's Play and the songs keep to the keys that play");
+    saveButton.setTooltip ("Keep this; Listen, Save a sound's Play and agents keep to the keys that play");
     saveButton.onClick = [this] { save(); };
     listenButton.setTooltip ("Spinus plays every key of this mode and listens: which play, which switch, which do "
                              "something else. A few minutes; what it hears is shown for you to Apply");

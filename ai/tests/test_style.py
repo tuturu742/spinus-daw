@@ -1,4 +1,4 @@
-"""The Track creator's style summary (spinus_ai.style) on songs made up for the test: known tempo, keys,
+"""The style summary of reference songs (spinus_ai.style) on songs made up for the test: known tempo, keys,
 chords, drum grooves, sections and loudness."""
 
 from __future__ import annotations
@@ -234,6 +234,66 @@ async def test_the_service_measures_each_song_once_then_summarizes(tmp_path: Pat
         await service.handle("ai.v1.style.summarize", {"songs": [song]}, None)  # type: ignore[arg-type]
     with pytest.raises(RpcError, match="list of songs"):
         await service.handle("ai.v1.style.summarize", {"songs": []}, None)  # type: ignore[arg-type]
+    await service.close()
+
+
+def library_song(config: Path, key: str, name: str, features: dict[str, Any] | None) -> None:
+    """A song in the analysis library (song.json as Spinus keeps it), with its style's features or none."""
+    folder = config / "library" / key
+    folder.mkdir(parents=True)
+    song: dict[str, Any] = {"version": 1, "name": name}
+    if features is not None:
+        song["features"] = features
+    (folder / "song.json").write_text(json.dumps(song))
+
+
+async def test_reference_style_sums_up_the_songs_named_from_the_analysis_library(tmp_path: Path) -> None:
+    from test_stems import service_with_fake_engine
+
+    service = service_with_fake_engine(tmp_path, [])
+    config = tmp_path / "config"
+    one = style.analyze_song(add_drums(song_with(["Am", "F", "C", "G"] * 4, 120.0, (9, "minor"), "Night Drive")))
+    two = style.analyze_song(add_drums(song_with(["Am", "F", "C", "G"] * 4, 124.0, (9, "minor"), "Neon Rain")))
+    library_song(config, "a1b2c3d4e5f6a7b8c9d0", "Night Drive.flac", one)
+    library_song(config, "b1b2c3d4e5f6a7b8c9d0", "Neon Rain.mp3", two)
+    library_song(config, "c1b2c3d4e5f6a7b8c9d0", "Unmeasured.wav", None)
+
+    # By name without the extension, and by song key: what they share, never a path.
+    said = service.reference_style(["night drive", "b1b2c3d4e5f6a7b8c9d0"])
+    assert said.startswith("Songs: Night Drive, Neon Rain.\nWhat they share:")
+    assert "A minor" in said and str(tmp_path) not in said
+    assert said.splitlines()[2:] == style.summarize([one, two])["plain"]
+    # The same through the tool, for agents.
+    done = await service.handle(
+        "ai.v1.project.tool",
+        {"tool": "reference_style", "arguments": {"songs": ["Neon Rain.mp3"]}, "context": {"project": {}}},
+        None,  # type: ignore[arg-type]
+    )
+    assert not done["isError"] and done["text"].startswith("Songs: Neon Rain.")
+
+    with pytest.raises(ValueError, match="style isn't measured"):
+        service.reference_style(["Unmeasured"])
+    with pytest.raises(ValueError, match="older Spinus"):
+        library_song(config, "d1b2c3d4e5f6a7b8c9d0", "Old One.flac", {**one, "version": 0})
+        service.reference_style(["Old One"])
+    with pytest.raises(ValueError, match="Several analyzed songs"):
+        service.reference_style(["n"])  # Night Drive, Neon Rain, Unmeasured
+    await service.close()
+
+
+async def test_reference_style_names_close_matches_for_an_unknown_song(tmp_path: Path) -> None:
+    from test_stems import service_with_fake_engine
+
+    service = service_with_fake_engine(tmp_path, [])
+    features = style.analyze_song(song_with(["C", "G", "Am", "F"] * 4, name="Night Drive"))
+    library_song(tmp_path / "config", "a1b2c3d4e5f6a7b8c9d0", "Night Drive.flac", features)
+    with pytest.raises(ValueError, match="Night Drve") as error:
+        service.reference_style(["Night Drve"])
+    assert "Did you mean Night Drive?" in str(error.value) and "list_analyzed_songs" in str(error.value)
+    with pytest.raises(ValueError, match="Name at least one analyzed song"):
+        service.reference_style(["  "])
+    with pytest.raises(ValueError, match="list of song names"):
+        service.reference_style("Night Drive")
     await service.close()
 
 

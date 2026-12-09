@@ -168,7 +168,7 @@ to mind is rarely the right one. For every part:
   bass, "warm pad", "choir", "supersaw"), and `list_presets` on an instrument you like. A song's ten parts
   take twenty searches or more; that is normal.
 - **Shortlist at least three candidates** for each part that carries the song (bass, lead, the main pad or
-  guitar, drums) and pick by the genre, the reference's style (`reference_style`) and the other parts: two
+  guitar, drums) and pick by the genre, the references' style (`reference_style` with the songs' names from `list_analyzed_songs`) and the other parts: two
   parts should not share a register and a character.
 - **Check the pick by numbers,** since you cannot hear it: after writing a few bars, `render` with stems and
   read the part's `tone` and `level`. A bass with little under 200 Hz, a pad with most of its energy under

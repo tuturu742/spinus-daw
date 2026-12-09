@@ -66,7 +66,7 @@ public:
 
     /** What can be added to channels and effect slots (bundled devices, plus the app's scanned plugins). */
     plugins::DeviceList& getDeviceList() noexcept { return deviceList; }
-    /** The sound index (Options › Sound index, the Browser's Refresh sound index, the Track creator). */
+    /** The sound index (Options › Sound index, the Browser's Refresh sound index, agents' find_sounds). */
     SoundIndexService& getSoundIndex() noexcept { return soundIndex; }
 
     /** The project and every device's current settings, ready to save. */

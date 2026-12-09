@@ -12,6 +12,7 @@
 #include "ui/Analyzer.h"
 #include "session/InstrumentPresets.h"
 #include "session/InstrumentProfiles.h"
+#include "session/SongPreparation.h"
 #include "ui/Theme.h"
 
 #include <algorithm>
@@ -1012,4 +1013,287 @@ TEST_CASE ("Analyzer: the sound lists offer every instrument once, and no effect
     for (auto& name : installed)
         CHECK (sources.contains (name));
     session.getDeviceList().setCatalog (nullptr);
+}
+
+//==============================================================================
+// The analysis library the Analyzer shares with `spinus --analyze` and agents (ai::SongAnalyzer).
+
+namespace
+{
+/** The AI service, with the analysis engine's stand-in once installEngine() is called and the model files
+    SongAnalyzer needs once placeModels() is. */
+struct WithEngine
+{
+    TempFolder t;
+    FakeAnalysis fake;
+    EngineHost host { { .openAudioDevice = false } };
+    Session session { host.getEngine() };
+    juce::File models = t.root.getChildFile ("models");
+    ai::AiService service { t.root, models };
+
+    bool installEngine()
+    {
+        service.call ("ai.v1.compute.install", juce::JSON::parse (R"({"build": "cpu"})"), {});
+        return waitFor (
+            [this] { return models.getSiblingFile ("python").getChildFile ("cpu/spinus-build.json").existsAsFile(); },
+            60000);
+    }
+
+    void placeModels()
+    {
+        placeModel (models, "beat_this_small0", { { "small0.ckpt", 8451101 } });
+        placeModel (models, "htdemucs", { { "htdemucs.yaml", 21 }, { "955717e8.safetensors", 84025440 } },
+                    "models: ['955717e8']\n");
+        placeModel (models, "htdemucs_6s", { { "htdemucs_6s.yaml", 21 }, { "5c90dfd2.safetensors", 54885744 } },
+                    "models: ['5c90dfd2']\n");
+        placeBasicPitch (models);
+        placeDrumModel (models);
+    }
+};
+
+/** The notes of a song's 6 stems, as if Basic Pitch had found them (it is not in the repository). */
+void placeStemNotes (AnalysisLibrary library, const juce::String& digest)
+{
+    library.setIn (digest, {}, "notes", "htdemucs_6s/bass",
+                   juce::JSON::parse (R"([{"start": 0.1, "end": 1.9, "pitch": 45}])"));
+    library.setIn (
+        digest, {}, "notes", "htdemucs_6s/other",
+        juce::JSON::parse (R"([{"start": 0.1, "end": 1.9, "pitch": 57}, {"start": 0.1, "end": 1.9, "pitch": 60},
+                                         {"start": 0.1, "end": 1.9, "pitch": 64}])"));
+    for (const auto* stem : { "vocals", "guitar", "piano" })
+        library.setIn (digest, {}, "notes", "htdemucs_6s/" + juce::String (stem), juce::JSON::parse ("[]"));
+}
+
+/** A song the Analyzer has found the tempo and key of and split into 6 stems (the stand-in Demucs), kept in the
+    library, with notes as if Basic Pitch had found them. */
+void splitWithNotes (Analyzer& analyzer, const juce::File& song)
+{
+    const auto digest = contentDigest (song);
+    REQUIRE (analyzer.analyze (song));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    REQUIRE (analyzer.separate (6));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    auto library = analyzer.getLibrary();
+    REQUIRE (waitFor ([&] { return library.findStems (digest, "htdemucs_6s").size() == 6; }, 30000));
+    placeStemNotes (library, digest);
+}
+
+/** The steps `spinus --analyze` says for the songs, and its last lines. */
+struct Said
+{
+    Said() = default;
+    Said (const Said&) = delete; // say points to this one
+    Said& operator= (const Said&) = delete;
+
+    juce::Array<juce::var> lines;
+    std::function<void (const juce::String&)> say = [this] (const juce::String& line)
+    { lines.add (juce::JSON::parse (line)); };
+    juce::StringArray steps() const
+    {
+        juce::StringArray found;
+        for (const auto& line : lines)
+            if (line.hasProperty ("step"))
+                found.add (line["step"].toString());
+        return found;
+    }
+};
+} // namespace
+
+TEST_CASE ("Analyzer: the kept analyses follow the style's version", "[ui][analyzer]")
+{
+    // spinus_ai.style.FEATURES_VERSION and ai::SongAnalyzer::featuresVersion change together, so an analysis
+    // kept by an older Spinus is made again rather than refused by the AI service.
+    const auto style = juce::File (SPINUS_TEST_FILES_DIR)
+                           .getParentDirectory()
+                           .getChildFile ("ai/spinus_ai/style.py")
+                           .loadFileAsString();
+    REQUIRE (style.contains ("FEATURES_VERSION = "));
+    CHECK (style.fromFirstOccurrenceOf ("FEATURES_VERSION = ", false, false).getIntValue() ==
+           ai::SongAnalyzer::featuresVersion);
+}
+
+TEST_CASE ("Analyzer and spinus --analyze share the analysis library: nothing is found twice", "[ui][ai][analyzer]")
+{
+    if (ai::AiService::findInstallation().python == juce::File())
+        SKIP ("the AI service's Python environment is not set up (uv sync in ai/)");
+    WithEngine a;
+    a.service.setEnabled (true);
+    REQUIRE (a.installEngine());
+    a.placeModels();
+    const auto song = makeSong (a.t.root, "Shared Song");
+    const auto digest = contentDigest (song);
+
+    // The Analyzer finds the tempo and key and separates (the stand-in Demucs); the stems go into the
+    // library as FLAC in the background.
+    Analyzer analyzer (a.session, &a.service);
+    analyzer.setMeasuresStyle (false); // the style after the stems has a test of its own
+    analyzer.setSize (660, 560);
+    REQUIRE (analyzer.analyze (song));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    INFO (analyzer.getStatusText());
+    REQUIRE (analyzer.getRhythm().has_value());
+    CHECK (! analyzer.hasEarlierAnalysis()); // the first time
+    REQUIRE (analyzer.separate (6));         // the style's separation (6 stems)
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    REQUIRE (analyzer.getStems().size() == 6);
+    const auto library = analyzer.getLibrary();
+    REQUIRE (waitFor ([&] { return library.findStems (digest, "htdemucs_6s").size() == 6; }, 30000));
+    CHECK (library.read (digest)["rhythm"].isObject());
+    CHECK (library.read (digest)["key"].isObject());
+
+    // The same song dropped again: continue from the earlier analysis, nothing separated again.
+    REQUIRE (analyzer.analyze (song));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    REQUIRE (analyzer.hasEarlierAnalysis());
+    CHECK (analyzer.getStatusText().contains ("analyzed this song before (tempo, key, 6 stems)"));
+    CHECK (analyzer.getStems().empty());
+    REQUIRE (analyzer.continueFromEarlier());
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    INFO (analyzer.getStatusText());
+    CHECK (analyzer.getStatusText().startsWith ("Continued from the earlier analysis"));
+    CHECK (analyzer.getTempoText() == "120.0 BPM, 4 beats per bar");
+    CHECK (analyzer.getKeyText().startsWith ("A minor"));
+    REQUIRE (analyzer.getStems().size() == 6);
+    CHECK (analyzer.getStems().at ("bass").getParentDirectory().getParentDirectory().getFileName() == "kept-stems");
+    CHECK (analyzer.getStems().at ("bass").hasFileExtension ("wav"));
+
+    // spinus --analyze takes all that from the library: only the loudness, the drums and the style are new.
+    placeStemNotes (library, digest);
+    Said said;
+    // The drum recogniser learns Spinus's drum sounds the first time: allow for it.
+    CHECK (ai::analyzeSongs (a.service, { song }, false, said.say) == 0);
+    const auto steps = said.steps();
+    INFO (steps.joinIntoString (" | "));
+    CHECK (! steps.contains ("Separating..."));
+    CHECK (steps.contains ("Measuring its style..."));
+    CHECK (library.read (digest)["features"]["chords"][0]["roman"].toString() == "i");
+
+    // Analyze anew: everything is found again, the notes of the old stems forgotten.
+    REQUIRE (analyzer.analyze (song));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    REQUIRE (analyzer.hasEarlierAnalysis());
+    REQUIRE (analyzer.analyzeAnew());
+    CHECK (! library.read (digest)["notes"].isObject());
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    CHECK (analyzer.getStatusText().startsWith ("Done."));
+    CHECK (analyzer.getStems().empty());
+    CHECK (library.read (digest)["features"].isObject()); // the style stays
+}
+
+TEST_CASE ("Analyzer: after the stems, the song's style is measured too, for agents", "[ui][ai][analyzer]")
+{
+    if (ai::AiService::findInstallation().python == juce::File())
+        SKIP ("the AI service's Python environment is not set up (uv sync in ai/)");
+    WithEngine a;
+    a.service.setEnabled (true);
+    REQUIRE (a.installEngine());
+    a.placeModels();
+    const auto song = makeSong (a.t.root, "Styled Song");
+    const auto digest = contentDigest (song);
+
+    Analyzer analyzer (a.session, &a.service);
+    analyzer.setSize (660, 560);
+    CHECK (analyzer.measuresStyle()); // on until the user unticks it
+    analyzer.setMeasuresStyle (false);
+    splitWithNotes (analyzer, song);
+    const auto library = analyzer.getLibrary();
+    CHECK (! library.read (digest)["features"].isObject()); // unticked: only the stems
+
+    // Ticked: the same song again, continued from its stems, then its style.
+    analyzer.setMeasuresStyle (true);
+    REQUIRE (analyzer.analyze (song));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    REQUIRE (analyzer.continueFromEarlier());
+    // The drum recogniser learns Spinus's drum sounds the first time: allow for it.
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 240000));
+    INFO (analyzer.getStatusText());
+    CHECK (analyzer.getStatusText().startsWith ("Continued from the earlier analysis. Choose"));
+    CHECK (! analyzer.getStatusText().contains ("not measured"));
+    CHECK (analyzer.getStems().size() == 6); // the stems are there to choose from, as before
+    const auto features = library.read (digest)["features"];
+    CHECK ((int)features["version"] == ai::SongAnalyzer::featuresVersion);
+    CHECK (features["chords"][0]["roman"].toString() == "i");
+    CHECK (library.read (digest)["loudness"].isObject());
+    CHECK (library.read (digest)["drums"]["htdemucs_6s"].isArray());
+
+    // spinus --analyze (and an agent's analyze_song) has nothing left to find.
+    Said said;
+    CHECK (ai::analyzeSongs (a.service, { song }, false, said.say) == 0);
+    REQUIRE (said.lines.size() >= 2);
+    CHECK ((bool)said.lines[said.lines.size() - 2]["analyzedBefore"]);
+
+    // The tick box is remembered.
+    analyzer.setMeasuresStyle (false);
+    Analyzer next (a.session, &a.service);
+    CHECK (! next.measuresStyle());
+}
+
+TEST_CASE ("spinus --analyze: songs analyzed without a window, said as JSON lines, kept in the library",
+           "[ui][ai][analyzer][cli]")
+{
+    if (ai::AiService::findInstallation().python == juce::File())
+        SKIP ("the AI service's Python environment is not set up (uv sync in ai/)");
+    WithEngine a;
+    const auto album = a.t.root.getChildFile ("Album");
+    album.getChildFile ("CD 1").createDirectory();
+    const auto song = makeSong (album.getChildFile ("CD 1"), "Command Song");
+    album.getChildFile ("cover.jpg").replaceWithText ("not a song");
+    const auto digest = contentDigest (song);
+
+    // A folder: its songs, and those one folder down.
+    CHECK (ai::songsIn ({ album }) == juce::Array<juce::File> { song });
+    CHECK (ai::songsIn ({ song, album, a.t.root.getChildFile ("Missing.wav") }) == juce::Array<juce::File> { song });
+
+    juce::Array<juce::var> lines;
+    const auto say = [&lines] (const juce::String& line) { lines.add (juce::JSON::parse (line)); };
+    const auto last = [&lines] { return lines.getLast(); };
+
+    // AI off: nothing is analyzed, and it says what to do.
+    CHECK (ai::analyzeSongs (a.service, { song }, false, say) == 1);
+    CHECK_FALSE ((bool)last()["ok"]);
+    CHECK ((int)last()["failed"] == 1);
+    CHECK (last()["hint"].toString().contains ("Turn on AI"));
+    CHECK (lines[lines.size() - 2]["error"].toString() == "AI is off.");
+
+    // On, with the engine but no model files: it names them, and how to get them.
+    a.service.setEnabled (true);
+    REQUIRE (a.installEngine());
+    lines.clear();
+    CHECK (ai::analyzeSongs (a.service, { song }, false, say) == 1);
+    CHECK (lines[lines.size() - 2]["error"].toString().startsWith ("Model files are missing: "));
+    CHECK (last()["hint"].toString().contains ("--download-models"));
+
+    // With everything there (the stems and notes as if found before): each step is said, then the song.
+    a.placeModels();
+    {
+        Analyzer analyzer (a.session, &a.service);
+        analyzer.setMeasuresStyle (false);
+        splitWithNotes (analyzer, song);
+    }
+    lines.clear();
+    CHECK (ai::analyzeSongs (a.service, { song }, false, say) == 0);
+    juce::StringArray steps;
+    for (const auto& line : lines)
+        if (line.hasProperty ("step"))
+        {
+            CHECK (line["song"].toString() == "Command Song.wav");
+            steps.add (line["step"].toString());
+        }
+    INFO (steps.joinIntoString (" | "));
+    CHECK (steps.contains ("Preparing..."));
+    CHECK (steps.contains ("Measuring its style..."));
+    CHECK (! steps.contains ("Separating...")); // the stems kept before
+    const auto done = lines[lines.size() - 2];
+    CHECK ((bool)done["ok"]);
+    CHECK (done["key"].toString() == AnalysisLibrary::keyOf (digest));
+    CHECK (! done.hasProperty ("analyzedBefore"));
+    CHECK ((bool)last()["ok"]);
+    CHECK ((int)last()["analyzed"] == 1);
+    const auto library = AnalysisLibrary::inAiFolder (a.service.getFolder());
+    CHECK ((int)library.read (digest)["features"]["version"] == ai::SongAnalyzer::featuresVersion);
+
+    // Again: ready at once, from the library.
+    lines.clear();
+    CHECK (ai::analyzeSongs (a.service, { song }, false, say) == 0);
+    CHECK ((bool)lines[lines.size() - 2]["analyzedBefore"]);
 }

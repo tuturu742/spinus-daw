@@ -11,12 +11,13 @@
 namespace spinus::ai
 {
 
-/** Analyzes one song at a time, without a window: what the Track creator measures of a reference song, kept in
-    the analysis library. The Track creator, `spinus --analyze` and agents (analyze_song) all use it.
+/** Analyzes one song at a time, without a window: what Spinus measures of a reference song, kept in the analysis
+    library. `spinus --analyze` and agents (analyze_song) use it; the Analyzer measures the same style after its
+    stems.
 
     The steps: the song is read and decoded (a thread of its own); then, through the AI service, its beat, key
     and loudness, its stems (kept as FLAC), the count checked on the drums, the notes of each stem and the drum
-    hits, and its style (the `features` agents and the Track creator read). What the library has from before is
+    hits, and its style (the `features` agents read). What the library has from before is
     not found again, and a song whose style was measured before (by this version) is done at once, with AI off
     too.
 

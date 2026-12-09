@@ -1,6 +1,9 @@
 #include <catch2/catch_test_macros.hpp>
 
+#include "dsp/SpinusPluginFormat.h"
+#include "dsp/threeosc/ThreeOscProcessor.h"
 #include "session/KeyProbe.h"
+#include "session/PartSounds.h"
 
 #include <cmath>
 #include <set>
@@ -212,3 +215,81 @@ TEST_CASE ("Listen to every key: a drum kit, which plays no note in tune", "[pro
             CHECK (heard.keys[(size_t)key].job == Job::unused); // the keys after the crash too
     }
 }
+
+//==============================================================================
+#if defined(SPINUS_PLUGIN_SCANNER)
+namespace
+{
+struct Temp
+{
+    Temp() { folder.createDirectory(); }
+    ~Temp() { folder.deleteRecursively(); }
+    juce::File folder = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                            .getChildFile ("spinus-key-probe-" + juce::Uuid().toString());
+};
+
+SoundIndexer::Options helper()
+{
+    SoundIndexer::Options o;
+    o.helper = juce::File (SPINUS_PLUGIN_SCANNER);
+    o.soundTimeoutMs = o.loadTimeoutMs = 60000;
+    return o;
+}
+} // namespace
+
+TEST_CASE ("Listen to every key in the helper, out of Spinus, as it opens and as it was set up", "[profiles][helper]")
+{
+    Temp temp;
+    // Listen to every key: 3x Osc plays them all (no switch keys).
+    {
+        SoundSource osc;
+        osc.key = "stock-spinus.3x-osc";
+        osc.name = "3x Osc";
+        osc.format = "Spinus";
+        osc.file = "spinus:3x-osc";
+        osc.stockType = "spinus.3x-osc";
+        juce::String why;
+        int progressed = 0;
+        const auto keys =
+            parts::probeInHelper (helper(), osc, {}, {}, -1, {}, [&] (int done, int) { progressed = done; }, why);
+        INFO (why);
+        REQUIRE (keys.has_value());
+        const auto& heard = keys.value();
+        CHECK (progressed == 128);
+        const auto playing = std::count_if (heard.begin(), heard.end(), [] (const InstrumentProfiles::Key& k)
+                                            { return k.job == InstrumentProfiles::Job::plays; });
+        CHECK (playing >= 120);
+        CHECK (std::none_of (heard.begin(), heard.end(), [] (const InstrumentProfiles::Key& k)
+                             { return k.job == InstrumentProfiles::Job::switches; }));
+    }
+    // With the channel's sound as it is (a state, no preset; as Learn this instrument sends it): 3x Osc tuned two
+    // octaves up is heard two octaves up. (The helper used to listen to it as it opens instead.)
+    {
+        SoundSource osc;
+        osc.key = "stock-spinus.3x-osc";
+        osc.name = "3x Osc";
+        osc.format = "Spinus";
+        osc.file = "spinus:3x-osc";
+        osc.stockType = "spinus.3x-osc";
+        juce::MemoryBlock data;
+        {
+            auto instance = dsp::SpinusPluginFormat::create ("spinus:3x-osc");
+            REQUIRE (instance != nullptr);
+            for (auto* parameter : instance->getParameters())
+                if (auto* ranged = dynamic_cast<juce::RangedAudioParameter*> (parameter);
+                    ranged != nullptr && ranged->getParameterID() == dsp::ThreeOscProcessor::parameterId ("coarse", 0))
+                    ranged->setValueNotifyingHost (ranged->convertTo0to1 (24.0f));
+            instance->getStateInformation (data);
+        }
+        const auto higher = temp.folder.getChildFile ("higher.state");
+        REQUIRE (higher.replaceWithData (data.getData(), data.getSize()));
+        juce::String why;
+        int asItOpens = -100, asSaved = -100;
+        REQUIRE (parts::probeInHelper (helper(), osc, {}, {}, -1, {}, {}, why, &asItOpens).has_value());
+        INFO (why);
+        REQUIRE (parts::probeInHelper (helper(), osc, {}, higher, -1, {}, {}, why, &asSaved).has_value());
+        CHECK (asItOpens == 0);
+        CHECK (asSaved == 2);
+    }
+}
+#endif
