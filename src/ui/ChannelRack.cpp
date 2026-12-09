@@ -136,7 +136,10 @@ public:
 
         // Name, in the channel's colour; the selected channel (edited in the Piano Roll) is outlined.
         auto nameBox = juce::Rectangle<int> (8 + 18, 4, nameWidth - 6, rowHeight - 8);
-        const auto nameFill = ColourMenu::tint (theme.get ("panelHeader"), colour);
+        // While its instrument is missing the box is plain, so the red name reads.
+        const bool missing = rack.isInstrumentMissing (id);
+        const auto nameFill =
+            missing ? theme.get ("panelHeader") : ColourMenu::tint (theme.get ("panelHeader"), colour);
         g.setColour (nameFill);
         g.fillRoundedRectangle (nameBox.toFloat(), 3.0f);
         if (rack.session.getSelectedChannel() == id)
@@ -165,7 +168,6 @@ public:
         }
 
         // An instrument in a separate process that stopped, or one that could not be loaded: its name in red.
-        const bool missing = rack.isInstrumentMissing (id);
         g.setColour (rack.isInstrumentStopped (id) || missing ? theme.get ("dangerText")
                      : muted                                  ? ColourMenu::textOn (nameFill).withAlpha (0.5f)
                                                               : ColourMenu::textOn (nameFill));

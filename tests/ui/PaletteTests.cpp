@@ -127,7 +127,7 @@ TEST_CASE ("The check finds literal colours", "[palette][ui]")
 TEST_CASE ("Theme text is readable", "[palette][ui]")
 {
     // WCAG AA: body text at least 4.5:1 against what it is drawn on.
-    for (const auto& theme : { Theme::dark(), Theme::light() })
+    const auto theme = Theme::dark();
     {
         for (const auto* text : { "text", "textDim", "dangerText" })
             for (const auto* surface : { "background", "panel", "panelHeader" })
@@ -241,7 +241,7 @@ TEST_CASE ("Colours in use, for before and after pictures", "[.screenshot][palet
 
     auto p = test::makeExample();
     p.channels[0].colour = ColourMenu::named ("Yellow").getARGB();
-    p.channels[1].colour = ColourMenu::named ("Slate").getARGB();
+    p.channels[1].colour = ColourMenu::named ("Cyan").getARGB(); // Surge XT: missing here
     for (const auto* name : { "Lime", "Cyan", "Indigo" })
     {
         auto channel = p.channels[0];
@@ -302,6 +302,22 @@ TEST_CASE ("Colours in use, for before and after pictures", "[.screenshot][palet
             juce::FileOutputStream stream (file);
             REQUIRE (juce::PNGImageFormat().writeImageToStream (image, stream));
         }
+
+        // menu.png: a menu as Spinus draws it, the second item under the mouse.
+        auto& lf = dynamic_cast<SpinusLookAndFeel&> (view.getLookAndFeel());
+        juce::Image menu (juce::Image::ARGB, 220, 4 * 26 + 8, true);
+        {
+            juce::Graphics g (menu);
+            lf.drawPopupMenuBackground (g, menu.getWidth(), menu.getHeight());
+            const char* items[] = { "New pattern", "Clone", "Rename...", "Delete" };
+            for (int i = 0; i < 4; ++i)
+                lf.drawPopupMenuItem (g, { 0, 4 + i * 26, menu.getWidth(), 26 }, false, true, i == 1, i == 0, false,
+                                      items[i], i == 2 ? "F2" : "", nullptr, nullptr);
+        }
+        const auto file = out.getChildFile ("menu.png");
+        file.deleteFile();
+        juce::FileOutputStream stream (file);
+        REQUIRE (juce::PNGImageFormat().writeImageToStream (menu, stream));
     }
     root.deleteRecursively();
 }

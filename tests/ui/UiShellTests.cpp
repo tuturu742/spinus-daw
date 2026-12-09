@@ -42,11 +42,11 @@ struct Ui
 
 TEST_CASE ("Themes define every colour and load from JSON", "[ui]")
 {
-    const auto dark = Theme::dark(), light = Theme::light();
+    const auto dark = Theme::dark();
     for (auto& role : Theme::roles())
     {
         INFO (role);
-        CHECK (dark.get (role) != light.get (role));
+        CHECK (dark.get (role) != juce::Colours::magenta); // every role has a value
     }
 
     juce::StringArray errors;
@@ -62,10 +62,10 @@ TEST_CASE ("Themes define every colour and load from JSON", "[ui]")
     CHECK (errors.joinIntoString ("\n").contains ("unknown colour role 'sparkle'"));
 
     errors.clear();
-    const auto roundTrip = Theme::fromJson (light.toJson(), errors);
+    const auto roundTrip = Theme::fromJson (custom.toJson(), errors);
     CHECK (errors.isEmpty());
     for (auto& role : Theme::roles())
-        CHECK (roundTrip.get (role) == light.get (role));
+        CHECK (roundTrip.get (role) == custom.get (role));
 }
 
 TEST_CASE ("FL shortcuts open and close the panels", "[ui]")

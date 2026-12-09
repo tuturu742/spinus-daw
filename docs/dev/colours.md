@@ -16,8 +16,7 @@ colour by its role; it never writes a colour value itself.
 
 ## Theme roles
 
-Values are the dark theme's (the default, and the one users see; the light theme has its own value for each
-role).
+Spinus has one theme, the dark one; a theme file can change any role (`Theme::fromJson`).
 
 ### Backgrounds, by depth
 
@@ -27,13 +26,13 @@ role).
 | `border` | `#14171b` | Separators, outlines, grid lines (bar lines at full strength, beats and steps with alpha). |
 | `background` | `#1e2227` | Behind the panels; windows of their own; text boxes and lists; meter wells; the darker rows of the Piano Roll. |
 | `panel` | `#2a2f36` | A panel's content. |
-| `panelHeader` | `#343a42` | Title bars, the top bar, buttons, menus, a track's or channel's name box. |
+| `panelHeader` | `#343a42` | Title bars, the top bar, buttons, menus, a track's or channel's name box (plain while the channel's instrument is missing, so its red name reads). |
 
 ### Text
 
 | Role | Value | Use for |
 |---|---|---|
-| `text` | `#e6e9ec` | Normal text. Also the playhead and the outline of selected clips and notes. |
+| `text` | `#e6e9ec` | Normal text, menu items included (the accent is only for what is selected or on). Also the playhead and the outline of selected clips and notes. |
 | `textDim` | `#9da6b0` | Secondary text: hints, counts, placeholders in empty text boxes ("Search"), things that are off. |
 | `dangerText` | `#f58585` | Error text: "Missing: ...", "Stopped: ...", a failed command, an armed record button's dot. |
 
@@ -124,8 +123,8 @@ dark theme. Its `warning` is the theme's, so gain reduction is the same orange i
 
 ## Adding a role
 
-1. Add it to `builtIn` in `src/ui/Theme.cpp` with a dark and a light value and a short comment (the tests
-   require the two to differ). A theme file that leaves it out gets the dark value.
+1. Add it to `builtIn` in `src/ui/Theme.cpp` with its value and a short comment. A theme file that leaves it
+   out gets that value.
 2. Check its contrast if text is drawn in it or on it (add it to "Theme text is readable" in
    `tests/ui/PaletteTests.cpp`).
 3. Add it to the tables above, and regenerate the swatch:

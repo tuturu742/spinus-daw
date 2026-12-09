@@ -21,7 +21,6 @@ public:
     static const juce::StringArray& roles();
 
     static Theme dark();
-    static Theme light();
 
     /** Parses a theme file. Unknown roles and malformed colours are reported in `errors` and ignored. */
     static Theme fromJson (const juce::var&, juce::StringArray& errors);
