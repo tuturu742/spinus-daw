@@ -100,6 +100,11 @@ public:
             asked for so far: [{name, state, step, percent, problem, song}]. */
         std::function<juce::var (const juce::File& song)> analyzeSong;
         std::function<juce::var()> analysisProgress;
+
+        /** problem_plugins: whether the Browser is scanning for plugins (unset: never), and its Try again on problem
+            plugins (by file; every one when empty), which starts a scan (unset: problem_plugins only reads). */
+        std::function<bool()> pluginScanRunning;
+        std::function<void (const juce::StringArray& files)> retryProblemPlugins;
     };
 
     /** `settingsFolder` keeps agent-interface.json (on or off, the port, the token).

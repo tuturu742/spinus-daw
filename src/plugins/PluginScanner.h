@@ -11,8 +11,8 @@
 namespace spinus::plugins
 {
 
-/** Plugin files that crashed or hung while being scanned. They are
-    skipped by later scans until the user retries them. */
+/** Plugin files that crashed, hung or did not load while being scanned. Later scans skip them until the user
+    tries them again, or until the file changes (a plugin rebuilt or updated is tried again). */
 class ProblemPlugins
 {
 public:
@@ -20,11 +20,14 @@ public:
     {
         juce::String format, file, reason;
         juce::Time when;
+        /** The file's modification time when it failed (pluginFileTime); zero in lists from before it was kept. */
+        juce::Time fileTime;
     };
 
     void add (Problem);
     void remove (const juce::String& format, const juce::String& file);
     bool contains (const juce::String& format, const juce::String& file) const;
+    const Problem* find (const juce::String& format, const juce::String& file) const;
     const std::vector<Problem>& getAll() const noexcept { return problems; }
 
     std::unique_ptr<juce::XmlElement> toXml() const;
@@ -33,6 +36,19 @@ public:
 private:
     std::vector<Problem> problems;
 };
+
+/** When a plugin file last changed: a single file's modification time, or for a bundle (a folder such as a
+    .vst3) that of the newest file inside it. Zero for an identifier that is not a file (an LV2 URI) or a file
+    that is not there. */
+juce::Time pluginFileTime (const juce::String& fileOrIdentifier);
+
+/** Whether a known problem's file changed since it failed, so a scan tries it again: its modification time
+    differs from the one kept, or (an entry without one) is later than when it failed. */
+bool problemFileChanged (const ProblemPlugins::Problem&);
+
+/** A problem's reason in plain words for the user: the common loader messages (a system library too old, a
+    library missing, a plugin for another system) said simply; others as they are, without "does not load:". */
+juce::String plainProblemReason (const juce::String& reason);
 
 /** Scans plugins out of process: each plugin file is opened by the separate
     `spinus-plugin-scanner` program, so a plugin that crashes or hangs while loading cannot take
@@ -67,10 +83,13 @@ public:
     struct Summary
     {
         int scanned = 0, skippedUnchanged = 0, skippedProblems = 0, newProblems = 0, pluginsFound = 0;
+        int retriedProblems = 0; // known problems whose file changed, tried again
+        int fixedProblems = 0;   // of those, the ones that load now
     };
 
     /** Scans every plugin file of the given formats: new and changed files are scanned, unchanged ones
-        (already in `known` with the same modification time) and known problems are skipped. Paths not
+        (already in `known` with the same modification time) and known problems are skipped, unless their file
+        changed since they failed (problemFileChanged): those are tried again. Paths not
         given use each format's default locations. Runs on the calling thread; `cancel` stops it early.
         With Options::hostLibraries, a plugin of the computer's that loads only with them is noted in
         `hostLibraryPlugins` (and one that loads without them taken out). */

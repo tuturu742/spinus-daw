@@ -131,6 +131,138 @@ TEST_CASE ("The problem list is saved and loaded", "[plugins][scanner]")
     CHECK (loaded.getAll()[1].reason == "did not finish loading within 60 s");
     CHECK (loaded.contains ("VST3", "/a/b.vst3"));
     CHECK (loaded.getAll()[0].when == problems.getAll()[0].when);
+    CHECK (loaded.getAll()[0].fileTime == juce::Time()); // not kept: an old list
+
+    // The file's time, to the millisecond.
+    ProblemPlugins timed;
+    timed.add (
+        { "CLAP", "/d.clap", "crashed while loading", juce::Time (2026, 11, 9, 8, 0), juce::Time (1765267200123) });
+    ProblemPlugins timedLoaded;
+    timedLoaded.loadFromXml (*timed.toXml());
+    CHECK (timedLoaded.getAll()[0].fileTime.toMilliseconds() == 1765267200123);
+}
+
+TEST_CASE ("A problem plugin whose file changed is tried again; an unchanged one is skipped",
+           "[plugins][scanner][serial]")
+{
+    TempFolder temp;
+    const auto file = temp.root.getChildFile ("Echo.clap");
+    const auto hourAgo = juce::Time::getCurrentTime() - juce::RelativeTime::hours (1);
+    REQUIRE (file.replaceWithText ("not a library"));
+    REQUIRE (file.setLastModificationTime (hourAgo));
+
+    juce::AudioPluginFormatManager formats;
+    formats.addFormat (std::make_unique<ClapPluginFormat>());
+    juce::KnownPluginList known;
+    ProblemPlugins problems;
+    const std::map<juce::String, juce::FileSearchPath> paths { { "CLAP",
+                                                                 juce::FileSearchPath (temp.root.getFullPathName()) } };
+
+    // It fails: listed with the file's time.
+    auto first = scanner().scanAll (formats, known, problems, paths);
+    CHECK (first.newProblems == 1);
+    const auto* problem = problems.find ("CLAP", file.getFullPathName());
+    REQUIRE (problem != nullptr);
+    CHECK (problem->fileTime == pluginFileTime (file.getFullPathName()));
+    CHECK (problem->reason.startsWith ("does not load: "));
+
+    // Unchanged: skipped, as before.
+    auto second = scanner().scanAll (formats, known, problems, paths);
+    CHECK (second.scanned == 0);
+    CHECK (second.skippedProblems == 1);
+    CHECK (second.retriedProblems == 0);
+
+    // Rebuilt and installed again (a real plugin now): tried again, it leaves the problem list and is listed.
+    REQUIRE (brokenDir().getChildFile ("sidechain-echo.clap").copyFileTo (file));
+    REQUIRE (file.setLastModificationTime (juce::Time::getCurrentTime()));
+    auto third = scanner().scanAll (formats, known, problems, paths);
+    CHECK (third.retriedProblems == 1);
+    CHECK (third.fixedProblems == 1);
+    CHECK (third.newProblems == 0);
+    CHECK (problems.getAll().empty());
+    CHECK (known.getNumTypes() == 1);
+}
+
+TEST_CASE ("A problem from a list without file times is tried again when the file is newer than the failure",
+           "[plugins][scanner][serial]")
+{
+    TempFolder temp;
+    const auto file = temp.root.getChildFile ("Broken.clap");
+    REQUIRE (file.replaceWithText ("still not a library"));
+    const auto fileTime = juce::Time::getCurrentTime() - juce::RelativeTime::hours (2);
+    REQUIRE (file.setLastModificationTime (fileTime));
+
+    juce::AudioPluginFormatManager formats;
+    formats.addFormat (std::make_unique<ClapPluginFormat>());
+    juce::KnownPluginList known;
+    const std::map<juce::String, juce::FileSearchPath> paths { { "CLAP",
+                                                                 juce::FileSearchPath (temp.root.getFullPathName()) } };
+
+    // Failed after the file was made (an old list: no file time): skipped.
+    ProblemPlugins problems;
+    problems.add (
+        { "CLAP", file.getFullPathName(), "crashed while loading", fileTime + juce::RelativeTime::hours (1) });
+    CHECK_FALSE (problemFileChanged (problems.getAll()[0]));
+    CHECK (scanner().scanAll (formats, known, problems, paths).skippedProblems == 1);
+    CHECK (problems.getAll()[0].reason == "crashed while loading");
+
+    // The file is newer than the failure: tried again; it fails again, so it is listed with the new reason and time.
+    problems.add (
+        { "CLAP", file.getFullPathName(), "crashed while loading", fileTime - juce::RelativeTime::hours (1) });
+    CHECK (problemFileChanged (problems.getAll()[0]));
+    const auto summary = scanner().scanAll (formats, known, problems, paths);
+    CHECK (summary.retriedProblems == 1);
+    CHECK (summary.fixedProblems == 0);
+    CHECK (summary.newProblems == 1);
+    REQUIRE (problems.getAll().size() == 1);
+    CHECK (problems.getAll()[0].reason.startsWith ("does not load: "));
+    CHECK (problems.getAll()[0].fileTime == pluginFileTime (file.getFullPathName()));
+
+    // Not a file (an LV2 URI) or gone: never counted as changed.
+    CHECK_FALSE (problemFileChanged ({ "LV2", "urn:example:plugin", "x", {}, {} }));
+    CHECK_FALSE (problemFileChanged ({ "CLAP", temp.root.getChildFile ("Gone.clap").getFullPathName(), "x", {}, {} }));
+}
+
+TEST_CASE ("A bundle's time is its newest file's", "[plugins][scanner]")
+{
+    TempFolder temp;
+    const auto bundle = temp.root.getChildFile ("Synth.vst3");
+    const auto binary = bundle.getChildFile ("Contents/x86_64-linux/Synth.so");
+    const auto info = bundle.getChildFile ("Contents/Resources/moduleinfo.json");
+    REQUIRE (binary.create().wasOk());
+    REQUIRE (info.create().wasOk());
+    const auto old = juce::Time (2026, 0, 1, 12, 0);
+    REQUIRE (info.setLastModificationTime (old));
+    REQUIRE (bundle.setLastModificationTime (old));
+    const auto rebuilt = juce::Time (2026, 11, 9, 7, 0);
+    REQUIRE (binary.setLastModificationTime (rebuilt));
+    CHECK (pluginFileTime (bundle.getFullPathName()) == rebuilt);
+    CHECK (pluginFileTime (info.getFullPathName()) == old);
+    CHECK (pluginFileTime ("urn:example:plugin") == juce::Time());
+}
+
+TEST_CASE ("A problem's reason in plain words", "[plugins][scanner]")
+{
+    CHECK (plainProblemReason ("does not load: /usr/lib/libc.so.6: version `GLIBC_2.43' not found (required by "
+                               "/home/me/.clap/Guitar.clap)") ==
+           "needs a newer system library (GLIBC_2.43) than this Spinus has");
+    CHECK (plainProblemReason ("does not load: libstdc++.so.6: version `GLIBCXX_3.4.34' not found") ==
+           "needs a newer system library (GLIBCXX_3.4.34) than this Spinus has");
+    CHECK (plainProblemReason ("does not load: libfftw3f.so.3: cannot open shared object file: No such file or "
+                               "directory") == "needs a library that isn't available: libfftw3f.so.3");
+    CHECK (plainProblemReason ("X was installed by your system and cannot run inside the Flatpak version of Spinus "
+                               "(libfoo.so.1: cannot open shared object file: No such file or directory). Use the "
+                               "native version of Spinus for it.")
+               .startsWith ("needs a library that isn't available: libfoo.so.1"));
+    CHECK (plainProblemReason ("does not load: /a/X.so: undefined symbol: _ZN3fooEv") ==
+           "was made for another version of a library it uses (undefined symbol: _ZN3fooEv)");
+    CHECK (
+        plainProblemReason ("does not load: /a/X.so: invalid ELF header").startsWith ("is not a plugin this computer"));
+    // A crash or a timeout as it is.
+    CHECK (plainProblemReason ("crashed while loading") == "crashed while loading");
+    CHECK (plainProblemReason ("did not finish loading within 60 s") == "did not finish loading within 60 s");
+    CHECK (plainProblemReason ("does not load: something else") == "something else");
+    CHECK (plainProblemReason ({}) == "could not be loaded");
 }
 
 TEST_CASE ("A plugin file that does not load is a problem with the loader's reason", "[plugins][scanner]")

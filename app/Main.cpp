@@ -671,7 +671,11 @@ private:
             });
 
         std::cout << "\nScanned " << summary.scanned << " files, found " << summary.pluginsFound << " plugins; "
-                  << summary.skippedUnchanged << " unchanged files skipped.\n"
+                  << summary.skippedUnchanged << " unchanged files skipped";
+        if (summary.retriedProblems > 0)
+            std::cout << "; " << summary.retriedProblems << " problem plugins tried again because their file changed ("
+                      << summary.fixedProblems << " load now)";
+        std::cout << ".\n"
                   << "Known plugins: " << catalog.getKnownPlugins().getNumTypes() << '\n';
 
         for (auto& type : catalog.getKnownPlugins().getTypes())
@@ -679,7 +683,15 @@ private:
 
         std::cout << "Problem plugins: " << catalog.getProblems().getAll().size() << '\n';
         for (auto& p : catalog.getProblems().getAll())
-            std::cout << "  " << p.format << "  " << p.file << ": " << p.reason << '\n';
+        {
+            const auto plain = plugins::plainProblemReason (p.reason);
+            std::cout << "  " << p.format << "  " << p.file << ": " << plain << '\n';
+            if (plain != p.reason)
+                std::cout << "      (" << p.reason << ")\n";
+        }
+        if (! catalog.getProblems().getAll().empty())
+            std::cout << "Problem plugins are skipped until their file changes; Try again in the Browser (or remove "
+                         "problem-plugins.xml) to scan them again now.\n";
 
         std::cout << "Saved in " << settings.getFullPathName() << '\n';
         return 0;
@@ -956,6 +968,9 @@ private:
             view.startNewProject();
             return juce::String();
         };
+        host.pluginScanRunning = [&view] { return view.getBrowser().isScanning(); };
+        host.retryProblemPlugins = [&view] (const juce::StringArray& files)
+        { view.getBrowser().retryProblems (files); };
         host.listenToVocal = [this] (const juce::File& audio, const std::function<void (const juce::String&)>& done)
         {
             if (aiService == nullptr || ! aiService->isEnabled())

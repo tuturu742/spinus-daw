@@ -102,8 +102,9 @@ always runs in a separate process started with them. You don't need to do anythi
 inputs, send MIDI out or have more than 32 channels (see [Plugins](plugins.md)).
 
 A plugin that doesn't load even so (it needs a library your system doesn't have either), or a system older
-than the Flatpak, still shows under **Problem plugins** in the Browser with the reason ("... was installed by
-your system and cannot run inside the Flatpak version of Spinus"), and a project that uses it shows it as
+than the Flatpak, still shows under **Problem plugins** in the Browser with the reason (for example "needs a
+newer system library (GLIBC_2.43) than this Spinus has: use the native version of Spinus for it"; the full
+message says it "was installed by your system and cannot run inside the Flatpak version of Spinus"), and a project that uses it shows it as
 **Missing**. For those plugins use Spinus installed from a package or the AppImage; or install the plugin's
 Flatpak extension from Flathub, or its own Linux download into `~/.vst3`, `~/.clap` or `~/.lv2`. Plugins
 that were problem plugins before this are tried again by the next **Scan plugins**.

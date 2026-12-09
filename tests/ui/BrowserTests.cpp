@@ -151,7 +151,7 @@ TEST_CASE ("The browser groups, folds and searches", "[ui][browser]")
     CHECK (texts (browser, Browser::RowKind::problem).isEmpty()); // problems start folded
 
     browser.toggleOpen ("problems");
-    CHECK (texts (browser, Browser::RowKind::problem) == juce::StringArray { "Broken.vst3 [VST3]" });
+    CHECK (texts (browser, Browser::RowKind::problem) == juce::StringArray { "Broken [VST3]" });
 
     browser.toggleOpen ("instruments");
     CHECK (! texts (browser, Browser::RowKind::device).contains ("Serum [WIN]"));
@@ -352,6 +352,74 @@ TEST_CASE ("Asked to scan during a scan the Browser scans again afterwards", "[u
 
     f.session.getDeviceList().setCatalog (nullptr);
     setenv ("HOME", home.toRawUTF8(), 1); // NOLINT(concurrency-mt-unsafe)
+}
+
+TEST_CASE ("Problem plugins say why in plain words, open after a scan that found them, and Try again scans them",
+           "[ui][browser]")
+{
+    Fixture f;
+    REQUIRE (f.temp.createDirectory());
+    // Plugin folders under the home folder are the test's own; one CLAP plugin file that isn't a plugin.
+    const auto home = juce::SystemStats::getEnvironmentVariable ("HOME", {});
+    setenv ("HOME", f.temp.getFullPathName().toRawUTF8(), 1); // NOLINT(concurrency-mt-unsafe): before any thread
+    const auto clapFolder = f.temp.getChildFile ("clap");
+    setenv ("CLAP_PATH", clapFolder.getFullPathName().toRawUTF8(), 1); // NOLINT(concurrency-mt-unsafe)
+    const auto echo = clapFolder.getChildFile ("Echo.clap");
+    REQUIRE (echo.create().wasOk());
+    REQUIRE (echo.replaceWithText ("not a plugin"));
+
+    // No scanner program here: every file the scan reads fails at once.
+    plugins::PluginCatalog catalog (f.temp.getChildFile ("settings"), f.temp.getChildFile ("bin"));
+    const auto old = f.temp.getChildFile ("Old.clap");
+    REQUIRE (old.replaceWithText ("x"));
+    catalog.getProblems().add ({ "CLAP", old.getFullPathName(),
+                                 "does not load: libfftw3f.so.3: cannot open shared object file: No such file or "
+                                 "directory",
+                                 juce::Time::getCurrentTime() });
+    f.session.getDeviceList().setCatalog (&catalog);
+    Browser browser (f.session);
+    browser.setSize (260, 600);
+
+    // Each by its name and format, with why in plain words; Try all again below them.
+    browser.toggleOpen ("problems");
+    const Browser::Row* row = nullptr;
+    bool tryAll = false;
+    for (const auto& r : browser.getRows())
+    {
+        if (r.kind == Browser::RowKind::problem)
+            row = &r;
+        tryAll = tryAll || (r.kind == Browser::RowKind::action && r.key == "retryProblems");
+    }
+    REQUIRE (row != nullptr);
+    CHECK (row->text == "Old");
+    CHECK (row->badge == "CLAP");
+    CHECK (row->note == "needs a library that isn't available: libfftw3f.so.3");
+    CHECK (tryAll);
+    browser.toggleOpen ("problems"); // folded again
+
+    // A scan in which a plugin fails: the list opens and the status says where to look.
+    browser.startScan();
+    browser.finishScanForTests();
+    CHECK (texts (browser, Browser::RowKind::problem).contains ("Echo [CLAP]"));
+    CHECK (browser.getStatusText().contains ("could not be loaded: see Problem plugins below"));
+    REQUIRE (catalog.getProblems().contains ("CLAP", echo.getFullPathName()));
+
+    // Try again: off the list at once, and scanned again (here it fails again).
+    browser.retryProblems ({ echo.getFullPathName() });
+    CHECK_FALSE (catalog.getProblems().contains ("CLAP", echo.getFullPathName()));
+    CHECK (catalog.getProblems().contains ("CLAP", old.getFullPathName())); // only the one asked for
+    CHECK (browser.isScanning());
+    browser.finishScanForTests();
+    CHECK (catalog.getProblems().contains ("CLAP", echo.getFullPathName()));
+
+    // Try all again: every one off the list.
+    browser.retryProblems();
+    CHECK (catalog.getProblems().getAll().empty());
+    browser.finishScanForTests();
+
+    f.session.getDeviceList().setCatalog (nullptr);
+    setenv ("HOME", home.toRawUTF8(), 1); // NOLINT(concurrency-mt-unsafe)
+    unsetenv ("CLAP_PATH");               // NOLINT(concurrency-mt-unsafe)
 }
 
 TEST_CASE ("Presets in the browser: an instrument's open when clicked, and a double-click adds a channel playing one",

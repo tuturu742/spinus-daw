@@ -91,6 +91,10 @@ off or making a new token. Several agents can be connected at once, each in its 
   ships with presets, look for its folder of preset files (often a "Presets" folder under the user's Documents)
   and give it with `add` (the full path): its files are then presets for `list_presets` and `device.loadPreset`.
   It is kept for the plugin on this computer, not in the song.
+- `problem_plugins`: the installed plugins Spinus could not load, each with why in plain words (`reason`) and
+  the full message (`details`). When the user says a plugin is missing from `list_devices`, look here. `retry`
+  (a `file` as listed, or `"all"`) scans it again after the user fixed or reinstalled it; ask again until
+  `scanning` is false. A plugin whose file changed is tried again by every scan anyway.
 - `learned_instruments`: the instruments the user taught Spinus, which `song_summary` names under
   `learnedInstruments`. Each comes with the device object to add, its modes (what each suits, the keys that
   play, how the mode is entered, its named switch keys) and, for a sample player (an .sfz player, a drum kit player), the banks learned for it. A bank with a

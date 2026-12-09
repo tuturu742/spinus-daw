@@ -146,6 +146,15 @@ A Windows plugin that runs **inside** Spinus and stops answering still freezes S
 Before you leave an agent working with Windows plugins, switch them to a separate process, or let the agent do
 it with `reload_device`. See [Windows plugins](windows-plugins.md#when-a-windows-plugin-stops-answering).
 
+## Plugins that don't load
+
+`problem_plugins` gives an agent the Browser's [Problem plugins](plugins.md#problem-plugins) list: each plugin
+file Spinus could not load when it scanned, with its name, format, file, why in plain words (`reason`, for
+example "needs a newer system library (GLIBC_2.43) than this Spinus has") and the full message (`details`).
+With `retry` (one plugin's `file`, or `"all"`) it does what **Try again** does: takes the plugin off the list
+and starts a plugin scan in the background. The agent asks again until `scanning` is false; a plugin that
+loads then is in `list_devices`. It doesn't change the song. Spinus doesn't scan while another scan runs.
+
 ## Your analyzed songs
 
 An agent can list the songs you analyzed (`list_analyzed_songs`) and read what was measured of one

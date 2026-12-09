@@ -16,7 +16,7 @@ appears along the bottom of the list: drag it (or swipe sideways on a touchpad) 
 | **Effects** › **Installed plugins** | Effect plugins found on your computer. |
 | **Effects** › **Free open source** | Free, open-source effects made by others, which Spinus downloads for you: another EQ, compressor, limiter and gate, a multiband compressor and a spectrum analyzer from LSP Plugins, reverbs from Dragonfly Reverb, Surge XT Effects, the PeakEater clipper, and the TIME-12 and GATE-12 shapers. The project each one comes from is shown next to its name; hover over it for its license. |
 | **Presets** | Each instrument's presets: 3x Osc's, and the plugins' own (see [Presets](#presets) below). Folded at first. |
-| **Problem plugins** | Plugin files that crashed or hung while Spinus checked them. |
+| **Problem plugins** | Plugin files Spinus could not load, each with why in plain words; right-click one to **Try again** (see [Problem plugins](plugins.md#problem-plugins)). Only shown when there are some. |
 
 Free open-source plugins that are not downloaded yet are greyed out with "get it" after the name.
 Double-click one to open [Get free plugins](free-plugins.md).
@@ -52,8 +52,10 @@ devices, with installed plugins grouped by maker under **Installed plugins**.
 
 Click **Scan plugins** at the bottom. Spinus checks each new or changed plugin file in a separate helper
 program, so a broken plugin cannot crash Spinus. The progress shows below the button; click
-**Cancel scan** to stop. The next scan only checks new or changed files. See [Plugins](plugins.md) for
-the folders Spinus looks in.
+**Cancel scan** to stop. The next scan only checks new or changed files. Plugins that could not be loaded
+are listed under **Problem plugins** with the reason, and that list opens when a scan finds a new one. See
+[Plugins](plugins.md) for the folders Spinus looks in and [Problem plugins](plugins.md#problem-plugins) for
+what the reasons mean.
 
 ## Finding things quickly
 

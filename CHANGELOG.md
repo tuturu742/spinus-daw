@@ -5,6 +5,17 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Problem plugins are tried again when they change, and say why they failed.** A plugin that once failed to
+  load was skipped by every later scan, even after a fixed version was installed, and the reason only reached
+  the log. Now a scan tries a problem plugin again by itself when its file has changed (for a `.vst3` bundle,
+  any file inside it): one that loads joins your plugins, one that still fails gets the new reason. The
+  Browser's **Problem plugins** list shows each plugin's name, format and why in plain words ("needs a newer
+  system library (GLIBC_2.43) than this Spinus has", "needs a library that isn't available: libfftw3f.so.3"),
+  with the full message in the hint bar and the right-click menu, which has **Try again** and **Try all
+  again**. The list opens by itself when a scan finds a new problem plugin. Agents read the same list with the
+  new `problem_plugins` tool and try plugins again with its `retry`; `spinus --scan-plugins` prints the plain
+  reasons too. See [Problem plugins](docs/user/plugins.md#problem-plugins).
+
 - **Agents can tell Spinus where a plugin keeps its preset files.** The Channel Rack's **Preset files** had no
   counterpart for coding agents, so an instrument whose preset folder nobody had chosen had no presets for them.
   The new `preset_folders` tool lists the folders chosen for a device's plugin, adds one (and says how many

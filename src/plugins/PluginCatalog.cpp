@@ -98,9 +98,24 @@ PluginScanner::Summary PluginCatalog::scan (const std::function<void (const Plug
                                   " plugins found, " + juce::String (summary.newProblems) + " new problem plugins, " +
                                   juce::String (summary.skippedUnchanged) + " unchanged and " +
                                   juce::String (summary.skippedProblems) + " known problems skipped; " +
+                                  juce::String (summary.retriedProblems) + " changed problem plugins tried again (" +
+                                  juce::String (summary.fixedProblems) + " load now); " +
                                   juce::String (known.getNumTypes()) + " plugins known (" +
                                   juce::String ((juce::Time::getMillisecondCounter() - started) / 1000.0, 1) + " s)");
     return summary;
+}
+
+int PluginCatalog::forgetProblems (const juce::StringArray& files)
+{
+    std::vector<std::pair<juce::String, juce::String>> chosen;
+    for (const auto& p : problems.getAll())
+        if (files.isEmpty() || files.contains (p.file))
+            chosen.emplace_back (p.format, p.file);
+    for (const auto& [format, file] : chosen)
+        problems.remove (format, file);
+    if (! chosen.empty())
+        save();
+    return (int)chosen.size();
 }
 
 void PluginCatalog::refreshFormats (juce::AudioPluginFormatManager& formats)

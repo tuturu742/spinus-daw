@@ -16,6 +16,7 @@
 #include "dsp/drums/StarterPack.h"
 #include "model/ModelJson.h"
 #include "model/StockDevices.h"
+#include "plugins/PluginCatalog.h"
 #include "plugins/sandbox/SandboxPluginFormat.h"
 #include "session/AgentCommandLine.h"
 #include "session/InstrumentBanks.h"
@@ -1171,6 +1172,18 @@ juce::var AgentInterface::nativeTools() const
                                       { "enum", deviceTypes },
                                       { "description", "Only instruments or only effects" } }) } }),
         Does::reads));
+    tools.add (tool (
+        "problem_plugins",
+        "The plugin files installed on this computer that Spinus could not load when it scanned for plugins, as the "
+        "Browser's Problem plugins lists them: each with its name, format, file, why in plain words ('reason') and "
+        "the full message ('details'). Scans skip them until their file changes (a plugin rebuilt or updated is "
+        "tried again by itself). 'retry' tries one again now (its 'file' as listed) or \"all\", as the Browser's "
+        "Try again does: it starts a plugin scan in the background and answers at once; ask again (without retry) "
+        "until 'scanning' is false. A plugin that loads then has left this list and is in list_devices; one that "
+        "fails again is listed with its new reason. It doesn't change the song.",
+        schema ({ { "retry", property ("string", "A problem plugin's file, as listed, or \"all\"; leave it out to "
+                                                 "only read the list") } }),
+        Does::adds));
     tools.add (
         tool ("render",
               "Render the song offline and measure it, since you cannot hear it: the mix's loudness (LUFS), true "
@@ -2275,6 +2288,60 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
                 break;
         }
         return reply (text (juce::JSON::toString (found)));
+    }
+    if (name == "problem_plugins")
+    {
+        auto* catalog = session.getDeviceList().getCatalog();
+        if (catalog == nullptr)
+            return reply (text ("This Spinus keeps no list of installed plugins, so it has no problem plugins.", true));
+        // The catalog belongs to the scan while it runs.
+        const bool scanning = host.pluginScanRunning && host.pluginScanRunning();
+        const auto retry = arguments["retry"].toString().trim();
+        if (retry.isNotEmpty())
+        {
+            if (! host.retryProblemPlugins)
+                return reply (text ("Not done: this Spinus can't scan for plugins here.", true));
+            if (scanning)
+                return reply (text ("Not done: a plugin scan is running. Ask problem_plugins again until 'scanning' "
+                                    "is false, then try again.",
+                                    true));
+            juce::StringArray files;
+            if (retry != "all")
+            {
+                const auto& all = catalog->getProblems().getAll();
+                if (std::none_of (all.begin(), all.end(), [&] (const auto& p) { return p.file == retry; }))
+                    return reply (text ("Not done: " + retry +
+                                            " isn't a problem plugin. Give a 'file' as problem_plugins lists it, or "
+                                            "\"all\".",
+                                        true));
+                files.add (retry);
+            }
+            else if (catalog->getProblems().getAll().empty())
+                return reply (text ("There are no problem plugins to try again."));
+            host.retryProblemPlugins (files);
+            return reply (text (juce::JSON::toString (object (
+                { { "scanning", true },
+                  { "next", "A plugin scan started. Ask problem_plugins (without retry) until 'scanning' is false: a "
+                            "plugin that loads now has left the list and is in list_devices; one that fails again is "
+                            "listed with its new reason." } }))));
+        }
+        if (scanning)
+            return reply (text (juce::JSON::toString (
+                object ({ { "scanning", true },
+                          { "next", "A plugin scan is running: ask again in a while for the list." } }))));
+        juce::Array<juce::var> list;
+        for (const auto& p : catalog->getProblems().getAll())
+        {
+            const juce::File file (p.file);
+            list.add (object (
+                { { "name", juce::File::isAbsolutePath (p.file) ? file.getFileNameWithoutExtension() : p.file },
+                  { "format", p.format == "VST" ? juce::String ("VST2") : p.format },
+                  { "file", p.file },
+                  { "reason", plugins::plainProblemReason (p.reason) },
+                  { "details", p.reason },
+                  { "failed", p.when.toMilliseconds() != 0 ? juce::var (p.when.toISO8601 (true)) : juce::var() } }));
+        }
+        return reply (text (juce::JSON::toString (object ({ { "scanning", false }, { "problems", list } }))));
     }
     if (name == "read_pattern")
     {
