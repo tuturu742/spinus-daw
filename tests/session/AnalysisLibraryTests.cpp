@@ -152,3 +152,139 @@ TEST_CASE ("Analysis library: sizes in words", "[session][library]")
     CHECK (View::sizeText (12'300'000) == "12.3 MB");
     CHECK (View::sizeText (2'500'000'000) == "2.5 GB");
 }
+
+TEST_CASE ("Analysis library: the user's folders, kept beside the songs", "[session][library][folders]")
+{
+    TempFolder t;
+    auto library = AnalysisLibrary::inAiFolder (t.root.getChildFile ("ai"));
+    REQUIRE (library.set (digest, "Night Drive.flac", "key", juce::JSON::parse (R"({"name": "A minor"})")));
+    REQUIRE (library.set (other, "Sunny Road.wav", "key", juce::JSON::parse (R"({"name": "C major"})")));
+    const auto key = AnalysisLibrary::keyOf (digest), otherKey = AnalysisLibrary::keyOf (other);
+
+    // A library made before folders: every song is in Unsorted, and nothing is written to read it.
+    CHECK (library.getFolders().isEmpty());
+    for (auto& e : library.list())
+        CHECK (e.folderPath.isEmpty());
+    CHECK (! library.getFolder().getChildFile ("folders.json").exists());
+
+    // Paths: names trimmed, empty ones dropped; Unsorted is no folder's name.
+    CHECK (AnalysisLibrary::cleanFolder ("  Metal / Power/ ") == "Metal/Power");
+    CHECK (AnalysisLibrary::cleanFolder ("unsorted").isEmpty());
+    CHECK (AnalysisLibrary::isInside ("Metal/Power", "Metal"));
+    CHECK_FALSE (AnalysisLibrary::isInside ("Metalcore", "Metal"));
+    CHECK (library.createFolder ("Unsorted").failed());
+    CHECK (library.createFolder (" / ").failed());
+
+    // Folders (an empty one too) and their parents, each after its parent.
+    REQUIRE (library.createFolder ("Metal/Power").wasOk());
+    REQUIRE (library.createFolder ("Ambient").wasOk());
+    REQUIRE (library.createFolder ("metal/doom").wasOk()); // into "Metal", in the case it has
+    CHECK (library.getFolders() == juce::StringArray { "Ambient", "Metal", "Metal/doom", "Metal/Power" });
+    CHECK (library.findFolder ("METAL/POWER") == "Metal/Power");
+
+    // Songs into folders, several at once; back to Unsorted with "".
+    REQUIRE (library.moveSongs ({ key, otherKey }, "Metal/Power").wasOk());
+    CHECK (library.folderOf (digest) == "Metal/Power");
+    REQUIRE (library.moveSongs ({ otherKey }, "Ambient").wasOk());
+    CHECK (library.moveSongs ({ "0000000000" }, "Ambient").failed()); // no such song
+    REQUIRE (library.moveSongs ({ otherKey }, "").wasOk());
+    CHECK (library.folderOf (other).isEmpty());
+    REQUIRE (library.moveSongs ({ otherKey }, "Ambient/Drones").wasOk()); // made when missing
+    CHECK (library.getFolders().contains ("Ambient/Drones"));
+
+    // Kept on disk, read again by another library object (as the next start of Spinus does).
+    const auto again = AnalysisLibrary::inAiFolder (t.root.getChildFile ("ai"));
+    for (auto& e : again.list())
+        CHECK (e.folderPath == (e.key == key ? "Metal/Power" : "Ambient/Drones"));
+
+    // Analyzing a song again keeps its folder (song.json is written anew, the folder is the library's).
+    REQUIRE (library.set (digest, "Night Drive.flac", "rhythm", juce::JSON::parse (R"({"tempo": 90.0})")));
+    CHECK (library.folderOf (digest) == "Metal/Power");
+
+    // Renaming takes its folders and songs along; moving into itself or onto another is refused.
+    REQUIRE (library.renameFolder ("Metal", "Heavy").wasOk());
+    CHECK (library.folderOf (digest) == "Heavy/Power");
+    CHECK (library.getFolders() ==
+           juce::StringArray { "Ambient", "Ambient/Drones", "Heavy", "Heavy/doom", "Heavy/Power" });
+    CHECK (library.renameFolder ("Heavy", "Heavy/Power/Deeper").failed());
+    CHECK (library.renameFolder ("Heavy/doom", "Ambient").failed()); // there is one
+    CHECK (library.renameFolder ("Nowhere", "Else").failed());
+    REQUIRE (library.renameFolder ("Heavy/doom", "Heavy/Doom").wasOk()); // only its case
+    CHECK (library.getFolders().contains ("Heavy/Doom"));
+    REQUIRE (library.renameFolder ("Heavy/Power", "Power").wasOk()); // to the top
+    CHECK (library.folderOf (digest) == "Power");
+
+    // Deleting a folder moves what was in it up a level; no analysis is deleted.
+    REQUIRE (library.moveSongs ({ key }, "Ambient/Drones/Deep").wasOk());
+    REQUIRE (library.deleteFolder ("Ambient/Drones").wasOk());
+    CHECK (library.folderOf (digest) == "Ambient/Deep");
+    CHECK (library.folderOf (other) == "Ambient");
+    REQUIRE (library.deleteFolder ("Ambient").wasOk());
+    CHECK (library.folderOf (digest) == "Deep");
+    CHECK (library.folderOf (other).isEmpty());
+    CHECK (library.list().size() == 2);
+    CHECK (library.read (digest).isObject());
+
+    // Deleting a song forgets its folder; the folder stays.
+    REQUIRE (library.removeSong (key));
+    CHECK (library.folderOf (digest).isEmpty());
+    CHECK (library.getFolders().contains ("Deep"));
+}
+
+TEST_CASE ("Saved analyses: a folder tree, moving songs, search across folders", "[session][library][folders]")
+{
+    TempFolder t;
+    auto library = AnalysisLibrary::inAiFolder (t.root.getChildFile ("ai"));
+    const juce::String third = "aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999";
+    REQUIRE (library.set (digest, "Night Drive.flac", "key", juce::JSON::parse (R"({"name": "A minor"})")));
+    REQUIRE (library.set (other, "Sunny Road.wav", "key", juce::JSON::parse (R"({"name": "C major"})")));
+    REQUIRE (library.set (third, "Night Rain.mp3", "key", juce::JSON::parse (R"({"name": "D minor"})")));
+
+    ui::AnalysisLibraryView view (library);
+    CHECK (view.getTreeText() == juce::StringArray { "All songs (3)", "Unsorted (3)" });
+    CHECK (view.getEntries().size() == 3);
+
+    // New folder: at the top, then inside the folder shown.
+    REQUIRE (view.newFolder ("Synthwave"));
+    CHECK (view.getShownFolder() == juce::String ("Synthwave"));
+    REQUIRE (view.newFolder ("Night"));
+    CHECK (view.getShownFolder() == juce::String ("Synthwave/Night"));
+    CHECK (! view.newFolder ("  "));
+    CHECK (view.getMessage().isNotEmpty());
+
+    // Several selected songs moved at once (Move to folder, or dropped onto a folder).
+    view.showFolder (juce::String());
+    REQUIRE (view.getEntries().size() == 3);
+    view.selectSongs ({ AnalysisLibrary::keyOf (digest), AnalysisLibrary::keyOf (third) });
+    REQUIRE (view.moveSelectedSongs ("Synthwave/Night"));
+    CHECK (view.getTreeText() == juce::StringArray { "All songs (3)", "Unsorted (1)", "Synthwave (2)", "  Night (2)" });
+    CHECK (library.folderOf (third) == "Synthwave/Night");
+
+    // A folder shows its songs and its folders' songs.
+    view.showFolder (juce::String ("Synthwave"));
+    CHECK (view.getEntries().size() == 2);
+
+    // Search: every folder, or only the one shown.
+    view.search ("sunny");
+    REQUIRE (view.getEntries().size() == 1);
+    CHECK (view.getEntries()[0].folderPath.isEmpty());
+    view.search ("sunny", true);
+    CHECK (view.getEntries().empty());
+    view.search ("night rain");
+    REQUIRE (view.getEntries().size() == 1);
+    CHECK (view.getEntries()[0].folderPath == "Synthwave/Night");
+    view.search ({});
+
+    // Rename and move folders; delete one: its songs move up and are kept.
+    view.showFolder (juce::String ("Synthwave/Night"));
+    REQUIRE (view.renameShownFolder ("After Dark"));
+    CHECK (view.getShownFolder() == juce::String ("Synthwave/After Dark"));
+    REQUIRE (view.moveFolder ("Synthwave/After Dark", {}));
+    CHECK (view.getShownFolder() == juce::String ("After Dark"));
+    CHECK (view.getTreeText() ==
+           juce::StringArray { "All songs (3)", "Unsorted (1)", "After Dark (2)", "Synthwave (0)" });
+    REQUIRE (view.deleteShownFolder());
+    CHECK (view.getShownFolder() == juce::String());
+    CHECK (view.getTreeText() == juce::StringArray { "All songs (3)", "Unsorted (3)", "Synthwave (0)" });
+    CHECK (library.list().size() == 3);
+}

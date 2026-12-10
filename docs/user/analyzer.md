@@ -277,11 +277,39 @@ songs: see [Saved analyses](#saved-analyses).
 takes and how much of that is stems, and the total. Stems take most of the space (a four-minute song's four stems
 take in the order of 100 MB); what was measured takes a few kilobytes.
 
-- **Delete its stems**: the selected song's stems go; what was measured stays. If you need them again, the
+- **Delete its stems**: the selected songs' stems go; what was measured stays. If you need them again, the
   song is split again.
-- **Delete**: everything kept of the selected song.
+- **Delete**: everything kept of the selected songs.
 - **Delete all stems**: every song's stems; the measurements stay.
-- **Delete everything**: the whole list.
+- **Delete everything**: the whole list, and your folders.
+
+Hold Ctrl (or Shift) while clicking to select several songs.
+
+### Folders
+
+When the songs pile up, sort them into folders of your own. The folders are on the left, each with how many
+songs are in it (counting the folders inside it):
+
+![Saved analyses with folders](images/saved-analyses-folders.png)
+
+- **All songs** lists every song; **Unsorted** the songs in no folder. Every song starts in Unsorted, including
+  the songs you analyzed before folders existed, and Spinus never sorts them by itself.
+- **New folder** makes a folder inside the folder you are looking at (at the top when you are looking at All
+  songs or Unsorted). A folder can hold folders, as deep as you like.
+- **Rename** gives the folder you are looking at a new name. To move a folder into another, drag it onto that
+  folder; drag it onto **All songs** or **Unsorted** to bring it back to the top.
+- **Delete** asks first, then removes the folder you are looking at. Its songs are kept: they move to the folder
+  above it (or to Unsorted), and so do the folders inside it. No analysis is ever deleted with a folder.
+- **Moving songs:** select them (several with Ctrl or Shift) and drag them onto a folder, or right-click them and
+  choose **Move to folder** (with **New folder...** at the end of that menu, which makes one and moves them into
+  it). Moving to **Unsorted** takes them out of every folder.
+- A folder shows its own songs and the songs of the folders inside it. When a song is not right in the folder
+  you are looking at, its folder is shown at the right of its line.
+- **Search** (above the list) looks through every folder, by the song's name or its folder's; each song it finds
+  says which folder it is in. Tick **Only this folder** to search only the folder you are looking at.
+
+A song you analyze again stays in its folder. Coding agents see the folders too and can sort songs for you
+([Your analyzed songs](agents.md#your-analyzed-songs)), and `spinus --songs` gives each song's folder.
 
 Deleting never touches your own audio files, only what Spinus kept. The saved analyses are in Spinus's
 settings folder (`~/.config/Spinus DAW/ai/library`), not in your projects. A song kept by an older version

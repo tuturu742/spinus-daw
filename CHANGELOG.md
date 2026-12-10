@@ -5,6 +5,16 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Folders for your analyzed songs.** When the songs in the Analyzer's **Saved analyses...** pile up, sort them
+  into folders of your own: a folder list on the left (All songs, Unsorted, your folders inside one another, each
+  with how many songs it holds), **New folder**, **Rename** and **Delete** under it (deleting a folder asks first
+  and keeps its songs: they move to the folder above it), and songs moved by dragging them onto a folder or with
+  **Move to folder** in their right-click menu, several at once. The search looks through every folder and says
+  which folder each song is in (or, ticked, only the folder you are looking at). Every song starts in Unsorted,
+  including the ones you analyzed before; Spinus never sorts them by itself, and a song analyzed again stays in its
+  folder. Coding agents see each song's `folder`, can list one folder's songs (`list_analyzed_songs` with
+  `folder`) and can sort songs for you with the new `analysis_folders` tool; `spinus --songs` gives each song's
+  folder, and `--folder <folder>` lists one folder's. See [Folders](docs/user/analyzer.md#folders).
 - **Easier-to-read colours.** Spinus now has one colour palette, and a few places that didn't follow it do now.
   Text you could barely read is clearer: a clip's name on a dark colour (Slate, Indigo) is light instead of
   black, and a track's or channel's name on a light colour (Yellow, Lime, Cyan) is dark instead of white; the

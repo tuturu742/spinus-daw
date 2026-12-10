@@ -12,6 +12,117 @@ namespace
 {
 constexpr const char* entryFile = "song.json";
 constexpr const char* stemsListFile = "stems.json"; // written last: the stems are all there
+constexpr const char* foldersFile = "folders.json";
+constexpr const char* unsortedName = "Unsorted";
+
+/** folders.json: the user's folders (parents included) and the folder of each song sorted into one. */
+struct Folders
+{
+    juce::StringArray folders;
+    std::map<juce::String, juce::String> songs; // key: folder
+};
+
+juce::StringArray namesIn (const juce::String& folder) { return juce::StringArray::fromTokens (folder, "/", {}); }
+
+juce::String joined (const juce::String& parent, const juce::String& child)
+{
+    if (parent.isEmpty())
+        return child;
+    return child.isEmpty() ? parent : parent + "/" + child;
+}
+
+void addWithParents (juce::StringArray& folders, const juce::String& folder)
+{
+    for (auto f = folder; f.isNotEmpty(); f = AnalysisLibrary::parentOf (f))
+        folders.addIfNotAlreadyThere (f);
+}
+
+/** Name by name, so a folder's folders come right after it. */
+bool folderBefore (const juce::String& a, const juce::String& b)
+{
+    const auto x = namesIn (a), y = namesIn (b);
+    for (int i = 0; i < juce::jmin (x.size(), y.size()); ++i)
+        if (const auto c = x[i].compareNatural (y[i]); c != 0)
+            return c < 0;
+    return x.size() < y.size();
+}
+
+void sortFolders (juce::StringArray& folders)
+{
+    std::vector<juce::String> sorted (folders.begin(), folders.end());
+    std::sort (sorted.begin(), sorted.end(), folderBefore);
+    folders.clear();
+    for (auto& f : sorted)
+        folders.add (f);
+}
+
+Folders readFolders (const juce::File& root)
+{
+    Folders f;
+    const auto json = juce::JSON::parse (root.getChildFile (foldersFile));
+    if (auto* list = json["folders"].getArray())
+        for (const auto& folder : *list)
+            addWithParents (f.folders, AnalysisLibrary::cleanFolder (folder.toString()));
+    if (auto* songs = json["songs"].getDynamicObject())
+        for (const auto& song : songs->getProperties())
+            if (const auto folder = AnalysisLibrary::cleanFolder (song.value.toString()); folder.isNotEmpty())
+            {
+                f.songs[song.name.toString()] = folder;
+                addWithParents (f.folders, folder);
+            }
+    sortFolders (f.folders);
+    return f;
+}
+
+juce::Result writeFolders (const juce::File& root, Folders f)
+{
+    sortFolders (f.folders);
+    juce::Array<juce::var> folders;
+    for (auto& folder : f.folders)
+        folders.add (folder);
+    auto* songs = new juce::DynamicObject();
+    for (auto& [key, folder] : f.songs)
+        songs->setProperty (key, folder);
+    auto* json = new juce::DynamicObject();
+    json->setProperty ("kind", "spinus.analysis-folders");
+    json->setProperty ("version", 1);
+    json->setProperty ("folders", folders);
+    json->setProperty ("songs", juce::var (songs));
+    if (root.createDirectory().wasOk() &&
+        root.getChildFile (foldersFile).replaceWithText (juce::JSON::toString (juce::var (json)) + "\n"))
+        return juce::Result::ok();
+    return juce::Result::fail ("Spinus cannot write in " + root.getFullPathName());
+}
+
+juce::String existing (const Folders& f, const juce::String& folder)
+{
+    for (auto& kept : f.folders)
+        if (kept.equalsIgnoreCase (folder))
+            return kept;
+    return {};
+}
+
+/** A new folder's path in the case of the folders already there: "metal/new" goes into "Metal". */
+juce::String inKeptCase (const Folders& f, const juce::String& folder)
+{
+    juce::String path;
+    for (auto& name : namesIn (folder))
+    {
+        const auto next = joined (path, name);
+        const auto kept = existing (f, next);
+        path = kept.isNotEmpty() ? kept : next;
+    }
+    return path;
+}
+
+juce::Result checkName (const juce::String& folder)
+{
+    if (folder.isEmpty())
+        return juce::Result::fail ("Give the folder a name.");
+    if (namesIn (folder)[0].equalsIgnoreCase (unsortedName))
+        return juce::Result::fail ("Unsorted is where the songs without a folder are: choose another name.");
+    return juce::Result::ok();
+}
 
 juce::int64 sizeOf (const juce::File& folder)
 {
@@ -192,6 +303,7 @@ std::vector<AnalysisLibrary::Entry> AnalysisLibrary::list() const
     std::vector<Entry> entries;
     if (! isAvailable() || ! root.isDirectory())
         return entries;
+    const auto folders = readFolders (root);
     for (const auto& folder : root.findChildFiles (juce::File::findDirectories, false))
     {
         Entry entry;
@@ -206,6 +318,8 @@ std::vector<AnalysisLibrary::Entry> AnalysisLibrary::list() const
         entry.stemBytes = sizeOf (folder.getChildFile ("stems"));
         entry.stemModels = stemModels (entry.key);
         entry.modified = folder.getChildFile (entryFile).getLastModificationTime();
+        if (const auto sorted = folders.songs.find (entry.key); sorted != folders.songs.end())
+            entry.folderPath = sorted->second;
         entries.push_back (std::move (entry));
     }
     std::sort (entries.begin(), entries.end(), [] (const Entry& a, const Entry& b) { return a.modified > b.modified; });
@@ -217,7 +331,144 @@ juce::int64 AnalysisLibrary::totalBytes() const { return isAvailable() ? sizeOf 
 bool AnalysisLibrary::removeSong (const juce::String& key) const
 {
     const auto folder = root.getChildFile (keyOf (key));
-    return isAvailable() && key.isNotEmpty() && folder.isAChildOf (root) && folder.deleteRecursively();
+    if (! isAvailable() || key.isEmpty() || ! folder.isAChildOf (root) || ! folder.deleteRecursively())
+        return false;
+    if (auto f = readFolders (root); f.songs.erase (keyOf (key)) > 0)
+        return writeFolders (root, std::move (f)).wasOk();
+    return true;
+}
+
+//==============================================================================
+juce::String AnalysisLibrary::cleanFolder (const juce::String& path)
+{
+    juce::StringArray names;
+    for (auto& name : namesIn (path))
+        if (name.trim().isNotEmpty())
+            names.add (name.trim());
+    const auto folder = names.joinIntoString ("/");
+    return folder.equalsIgnoreCase (unsortedName) ? juce::String() : folder;
+}
+
+bool AnalysisLibrary::isInside (const juce::String& folder, const juce::String& ancestor)
+{
+    return ancestor.isEmpty() || folder == ancestor || folder.startsWith (ancestor + "/");
+}
+
+juce::StringArray AnalysisLibrary::getFolders() const
+{
+    return isAvailable() ? readFolders (root).folders : juce::StringArray();
+}
+
+juce::String AnalysisLibrary::findFolder (const juce::String& path) const
+{
+    return isAvailable() ? existing (readFolders (root), cleanFolder (path)) : juce::String();
+}
+
+juce::String AnalysisLibrary::folderOf (const juce::String& key) const
+{
+    if (! isAvailable())
+        return {};
+    const auto f = readFolders (root);
+    const auto found = f.songs.find (keyOf (key));
+    return found != f.songs.end() ? found->second : juce::String();
+}
+
+juce::Result AnalysisLibrary::createFolder (const juce::String& path) const
+{
+    if (! isAvailable())
+        return juce::Result::fail ("There is no analysis library here.");
+    const auto folder = cleanFolder (path);
+    if (auto named = checkName (folder); named.failed())
+        return named;
+    auto f = readFolders (root);
+    addWithParents (f.folders, inKeptCase (f, folder));
+    return writeFolders (root, std::move (f));
+}
+
+juce::Result AnalysisLibrary::renameFolder (const juce::String& from, const juce::String& to) const
+{
+    if (! isAvailable())
+        return juce::Result::fail ("There is no analysis library here.");
+    auto f = readFolders (root);
+    const auto source = existing (f, cleanFolder (from));
+    if (source.isEmpty())
+        return juce::Result::fail ("There is no folder \"" + cleanFolder (from) + "\".");
+    auto target = cleanFolder (to);
+    if (auto named = checkName (target); named.failed())
+        return named;
+    if (target == source)
+        return juce::Result::ok();
+    if (! target.equalsIgnoreCase (source)) // otherwise only its case changes
+    {
+        target = joined (inKeptCase (f, parentOf (target)), nameOf (target));
+        if (target.startsWithIgnoreCase (source + "/"))
+            return juce::Result::fail ("A folder cannot go inside itself.");
+        if (const auto there = existing (f, target); there.isNotEmpty())
+            return juce::Result::fail ("There is a folder \"" + there + "\" already.");
+    }
+    const auto moved = [&] (const juce::String& folder)
+    { return isInside (folder, source) ? target + folder.substring (source.length()) : folder; };
+    juce::StringArray folders;
+    for (auto& folder : f.folders)
+        addWithParents (folders, moved (folder));
+    f.folders = folders;
+    for (auto& song : f.songs)
+        song.second = moved (song.second);
+    return writeFolders (root, std::move (f));
+}
+
+juce::Result AnalysisLibrary::deleteFolder (const juce::String& path) const
+{
+    if (! isAvailable())
+        return juce::Result::fail ("There is no analysis library here.");
+    auto f = readFolders (root);
+    const auto source = existing (f, cleanFolder (path));
+    if (source.isEmpty())
+        return juce::Result::fail ("There is no folder \"" + cleanFolder (path) + "\".");
+    // What was in it moves up a level: "Metal/Power/Fast" to "Metal/Fast", a song in "Metal/Power" to "Metal".
+    const auto parent = parentOf (source);
+    const auto moved = [&] (const juce::String& folder)
+    {
+        if (folder == source)
+            return juce::String (parent);
+        return isInside (folder, source) ? joined (parent, folder.substring (source.length() + 1)) : folder;
+    };
+    juce::StringArray folders;
+    for (auto& folder : f.folders)
+        addWithParents (folders, moved (folder));
+    f.folders = folders;
+    for (auto it = f.songs.begin(); it != f.songs.end();)
+    {
+        it->second = moved (it->second);
+        it = it->second.isEmpty() ? f.songs.erase (it) : std::next (it);
+    }
+    return writeFolders (root, std::move (f));
+}
+
+juce::Result AnalysisLibrary::moveSongs (const juce::StringArray& keys, const juce::String& folder) const
+{
+    if (! isAvailable())
+        return juce::Result::fail ("There is no analysis library here.");
+    auto f = readFolders (root);
+    auto target = cleanFolder (folder);
+    if (target.isNotEmpty())
+    {
+        if (auto named = checkName (target); named.failed())
+            return named;
+        target = inKeptCase (f, target);
+        addWithParents (f.folders, target);
+    }
+    for (auto& given : keys)
+    {
+        const auto key = keyOf (given);
+        if (key.isEmpty() || ! root.getChildFile (key).isDirectory())
+            return juce::Result::fail ("No analyzed song has the key \"" + given + "\".");
+        if (target.isEmpty())
+            f.songs.erase (key);
+        else
+            f.songs[key] = target;
+    }
+    return writeFolders (root, std::move (f));
 }
 
 bool AnalysisLibrary::removeStems (const juce::String& key) const

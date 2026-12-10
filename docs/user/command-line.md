@@ -17,7 +17,7 @@ projects or your logs. The exceptions are `--learn`, which keeps what it learns 
 | `spinus --learn <project> --device <id>` | Learns the instrument of one of the project's devices by ear ([below](#learning-an-instrument)) and keeps what it learns. |
 | `spinus --presets <project>` | Prints the presets `device.loadPreset` can load on each of the project's devices, plugins too. `--device <id>` for one, `--find <words>` to narrow them. |
 | `spinus --analyze <song or folder>` | Analyzes songs as references ([below](#analyzing-songs)) and keeps what it measures. |
-| `spinus --songs` | Lists the songs analyzed so far. `spinus --song <name>` prints what was measured of one. |
+| `spinus --songs` | Lists the songs analyzed so far, each with its folder (`--folder <folder>` for one folder's). `spinus --song <name>` prints what was measured of one. |
 | `spinus --commands` | Prints every command and its parameters (JSON Schema). |
 | `spinus --help` | Lists these options. |
 
@@ -343,13 +343,16 @@ spinus --analyze ~/Music/References/Song.flac
 spinus --analyze ~/Music/Album --download-models
 ```
 
-`spinus --songs` lists the analyzed songs, and `spinus --song <name>` prints what was measured of one (its
+`spinus --songs` lists the analyzed songs, each with the [folder](analyzer.md#folders) you sorted it into
+(`folder`, empty for Unsorted); `--folder <folder>` lists only that folder's songs (with the folders inside it),
+or `--folder Unsorted` the songs in none. `spinus --song <name>` prints what was measured of one (its
 name, part of it, or its key). The exact notes and drum hits of one part come with `--part` (`bass`, `drums`,
 `htdemucs_6s/vocals`), between `--from` and `--to` seconds if you like, and only when **Provide full data
 through MCP** is ticked in the Analyzer ([why](agents.md#your-analyzed-songs)).
 
 ```sh
 spinus --songs
+spinus --songs --folder "Metal/Power"
 spinus --song "Song"
 spinus --song "Song" --part bass --from 30 --to 60
 ```

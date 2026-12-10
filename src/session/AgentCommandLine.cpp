@@ -1066,37 +1066,22 @@ namespace
 const std::map<juce::String, bool>& knownOptions()
 {
     static const std::map<juce::String, bool> options {
-        { "--help", false },
-        { "-h", false },
-        { "--version", false },
-        { "--run", true },
-        { "--open", true },
-        { "--save", true },
-        { "--keep-going", false },
-        { "--check", true },
-        { "--render", true },
-        { "--out", true },
-        { "--stems", true },
-        { "--tail", true },
-        { "--loop", false },
-        { "--describe", true },
-        { "--commands", false },
-        { "--self-test", false },
-        { "--scan-plugins", false },
-        { "--no-audio", false },
-        { "--snapshot", true },
-        { "--choose-file", true },
-        { "--presets", true },
-        { "--device", true },
-        { "--find", true },
-        { "--learn", true },
-        { "--analyze", true },
-        { "--download-models", false },
-        { "--songs", false },
-        { "--song", true },
-        { "--part", true },
-        { "--from", true },
-        { "--to", true },
+        { "--help", false },         { "-h", false },
+        { "--version", false },      { "--run", true },
+        { "--open", true },          { "--save", true },
+        { "--keep-going", false },   { "--check", true },
+        { "--render", true },        { "--out", true },
+        { "--stems", true },         { "--tail", true },
+        { "--loop", false },         { "--describe", true },
+        { "--commands", false },     { "--self-test", false },
+        { "--scan-plugins", false }, { "--no-audio", false },
+        { "--snapshot", true },      { "--choose-file", true },
+        { "--presets", true },       { "--device", true },
+        { "--find", true },          { "--learn", true },
+        { "--analyze", true },       { "--download-models", false },
+        { "--songs", false },        { "--folder", true },
+        { "--song", true },          { "--part", true },
+        { "--from", true },          { "--to", true },
         { "--agent-port", true },
     };
     return options;
@@ -1122,7 +1107,8 @@ juce::String usage()
            "  spinus --learn <project> --device <id>     Learn an instrument's keys by ear, and keep what it learns\n"
            "  spinus --analyze <song or folder>... [--download-models]\n"
            "                                              Analyze songs as references (needs AI on), and keep it\n"
-           "  spinus --songs                             The songs analyzed so far\n"
+           "  spinus --songs [--folder <folder>]         The songs analyzed so far (each with its folder), or\n"
+           "                                              those in one of your folders (\"Unsorted\": in none)\n"
            "  spinus --song <name> [--part <part> [--from <seconds>] [--to <seconds>]]\n"
            "                                              What was measured of an analyzed song\n"
            "  spinus --commands                          Every command and its parameters (JSON Schema)\n"

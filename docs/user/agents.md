@@ -161,6 +161,14 @@ An agent can list the songs you analyzed (`list_analyzed_songs`) and read what w
 its sections, chords per bar, drum groove, and each part's range and how busy it is. Songs are named by their
 file name only: an agent never learns where they are on your computer.
 
+Each song comes with the [folder](analyzer.md#folders) you sorted it into in **Saved analyses** (`folder`:
+`"Metal/Power"`, or empty for Unsorted), and `list_analyzed_songs` can list just one folder (`folder`: that
+folder and the folders inside it, or `"Unsorted"`). `analysis_folders` lists your folders with how many songs
+are in each, and, when you ask the agent to, sorts them as you would in the window: `action` `create` (a
+`folder`), `rename` (`folder` to `to`; a path such as `"Power"` moves `"Metal/Power"` to the top), `delete` (the
+`folder`'s songs and folders move up a level; no analysis is deleted) or `move` (`songs`, by name or key, into
+`folder`, made when missing; `"Unsorted"` takes them out of folders). It never changes the project.
+
 An agent can also analyze a song itself with `analyze_song`, as the Analyzer does: an audio
 file in the project's folder or your sample folders. It runs in the background on your computer and takes a few
 minutes; the agent asks `analysis_progress` how it is going, then reads the song with `song_analysis`. It needs

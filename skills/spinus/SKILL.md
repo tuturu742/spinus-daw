@@ -206,7 +206,11 @@ track right under the part's own, in its Playlist group.
 **Reference songs:** `list_analyzed_songs` and `song_analysis` read what Spinus measured of the songs the user
 analyzed (they work with AI off). `analyze_song` analyzes an audio file in the project's folder or the user's
 sample folders: it answers at once, so ask `analysis_progress` until the song is done, then read it. Learn from
-a reference (tempo, form, chords, groove, how busy each part is); don't copy its melodies.
+a reference (tempo, form, chords, groove, how busy each part is); don't copy its melodies. The user sorts songs
+into folders of their own (each song's `folder`, empty for Unsorted): `list_analyzed_songs` with `folder` lists
+one folder's songs (with its folders'), and `analysis_folders` lists the folders with their counts and, when
+the user asks, makes, renames, deletes (songs kept, moved up) or fills one (`action`: `create`, `rename` with
+`to`, `delete`, `move` with `songs`). Never sort the user's songs unasked.
 
 **You can't hear a wrong instrument,** so Spinus looks for you. `check` (and `song_summary`'s `lookAt`, which
 works with AI off; `spinus --check` prints the same) says:
@@ -244,7 +248,7 @@ A good loop:
 | `spinus --run <script.json> [--open <project>] --save <folder>` | Runs a script's steps and saves a project. Without `--save` it's a dry run. It stops at the first failing step and saves nothing, unless you pass `--keep-going`. |
 | `spinus --check <project>` | What the project holds, `used` per channel, `unusedChannels`, `problems` (missing plugins or files) and `lookAt` (where an instrument may not play what is written: a transposed or detuned sound, notes on keys that don't play, parts a semitone apart, the wheel left bent; it listens to each instrument's sound). Exit code 0 = fine, 3 = something missing, 1 = won't open. |
 | `spinus --render <project> --out <file> [--stems <folder>] [--tail <s>] [--loop]` | Renders WAV, FLAC, Opus or MP3 (by the file's extension). `--tail 0` stops exactly at the song's end; `--loop` also mixes the ring-out into the start, for music that repeats. Prints `seconds`, `lufs`, `soundingSeconds` and `truePeakDb` for the mix and each stem, each pitched stem's `tuningCents`, and `tuning` when a part is 10 cents or more from the others. A `device.loadPreset` step in `--run` prints `sound` (whether the sound plays away from its keys). |
-| `spinus --songs` / `--song <name>` | The reference songs analyzed so far, and what was measured of one: tempo and bar starts, key, loudness, sections, chords per bar, drum groove, each part's range and how busy it is. |
+| `spinus --songs [--folder <folder>]` / `--song <name>` | The reference songs analyzed so far (each with the user's `folder`, empty for Unsorted; `--folder` for one folder's), and what was measured of one: tempo and bar starts, key, loudness, sections, chords per bar, drum groove, each part's range and how busy it is. |
 | `spinus --analyze <song or folder>` | Analyzes songs as references (minutes each; needs AI on in Spinus) and keeps them for `--song`. |
 
 A script is a JSON list of steps:

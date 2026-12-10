@@ -26,6 +26,44 @@ juce::String withoutExtension (const juce::String& name)
 }
 
 juce::var round2 (const juce::var& value) { return std::round ((double)value * 100.0) / 100.0; }
+
+/** A current song, by its key or its name (whole, without the extension, or a unique part of it; any case). */
+const AnalysisLibrary::Entry* findSong (const std::vector<AnalysisLibrary::Entry>& entries, const juce::String& wanted,
+                                        juce::String& error)
+{
+    const auto query = wanted.trim();
+    std::vector<const AnalysisLibrary::Entry*> partly;
+    for (auto& e : entries)
+    {
+        if (! e.current)
+            continue;
+        if (e.key.equalsIgnoreCase (query) || e.name.equalsIgnoreCase (query) ||
+            withoutExtension (e.name).equalsIgnoreCase (query))
+            return &e;
+        if (query.isNotEmpty() && e.name.containsIgnoreCase (query))
+            partly.push_back (&e);
+    }
+    if (partly.size() == 1)
+        return partly.front();
+    if (partly.size() > 1)
+    {
+        juce::StringArray names;
+        for (auto* e : partly)
+            names.add (e->name);
+        error = "Several analyzed songs match \"" + query + "\": " + names.joinIntoString (", ") +
+                ". Name one (or give its song key from list_analyzed_songs).";
+    }
+    else
+        error = "No analyzed song is called \"" + query + "\". list_analyzed_songs lists them.";
+    return nullptr;
+}
+
+bool isUnsorted (const juce::String& folder)
+{
+    return folder.trim().equalsIgnoreCase ("Unsorted") || AnalysisLibrary::cleanFolder (folder).isEmpty();
+}
+
+juce::String folderName (const juce::String& folder) { return folder.isEmpty() ? "Unsorted" : folder; }
 } // namespace
 
 bool fullDataAllowed (const juce::File& aiFolder)
@@ -48,16 +86,29 @@ void setFullDataAllowed (const juce::File& aiFolder, bool allowed)
     file.replaceWithText (juce::JSON::toString (settings));
 }
 
-juce::var listSongs (const AnalysisLibrary& library)
+juce::var listSongs (const AnalysisLibrary& library, const juce::String& folder, juce::String& error)
 {
+    error.clear();
+    // Which songs: all, Unsorted's, or a folder's (with its folders).
+    const bool all = folder.trim().isEmpty(), unsorted = ! all && isUnsorted (folder);
+    const auto wanted = all || unsorted ? juce::String() : library.findFolder (folder);
+    if (! all && ! unsorted && wanted.isEmpty())
+    {
+        error = "There is no folder \"" + AnalysisLibrary::cleanFolder (folder) +
+                "\" of analyzed songs. analysis_folders lists them.";
+        return {};
+    }
     juce::Array<juce::var> songs;
     for (auto& entry : library.list())
     {
         if (! entry.current)
             continue;
+        if (unsorted ? entry.folderPath.isNotEmpty() : ! AnalysisLibrary::isInside (entry.folderPath, wanted))
+            continue;
         auto* song = new juce::DynamicObject();
         song->setProperty ("song", entry.key);
         song->setProperty ("name", entry.name);
+        song->setProperty ("folder", entry.folderPath);
         juce::Array<juce::var> measured;
         for (auto& m : measuredOf (library.read (entry.key)))
             measured.add (m);
@@ -73,44 +124,16 @@ juce::var describeSong (const AnalysisLibrary& library, const juce::String& want
 {
     error.clear();
     const auto entries = library.list();
-    const auto query = wanted.trim();
-    const AnalysisLibrary::Entry* found = nullptr;
-    std::vector<const AnalysisLibrary::Entry*> partly;
-    for (auto& e : entries)
-    {
-        if (! e.current)
-            continue;
-        if (e.key.equalsIgnoreCase (query) || e.name.equalsIgnoreCase (query) ||
-            withoutExtension (e.name).equalsIgnoreCase (query))
-        {
-            found = &e;
-            break;
-        }
-        if (query.isNotEmpty() && e.name.containsIgnoreCase (query))
-            partly.push_back (&e);
-    }
-    if (found == nullptr && partly.size() == 1)
-        found = partly.front();
+    const auto* found = findSong (entries, wanted, error);
     if (found == nullptr)
-    {
-        if (partly.size() > 1)
-        {
-            juce::StringArray names;
-            for (auto* e : partly)
-                names.add (e->name);
-            error = "Several analyzed songs match \"" + query + "\": " + names.joinIntoString (", ") +
-                    ". Name one (or give its song key from list_analyzed_songs).";
-        }
-        else
-            error = "No analyzed song is called \"" + query + "\". list_analyzed_songs lists them.";
         return {};
-    }
 
     const auto entry = library.read (found->key);
     auto* result = new juce::DynamicObject();
     juce::var answer (result);
     result->setProperty ("song", found->key);
     result->setProperty ("name", found->name);
+    result->setProperty ("folder", found->folderPath);
 
     // The beat: tempo, metre and where the bars start (seconds), not every beat.
     if (const auto& rhythm = entry["rhythm"]; rhythm.isObject())
@@ -209,6 +232,96 @@ juce::var describeSong (const AnalysisLibrary& library, const juce::String& want
         result->setProperty ("more", juce::String (left) + " more from " + juce::String (next, 2) +
                                          " s: ask again with from = " + juce::String (next, 2));
     return answer;
+}
+
+juce::var listFolders (const AnalysisLibrary& library)
+{
+    const auto entries = library.list();
+    const auto count = [&entries] (const juce::String& folder, bool withSubfolders)
+    {
+        return (int)std::count_if (entries.begin(), entries.end(),
+                                   [&] (const AnalysisLibrary::Entry& e)
+                                   {
+                                       return e.current && (withSubfolders && folder.isNotEmpty()
+                                                                ? AnalysisLibrary::isInside (e.folderPath, folder)
+                                                                : e.folderPath == folder);
+                                   });
+    };
+    juce::Array<juce::var> folders;
+    for (auto& folder : library.getFolders())
+    {
+        auto* f = new juce::DynamicObject();
+        f->setProperty ("folder", folder);
+        f->setProperty ("songs", count (folder, false));
+        f->setProperty ("withSubfolders", count (folder, true));
+        folders.add (juce::var (f));
+    }
+    auto* result = new juce::DynamicObject();
+    result->setProperty ("unsorted", count ({}, false));
+    result->setProperty ("folders", folders);
+    return juce::var (result);
+}
+
+juce::String changeFolders (const AnalysisLibrary& library, const juce::var& arguments, juce::String& error)
+{
+    error.clear();
+    const auto action = arguments["action"].toString().trim().toLowerCase();
+    const auto folder = arguments["folder"].toString();
+    const auto shown = folderName (AnalysisLibrary::cleanFolder (folder));
+    const auto failed = [&error] (const juce::Result& r)
+    {
+        error = r.getErrorMessage();
+        return juce::String();
+    };
+    if (action == "create")
+    {
+        if (auto r = library.createFolder (folder); r.failed())
+            return failed (r);
+        return "Made the folder \"" + library.findFolder (folder) + "\".";
+    }
+    if (action == "rename")
+    {
+        const auto to = arguments["to"].toString();
+        if (to.trim().isEmpty())
+            return failed (juce::Result::fail ("Give the folder's new path in `to`."));
+        if (auto r = library.renameFolder (folder, to); r.failed())
+            return failed (r);
+        return "Renamed \"" + shown + "\" to \"" + library.findFolder (to) + "\".";
+    }
+    if (action == "delete")
+    {
+        const auto parent = folderName (AnalysisLibrary::parentOf (library.findFolder (folder)));
+        if (auto r = library.deleteFolder (folder); r.failed())
+            return failed (r);
+        return "Deleted the folder \"" + shown + "\": what was in it is in \"" + parent +
+               "\" now. No analysis was deleted.";
+    }
+    if (action == "move")
+    {
+        juce::StringArray given;
+        if (auto* list = arguments["songs"].getArray())
+            for (auto& song : *list)
+                given.add (song.toString());
+        else if (arguments["songs"].toString().isNotEmpty())
+            given.add (arguments["songs"].toString());
+        if (given.isEmpty())
+            return failed (juce::Result::fail ("Name the songs to move in `songs`."));
+        const auto entries = library.list();
+        juce::StringArray keys, names;
+        for (auto& song : given)
+        {
+            const auto* found = findSong (entries, song, error);
+            if (found == nullptr)
+                return {};
+            keys.addIfNotAlreadyThere (found->key);
+            names.addIfNotAlreadyThere (found->name);
+        }
+        const auto into = isUnsorted (folder) ? juce::String() : folder;
+        if (auto r = library.moveSongs (keys, into); r.failed())
+            return failed (r);
+        return "Moved " + names.joinIntoString (", ") + " to \"" + folderName (library.findFolder (into)) + "\".";
+    }
+    return failed (juce::Result::fail ("`action` is list, create, rename, delete or move."));
 }
 
 } // namespace spinus::agents
