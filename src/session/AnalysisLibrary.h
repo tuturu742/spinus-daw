@@ -27,6 +27,11 @@ namespace spinus
       of stems (htdemucs: 4, htdemucs_6s: 6, mvsep_mega_53: many), so stems are reused only for the same
       model.
 
+    - `folders.json` (beside the songs' folders): the user's own folders, to sort songs into: every folder
+      ('/'-separated paths such as "Metal/Power", so empty ones are kept) and each sorted song's folder by its
+      key. A song not in it is in Unsorted, as every song of a library made before folders. It belongs to the
+      library, not to song.json, so analyzing a song again keeps its folder.
+
     Deleting an entry or its stems deletes only these files, never the user's own audio. Reading and
     writing song.json is quick (message thread); keeping and restoring stems takes seconds and runs on
     another thread (BackgroundTask). */
@@ -77,10 +82,41 @@ public:
         juce::StringArray stemModels;
         bool current = true; // false: made by another version of Spinus
         juce::Time modified;
+        juce::String folderPath; // the user's folder it is sorted into ("Metal/Power"); empty: Unsorted
     };
     /** Every song in the library, the most recent first, with the space it takes. */
     std::vector<Entry> list() const;
     juce::int64 totalBytes() const;
+
+    //==============================================================================
+    // Folders: only the user's own. A folder is a '/'-separated path ("Metal/Power"); empty is Unsorted.
+
+    /** A folder path as kept: each name trimmed, empty names dropped ("  Metal / Power/" is "Metal/Power"). */
+    static juce::String cleanFolder (const juce::String& path);
+    /** The folder it is in ("Metal" for "Metal/Power"); empty at the top. */
+    static juce::String parentOf (const juce::String& folder)
+    {
+        return folder.containsChar ('/') ? folder.upToLastOccurrenceOf ("/", false, false) : juce::String();
+    }
+    static juce::String nameOf (const juce::String& folder) { return folder.fromLastOccurrenceOf ("/", false, false); }
+    /** Whether `folder` is `ancestor` or inside it (every folder is inside Unsorted's empty path). */
+    static bool isInside (const juce::String& folder, const juce::String& ancestor);
+
+    /** Every folder, sorted, each after its parent. */
+    juce::StringArray getFolders() const;
+    /** A folder as kept, found by its path in any case; empty when there is none. */
+    juce::String findFolder (const juce::String& path) const;
+    /** The folder a song is sorted into, by its key; empty: Unsorted. */
+    juce::String folderOf (const juce::String& key) const;
+    /** Makes a folder (and its parents); ok when it is there already. */
+    juce::Result createFolder (const juce::String& path) const;
+    /** Renames or moves a folder, with its folders and songs ("Metal/Power" to "Power" moves it to the top). */
+    juce::Result renameFolder (const juce::String& from, const juce::String& to) const;
+    /** Deletes a folder: its songs and folders move up into its parent (Unsorted at the top). No analysis is
+        deleted. */
+    juce::Result deleteFolder (const juce::String& path) const;
+    /** Sorts songs (by key) into a folder, made when missing; empty: back to Unsorted. */
+    juce::Result moveSongs (const juce::StringArray& keys, const juce::String& folder) const;
 
     bool removeSong (const juce::String& key) const;
     /** Deletes a song's stems (all models); what was measured stays. */

@@ -1591,6 +1591,77 @@ TEST_CASE ("Agents read analyzed songs: what was measured, the exact notes only 
     CHECK_FALSE (agents::fullDataAllowed (aiFolder));
 }
 
+TEST_CASE ("Agents sort analyzed songs into the user's folders and list a folder's songs",
+           "[ai][agents][analysis][folders]")
+{
+    Fixture f;
+    f.agents->setEnabled (true);
+    const auto sessionId = f.connect();
+    auto library = AnalysisLibrary::inAiFolder (f.folder.root.getChildFile ("ai"));
+    const juce::String first = "0123456789abcdef0123456789abcdef", second = "fedcba9876543210fedcba9876543210";
+    REQUIRE (library.set (first, "Night Drive.flac", "key", object ({ { "name", "A minor" } })));
+    REQUIRE (library.set (second, "Sunny Road.wav", "key", object ({ { "name", "C major" } })));
+
+    // No folders yet: every song is in Unsorted.
+    auto result = f.call (sessionId, "analysis_folders", object ({}));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    auto listed = juce::JSON::parse (said (result));
+    CHECK ((int)listed["unsorted"] == 2);
+    CHECK (listed["folders"].size() == 0);
+    auto songs = juce::JSON::parse (said (f.call (sessionId, "list_analyzed_songs", object ({}))));
+    REQUIRE (songs.size() == 2);
+    CHECK (songs[0]["folder"].toString().isEmpty());
+
+    // Make a folder, move songs by name into one (made when missing), rename, list.
+    result = f.call (sessionId, "analysis_folders", object ({ { "action", "create" }, { "folder", "Synthwave" } }));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    juce::Array<juce::var> names { "night drive" };
+    result = f.call (sessionId, "analysis_folders",
+                     object ({ { "action", "move" }, { "folder", "Synthwave/Night" }, { "songs", names } }));
+    INFO (said (result));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    CHECK (said (result).contains ("Night Drive.flac"));
+    CHECK (library.folderOf (first) == "Synthwave/Night");
+    listed = juce::JSON::parse (said (result).fromFirstOccurrenceOf ("\n", false, false));
+    CHECK ((int)listed["unsorted"] == 1);
+    REQUIRE (listed["folders"].size() == 2);
+    CHECK (listed["folders"][0]["folder"] == "Synthwave");
+    CHECK ((int)listed["folders"][0]["songs"] == 0);
+    CHECK ((int)listed["folders"][0]["withSubfolders"] == 1);
+
+    // A folder's songs, with its folders'; Unsorted's; a folder that is not there.
+    songs =
+        juce::JSON::parse (said (f.call (sessionId, "list_analyzed_songs", object ({ { "folder", "synthwave" } }))));
+    REQUIRE (songs.size() == 1);
+    CHECK (songs[0]["name"] == "Night Drive.flac");
+    CHECK (songs[0]["folder"] == "Synthwave/Night");
+    songs = juce::JSON::parse (said (f.call (sessionId, "list_analyzed_songs", object ({ { "folder", "Unsorted" } }))));
+    REQUIRE (songs.size() == 1);
+    CHECK (songs[0]["name"] == "Sunny Road.wav");
+    CHECK ((bool)f.call (sessionId, "list_analyzed_songs", object ({ { "folder", "Nowhere" } }))["isError"]);
+    CHECK (juce::JSON::parse (said (f.call (sessionId, "song_analysis",
+                                            object ({ { "song", "Night Drive" } }))))["folder"] == "Synthwave/Night");
+
+    result = f.call (sessionId, "analysis_folders",
+                     object ({ { "action", "rename" }, { "folder", "Synthwave/Night" }, { "to", "After Dark" } }));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    CHECK (library.folderOf (first) == "After Dark");
+
+    // Deleting a folder keeps its songs (they move up); mistakes are refused with why.
+    result = f.call (sessionId, "analysis_folders", object ({ { "action", "delete" }, { "folder", "After Dark" } }));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    CHECK (said (result).contains ("No analysis was deleted"));
+    CHECK (library.folderOf (first).isEmpty());
+    CHECK (library.list().size() == 2);
+    CHECK ((bool)f.call (sessionId, "analysis_folders",
+                         object ({ { "action", "delete" }, { "folder", "Nowhere" } }))["isError"]);
+    CHECK ((bool)f.call (sessionId, "analysis_folders",
+                         object ({ { "action", "create" }, { "folder", "Unsorted" } }))["isError"]);
+    names = { "nothing like it" };
+    CHECK ((bool)f.call (sessionId, "analysis_folders",
+                         object ({ { "action", "move" }, { "folder", "Synthwave" }, { "songs", names } }))["isError"]);
+}
+
 TEST_CASE ("Agents tune a vocal: listen to it, read its notes and a melody's, match it to the melody",
            "[ai][agents][tune]")
 {

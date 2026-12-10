@@ -1127,8 +1127,32 @@ juce::var AgentInterface::nativeTools() const
         Does::replaces));
     tools.add (tool ("list_analyzed_songs",
                      "The songs the user has analyzed in Spinus (the Analyzer, or analyze_song), by name, with what "
-                     "was measured of each. Works without Spinus's AI. song_analysis tells what was found.",
-                     noInput, Does::reads));
+                     "was measured of each and the user's folder it is sorted into ('folder': \"Metal/Power\", "
+                     "\"\" for Unsorted). Works without Spinus's AI. song_analysis tells what was found; "
+                     "analysis_folders lists the folders.",
+                     schema ({ { "folder", property ("string", "Only the songs in this folder and its folders "
+                                                               "(\"Metal\" includes \"Metal/Power\"), or "
+                                                               "\"Unsorted\" for the songs in none") } }),
+                     Does::reads));
+    tools.add (tool (
+        "analysis_folders",
+        "The user's folders of analyzed songs, as the Analyzer's Saved analyses shows them: each folder ('/' between "
+        "a folder and the folders inside it, \"Metal/Power\") with how many songs are in it and with its folders, "
+        "and how many are in none (Unsorted). With 'action' it also makes a folder, renames or moves one (with "
+        "what is in it), deletes one (its songs and folders move up a level; no analysis is ever deleted), or "
+        "moves songs into one. It never changes the project.",
+        schema (
+            { { "action", object ({ { "type", "string" },
+                                    { "enum", juce::Array<juce::var> { "list", "create", "rename", "delete", "move" } },
+                                    { "description", "What to do; leave it out to only list the folders" } }) },
+              { "folder", property ("string", "The folder to make, rename or delete, or to move songs into "
+                                              "(made when missing; \"Unsorted\" takes them out of folders)") },
+              { "to", property ("string", "With rename: the folder's new path (\"Power\" moves "
+                                          "\"Metal/Power\" to the top)") },
+              { "songs", object ({ { "type", "array" },
+                                   { "items", property ("string", "A song's name (or part of it) or its key") },
+                                   { "description", "With move: the songs, as song_analysis takes them" } }) } }),
+        Does::adds));
     tools.add (tool (
         "song_analysis",
         "What Spinus measured of an analyzed song, to work with it as a reference: tempo and where the bars start, "
@@ -2124,15 +2148,34 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
             juce::JSON::toString (cli::summarize (session, host.projectFolder ? host.projectFolder() : juce::File(),
                                                   session.getSoundIndex().getFolder(), (bool)arguments["sounds"]))));
     }
-    if (name == "list_analyzed_songs" || name == "song_analysis")
+    if (name == "list_analyzed_songs" || name == "song_analysis" || name == "analysis_folders")
     {
         const auto aiFolder = settingsFile.getParentDirectory().getChildFile ("ai");
         const auto library = AnalysisLibrary::inAiFolder (aiFolder);
+        if (name == "analysis_folders")
+        {
+            const auto action = arguments["action"].toString().trim();
+            juce::String done, error;
+            if (action.isNotEmpty() && ! action.equalsIgnoreCase ("list"))
+            {
+                done = agents::changeFolders (library, arguments, error);
+                if (error.isNotEmpty())
+                    return reply (text ("Not done: " + error, true));
+                done += "\n";
+            }
+            return reply (text (done + juce::JSON::toString (agents::listFolders (library))));
+        }
         if (name == "list_analyzed_songs")
         {
-            const auto songs = agents::listSongs (library);
-            return reply (text (songs.getArray() != nullptr && ! songs.getArray()->isEmpty()
-                                    ? juce::JSON::toString (songs)
+            juce::String error;
+            const auto folder = arguments["folder"].toString();
+            const auto songs = agents::listSongs (library, folder, error);
+            if (error.isNotEmpty())
+                return reply (text ("Not done: " + error, true));
+            if (songs.getArray() != nullptr && ! songs.getArray()->isEmpty())
+                return reply (text (juce::JSON::toString (songs)));
+            return reply (text (folder.trim().isNotEmpty()
+                                    ? "No analyzed songs are in \"" + folder.trim() + "\"."
                                     : "No songs are analyzed yet. analyze_song analyzes one, or the user does in "
                                       "Spinus's Analyzer (Track Analyzer)."));
         }

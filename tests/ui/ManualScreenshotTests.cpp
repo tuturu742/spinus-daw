@@ -6,6 +6,7 @@
 #include "project/ProjectFiles.h"
 #include "session/DemoSong.h"
 #include "session/ProjectDocument.h"
+#include "ui/AnalysisLibraryView.h"
 #include "ui/Browser.h"
 #include "../model/ExampleProject.h"
 #include "commands/CommandRegistry.h"
@@ -209,6 +210,46 @@ TEST_CASE ("Browser problem plugins screenshot for the manual", "[.screenshot][m
         write (browser.createComponentSnapshot (browser.getLocalBounds(), true, 1.0f), "browser-problem-plugins.png");
         browser.setLookAndFeel (nullptr);
         session.getDeviceList().setCatalog (nullptr);
+    }
+    root.deleteRecursively();
+}
+
+TEST_CASE ("Saved analyses folders screenshot for the manual", "[.screenshot][manual]")
+{
+    const auto root = juce::File::getSpecialLocation (juce::File::tempDirectory)
+                          .getChildFile ("spinus-folders-shot-" + juce::Uuid().toString());
+    {
+        // Made-up songs, sorted into folders of the user's.
+        AnalysisLibrary library (root.getChildFile ("library"));
+        const std::pair<const char*, const char*> songs[] = { { "Neon Highway.flac", "Synthwave" },
+                                                              { "Midnight Arcade.wav", "Synthwave/Night drives" },
+                                                              { "Chrome Skyline.mp3", "Synthwave/Night drives" },
+                                                              { "Iron Anvil.flac", "Metal/Power" },
+                                                              { "Storm Riders.flac", "Metal/Power" },
+                                                              { "Ashen Halls.wav", "Metal/Doom" },
+                                                              { "Low Tide.flac", "" },
+                                                              { "Paper Lanterns.mp3", "" },
+                                                              { "Glass Garden.ogg", "Ambient" } };
+        int n = 0;
+        for (const auto& [name, folder] : songs)
+        {
+            const auto digest =
+                juce::String::toHexString (++n).paddedLeft ('0', 4) + juce::String::repeatedString ("ab", 30);
+            REQUIRE (library.set (digest, name, "key", juce::JSON::parse (R"({"name": "A minor"})")));
+            REQUIRE (library.moveSongs ({ AnalysisLibrary::keyOf (digest) }, folder).wasOk());
+        }
+        REQUIRE (library.createFolder ("Game soundtracks").wasOk());
+
+        SpinusLookAndFeel lf { Theme::dark() };
+        AnalysisLibraryView view (library);
+        view.setLookAndFeel (&lf);
+        view.setSize (820, 470);
+        view.showFolder (juce::String ("Synthwave"));
+        view.selectSongs ({ AnalysisLibrary::keyOf (juce::String::toHexString (2).paddedLeft ('0', 4) +
+                                                    juce::String::repeatedString ("ab", 30)) });
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        write (view.createComponentSnapshot (view.getLocalBounds(), true, 1.0f), "saved-analyses-folders.png");
+        view.setLookAndFeel (nullptr);
     }
     root.deleteRecursively();
 }

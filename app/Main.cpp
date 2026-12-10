@@ -552,7 +552,12 @@ private:
             const auto library = AnalysisLibrary::inAiFolder (aiFolder);
             if (args.contains ("--songs"))
             {
-                say (juce::JSON::toString (agents::listSongs (library), true));
+                juce::String error;
+                const auto songs = agents::listSongs (library, valueOf ("--folder"), error);
+                if (error.isNotEmpty())
+                    return failed (
+                        error.replace ("analysis_folders lists them", "spinus --songs gives each song's folder"));
+                say (juce::JSON::toString (songs, true));
                 return 0;
             }
             juce::String error;
