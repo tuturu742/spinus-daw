@@ -146,6 +146,10 @@ Double-click a channel's name in the Channel Rack, or an effect in the Mixer, to
 
 - The window shows the plugin's own controls. A plugin without its own window gets a simple one with a
   slider for each setting.
+- Some LV2 plugins draw their window as a separate window of their own (an "external" window, as the x42
+  meters do, such as the Stereo Phase Scope). Spinus opens that window as it is, titled like any other plugin
+  window ("Stereo Phase Scope - Master"); closing it with its own close button is the same as closing any
+  plugin window. When a plugin has both kinds, Spinus shows the one that sits inside a Spinus window.
 - Plugin windows stay above the Spinus main window, but not above other programs.
 - A window reopens where you last closed it.
 - Removing the instrument or effect closes its window. Reordering effects keeps it open.

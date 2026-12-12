@@ -14,15 +14,23 @@ namespace te = tracktion;
 
 namespace
 {
+/** The editor is a 1 x 1 stand-in for a window the plugin shows itself (set by JUCE's patched LV2 host,
+    cmake/juce/Lv2ExternalUi.inc, and by RemoteEditor for such a plugin in a separate process). */
+bool isExternalWindow (const juce::Component& editor) { return (bool)editor.getProperties()["externalWindow"]; }
+
 /** The plugin's editor, or a generic one with a slider per parameter when it has none. */
 class EditorContent final : public te::Plugin::EditorComponent
 {
 public:
-    explicit EditorContent (te::ExternalPlugin& p) : plugin (p)
+    EditorContent (te::ExternalPlugin& p, const juce::String& title) : plugin (p)
     {
         if (auto* instance = plugin.getAudioPluginInstance())
         {
             editor.reset (instance->createEditorAndMakeActive());
+            // A plugin window that is a window of its own (an LV2 "external UI", also from a plugin in a separate
+            // process): its title is the device's, and it opens by itself.
+            if (editor != nullptr && isExternalWindow (*editor))
+                editor->setName (title);
             if (editor == nullptr)
                 editor = std::make_unique<juce::GenericAudioProcessorEditor> (*instance);
             addAndMakeVisible (*editor);
@@ -41,6 +49,7 @@ public:
     }
 
     bool isValid() const noexcept { return editor != nullptr; }
+    bool hasExternalWindow() const { return editor != nullptr && isExternalWindow (*editor); }
 
     bool allowWindowResizing() override { return editor != nullptr && editor->isResizable(); }
     juce::ComponentBoundsConstrainer* getBoundsConstrainer() override
@@ -77,14 +86,24 @@ PluginWindow::PluginWindow (te::Plugin& p, const juce::String& title, juce::Comp
 
     if (auto* external = dynamic_cast<te::ExternalPlugin*> (&plugin))
     {
-        if (auto content = std::make_unique<EditorContent> (*external); content->isValid())
+        if (auto content = std::make_unique<EditorContent> (*external, title); content->isValid())
+        {
+            externalWindow = content->hasExternalWindow();
             editor = std::move (content);
+        }
     }
 
     if (editor == nullptr)
         return;
 
     setContentNonOwned (editor.get(), true);
+    if (externalWindow)
+    {
+        // The plugin shows its own window; this one stays off the screen, holding the editor while that window
+        // is open. When the user closes the plugin's window, the editor closes this one
+        // (userTriedToCloseWindow), as its close button would.
+        return;
+    }
     setResizable (editor->allowWindowResizing(), false);
     if (editor->allowWindowResizing())
         setConstrainer (editor->getBoundsConstrainer());

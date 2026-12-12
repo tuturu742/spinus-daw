@@ -116,7 +116,7 @@ endif()
 # - when the UI's instantiate fails (returns NULL), it kept an editor that calls the UI with a NULL handle.
 # - a UI asking to be resized while it opens made it read two flags not yet initialised.
 # Every build compiles a copy of juce_LV2PluginFormat.cpp with these fixed; when the UI cannot open, the
-# plugin has no editor and Spinus shows its generic one. The submodule stays untouched. Should be reported
+# plugin has no editor and Spinus shows its generic one. The copy also opens LV2 "external UIs" (6. below). The submodule stays untouched. Should be reported
 # to JUCE; remove once JUCE fixes them itself.
 set (processorsModule "${PROJECT_SOURCE_DIR}/external/JUCE/modules/juce_audio_processors")
 set (processorsGenerated "${CMAKE_BINARY_DIR}/generated/juce_audio_processors")
@@ -144,7 +144,15 @@ spinus_patch_lv2_host ([=[
 spinus_patch_lv2_host ([=[
     LV2UI_Handle getHandle() const noexcept { return instance.get(); }]=] [=[
     LV2UI_Handle getHandle() const noexcept { return instance.get(); }
-    bool isOpen() const noexcept { return instance != nullptr && widget != nullptr; } // Spinus]=])
+    bool isOpen() const noexcept { return instance != nullptr && widget != nullptr; } // Spinus
+    // Spinus: an external UI's widget, and its ui_closed (the controller is this UiInstance, see makeInstance).
+    LV2UI_Widget getWidget() const noexcept { return widget; }
+    std::function<void()> onExternalUiClosed;
+    static void externalUiClosed (LV2UI_Controller controller)
+    {
+        if (auto* self = static_cast<UiInstance*> (controller); self != nullptr && self->onExternalUiClosed)
+            self->onExternalUiClosed();
+    }]=])
 spinus_patch_lv2_host ([=[
     void setUserScaleFactor (float userScale) { userScaleFactor = userScale; }]=] [=[
     void setUserScaleFactor (float userScale) { userScaleFactor = userScale; }
@@ -199,7 +207,96 @@ spinus_patch_lv2_host ([=[
 spinus_patch_lv2_host ([=[
     TimedCallback changedParameterFlusher;]=] [=[
     TimedCallback changedParameterFlusher;
-    bool uiFailedToOpen = false; // Spinus]=])
+    bool uiFailedToOpen = false; // Spinus
+    bool externalUi = false; // Spinus: an external UI (cmake/juce/Lv2ExternalUi.inc)]=])
+# 6. LV2 UIs of the "external UI" kind (kx:Widget, the older ui:external) open a top-level window of their own,
+#    when the plugin has no embeddable UI (cmake/juce/Lv2ExternalUi.inc has the editor and the UI choice).
+spinus_patch_lv2_host ([=[
+template <bool editorEnabled = editorFunctionalityEnabled> class OptionalEditor;]=]
+"#include \"${PROJECT_SOURCE_DIR}/cmake/juce/Lv2ExternalUi.inc\" // Spinus
+
+template <bool editorEnabled = editorFunctionalityEnabled> class OptionalEditor;")
+spinus_patch_lv2_host ([=[
+    OptionalEditor (World& worldIn, String uiBundleUriIn, UiDescriptor uiDescriptorIn, std::function<void()> timerCallback)
+        : world (&worldIn),
+          uiBundleUri (std::move (uiBundleUriIn)),
+          uiDescriptor (std::move (uiDescriptorIn)),
+          changedParameterFlusher (std::move (timerCallback)) {}
+
+    void createView (InstanceWithSupports& instance)
+    {
+        if (auto* editor = editorPointer.getComponent())
+            editor->createView (instance);
+    }
+
+    void destroyView()
+    {
+        if (auto* editor = editorPointer.getComponent())
+            editor->destroyView();
+    }]=] [=[
+    OptionalEditor (World& worldIn, String uiBundleUriIn, UiDescriptor uiDescriptorIn, std::function<void()> timerCallback)
+        : world (&worldIn),
+          uiBundleUri (std::move (uiBundleUriIn)),
+          uiDescriptor (std::move (uiDescriptorIn)),
+          changedParameterFlusher (std::move (timerCallback)) {}
+
+    // Spinus: the UI chosen with spinusChooseUi, which may be an external one.
+    OptionalEditor (World& worldIn, SpinusUiChoice choice, std::function<void()> timerCallback)
+        : world (&worldIn),
+          uiBundleUri (std::move (choice.bundleUri)),
+          uiDescriptor (std::move (choice.descriptor)),
+          changedParameterFlusher (std::move (timerCallback)),
+          externalUi (choice.external) {}
+
+    void createView (InstanceWithSupports& instance)
+    {
+        if (auto* editor = editorPointer.getComponent())
+            editor->createView (instance);
+
+        if (auto* editor = externalEditorPointer.getComponent()) // Spinus
+            editor->createView (instance);
+    }
+
+    void destroyView()
+    {
+        if (auto* editor = editorPointer.getComponent())
+            editor->destroyView();
+
+        if (auto* editor = externalEditorPointer.getComponent()) // Spinus
+            editor->destroyView();
+    }]=])
+spinus_patch_lv2_host ([=[
+        auto newEditor = std::make_unique<Editor> (*world,]=] [=[
+        if (externalUi) // Spinus: a window of the UI's own, or the generic editor when it does not open
+        {
+            auto external = std::make_unique<SpinusExternalEditor> (*world, p, uiDescriptor, touchListenerIn, listenerIn,
+                                                                    channelIn, instanceIn, uiBundleUri);
+            if (! external->isOpen())
+            {
+                uiFailedToOpen = true;
+                return nullptr;
+            }
+
+            externalEditorPointer = external.get();
+            changedParameterFlusher.startTimerHz (60);
+            return external;
+        }
+
+        auto newEditor = std::make_unique<Editor> (*world,]=])
+spinus_patch_lv2_host ([=[
+    Component::SafePointer<Editor> editorPointer = nullptr;]=] [=[
+    Component::SafePointer<Editor> editorPointer = nullptr;
+    Component::SafePointer<SpinusExternalEditor> externalEditorPointer = nullptr; // Spinus]=])
+spinus_patch_lv2_host ([=[
+    OptionalEditor (String, UiDescriptor, std::function<void()>) {}]=] [=[
+    OptionalEditor (String, UiDescriptor, std::function<void()>) {}
+    OptionalEditor (World&, SpinusUiChoice, std::function<void()>) {} // Spinus]=])
+spinus_patch_lv2_host ([=[
+          optionalEditor (*worldIn,
+                          std::move (uiBundleUriIn),
+                          std::move (uiDescriptorIn),]=] [=[
+          optionalEditor (*worldIn,
+                          spinusChooseUi (*worldIn, pluginIn, std::move (uiBundleUriIn), std::move (uiDescriptorIn)), // Spinus]=])
 file (READ "${processorsModule}/juce_audio_processors.cpp" processorsUnity)
 # The copy includes every other file from the module itself, and the patched LV2 file from here.
 string (REPLACE "#include \"" "#include \"${processorsModule}/" processorsUnityPatched "${processorsUnity}")

@@ -243,6 +243,66 @@ TEST_CASE ("An LV2 plugin whose own window can't open gets Spinus's sliders", "[
         f.session.closeDeviceWindow (opens);
     }
 }
+
+TEST_CASE ("An LV2 plugin whose window is a window of its own shows that one", "[ui][pluginwindow][lv2-gui]")
+{
+    // The test plugin's external UI counts what it is asked to do (tests/plugins/Lv2UiTestPlugin.c).
+    juce::DynamicLibrary library (juce::String (SPINUS_TEST_LV2_UI_BUNDLE) + "/test-ui.so");
+    using Stats = void (*) (int*, float*, const char**);
+    auto* getStats = reinterpret_cast<Stats> (library.getFunction ("spinus_test_external_ui_stats"));
+    auto* close = reinterpret_cast<void (*)()> (library.getFunction ("spinus_test_external_ui_close"));
+    REQUIRE (getStats != nullptr);
+    REQUIRE (close != nullptr);
+    struct Now
+    {
+        int instances, cleanups, visible;
+        juce::String title;
+    };
+    const auto now = [getStats]
+    {
+        int s[6] {};
+        float gain = 0;
+        const char* id = nullptr;
+        getStats (s, &gain, &id);
+        return Now { s[0], s[4], s[5], juce::String::fromUTF8 (id) };
+    };
+
+    Fixture f;
+    const auto bus = f.addInsertWith ({});
+    REQUIRE (f.mixer.renameInsert (bus, "Bus"));
+    const auto external = f.addLv2 (bus, "external");
+    const auto title = juce::String ("Spinus LV2 UI test (external) - 1 Bus");
+
+    for (int attempt = 0; attempt < 2; ++attempt) // and again after the user closed it
+    {
+        REQUIRE (f.mixer.showEffectWindow (external));
+        CHECK (f.session.isDeviceWindowShowing (external));
+        auto* window = Fixture::findWindow (title);
+        REQUIRE (window != nullptr);
+        CHECK (window->getPeer() == nullptr); // Spinus's window stays off the screen...
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+        CHECK (now().visible == 1); // ...and the plugin's own shows, with the device's title
+        CHECK (now().title == title);
+
+        // The user closes the plugin's window: Spinus's closes with it.
+        close();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+        CHECK (! f.session.isDeviceWindowShowing (external));
+        CHECK (now().instances == now().cleanups);
+    }
+
+    // Closed from Spinus, and removed while open.
+    REQUIRE (f.mixer.showEffectWindow (external));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    f.session.closeDeviceWindow (external);
+    CHECK (now().visible == 0);
+    REQUIRE (f.mixer.showEffectWindow (external));
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    CHECK (now().visible == 1);
+    REQUIRE (f.mixer.removeEffect (external));
+    CHECK (now().visible == 0);
+    CHECK (now().instances == now().cleanups);
+}
 #endif
 
 TEST_CASE ("A missing plugin has no window, and the mixer says why", "[ui][pluginwindow]")

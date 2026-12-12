@@ -69,7 +69,10 @@ what happened, and attach the project if you can.
   32 channels. See [Plugins](plugins.md).
 - Some **LV2 plugins open with Spinus's sliders instead of their own window**: those whose window is
   made for GTK or Qt only (some Calf and older plugins), and those whose window needs something Spinus
-  doesn't offer yet or fails to open. The plugin itself works as usual.
+  doesn't offer yet or fails to open. The plugin itself works as usual. (LV2 plugins whose window is a
+  separate "external" window, such as the x42 meters, open their own window.)
+- An LV2 plugin's separate "external" window is not brought to the front when you open the plugin's window
+  again while it is already open: look for it behind your other windows.
 
 ## Projects
 
