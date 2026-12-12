@@ -72,6 +72,33 @@ private:
     std::function<void (int, int)> onResize;
 };
 
+/** A plugin window that is a window of its own (an LV2 "external UI", cmake/juce/Lv2ExternalUi.inc): the editor
+    is a stand-in kept off the screen, and the plugin's window shows by itself. When the user closes that window,
+    the editor asks its top-level component, this, to close: Spinus is told, and closes its plugin window. */
+class ExternalEditorHolder final : public juce::Component
+{
+public:
+    ExternalEditorHolder (std::unique_ptr<juce::AudioProcessorEditor> e, std::function<void()> closed)
+        : editor (std::move (e)), onClosed (std::move (closed))
+    {
+        addAndMakeVisible (*editor);
+    }
+
+    ~ExternalEditorHolder() override
+    {
+        removeChildComponent (editor.get());
+        editor = nullptr;
+    }
+
+    juce::AudioProcessorEditor& get() { return *editor; }
+
+    void userTriedToCloseWindow() override { onClosed(); }
+
+private:
+    std::unique_ptr<juce::AudioProcessorEditor> editor;
+    std::function<void()> onClosed;
+};
+
 static_assert (std::is_trivially_copyable_v<juce::AudioPlayHead::PositionInfo>);
 static_assert (sizeof (juce::AudioPlayHead::PositionInfo) <= positionBytes);
 
@@ -110,6 +137,8 @@ public:
     {
         stopProcessing();
         editor = nullptr;
+        externalEditor = nullptr;
+        unshownEditor = nullptr;
         if (instance != nullptr)
         {
             instance->removeListener (this);
@@ -249,10 +278,40 @@ private:
                 return object ({ { "text", parameter->getText ((float)(double)request["value"], 256) } });
             return object ({ { "value", parameter->getValueForText (request["text"].toString()) } });
         }
+        if (op == "createEditor")
+        {
+            // Before Spinus's window for it is on screen: an LV2 plugin's window may be a window of its own (an
+            // external UI), which is then shown here and not embedded. Other editors wait for openEditor.
+            editor = nullptr;
+            externalEditor = nullptr;
+            unshownEditor = nullptr;
+            if (instance->getPluginDescription().pluginFormatName != "LV2")
+                return object ({});
+            std::unique_ptr<juce::AudioProcessorEditor> made (instance->createEditorAndMakeActive());
+            if (made == nullptr)
+                return object ({ { "error", "the plugin has no window" } });
+            if (! (bool)made->getProperties()["externalWindow"])
+            {
+                unshownEditor = std::move (made);
+                return object ({});
+            }
+            externalEditor = std::make_unique<ExternalEditorHolder> (std::move (made), [this]
+                                                                     { send (object ({ { "op", "editorClosed" } })); });
+            return object ({ { "external", true } });
+        }
+        if (op == "editorTitle")
+        {
+            // The title of a window of the plugin's own: it shows once it has one (or after half a second).
+            if (externalEditor != nullptr)
+                externalEditor->get().setName (request["title"].toString());
+            return object ({});
+        }
         if (op == "openEditor")
         {
             editor = nullptr;
-            std::unique_ptr<juce::AudioProcessorEditor> made (instance->createEditorAndMakeActive());
+            externalEditor = nullptr;
+            std::unique_ptr<juce::AudioProcessorEditor> made (
+                unshownEditor != nullptr ? unshownEditor.release() : instance->createEditorAndMakeActive());
             if (made == nullptr)
                 return object ({ { "error", "the plugin has no window" } });
             const auto parent = (unsigned long)(juce::int64)request["parent"];
@@ -264,6 +323,8 @@ private:
         if (op == "closeEditor")
         {
             editor = nullptr;
+            externalEditor = nullptr;
+            unshownEditor = nullptr;
             return object ({});
         }
         return object ({ { "error", "unknown request " + op } });
@@ -436,6 +497,8 @@ private:
     std::unique_ptr<juce::AudioPluginInstance> instance;
     std::unique_ptr<SharedMemory> shared;
     std::unique_ptr<EditorHolder> editor;
+    std::unique_ptr<ExternalEditorHolder> externalEditor;      // a window of the plugin's own
+    std::unique_ptr<juce::AudioProcessorEditor> unshownEditor; // made by createEditor, for openEditor to embed
     juce::MidiBuffer midi;
     uint32_t processed = 0;
     std::mutex ringLock;

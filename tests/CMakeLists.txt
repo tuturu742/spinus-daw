@@ -370,27 +370,48 @@ if (UNIX AND NOT APPLE)
     set_target_properties (spinus_test_lv2_ui PROPERTIES
         PREFIX "" OUTPUT_NAME "test-ui" LIBRARY_OUTPUT_DIRECTORY "${lv2TestBundle}")
     set (lv2Manifest "@prefix lv2: <http://lv2plug.in/ns/lv2core#> .\n@prefix ui: <http://lv2plug.in/ns/extensions/ui#> .\n@prefix doap: <http://usefulinc.com/ns/doap#> .\n")
-    foreach (kind unsupported null-resize fails instance-access)
+    # External UIs (a window of their own) as x42's meters declare theirs: kx:Widget, also as a required feature.
+    set (kxWidget "<http://kxstudio.sf.net/ns/lv2ext/external-ui#Widget>")
+    set (externalUi "<urn:spinus:test:lv2-ui#@kind@-ui> a ${kxWidget} ;
+    lv2:requiredFeature <http://lv2plug.in/ns/ext/instance-access>, ${kxWidget}, ui:idleInterface ;
+    lv2:extensionData ui:idleInterface ;
+    ui:binary <test-ui.so> .
+")
+    foreach (kind unsupported null-resize fails instance-access external old-external both external-fails)
         set (required "")
+        set (uis "<urn:spinus:test:lv2-ui#${kind}-ui>")
+        set (moreUis "")
         if (kind STREQUAL "unsupported")
             set (required "lv2:requiredFeature <urn:spinus:test:no-host-has-this> ;")
         elseif (kind STREQUAL "instance-access")
             set (required "lv2:requiredFeature <http://lv2plug.in/ns/ext/instance-access> ;")
+        elseif (kind STREQUAL "both")
+            set (uis "<urn:spinus:test:lv2-ui#both-ui>, <urn:spinus:test:lv2-ui#both-external-ui>")
+            string (REPLACE "@kind@" "both-external" moreUis "${externalUi}")
         endif()
         string (APPEND lv2Manifest "
 <urn:spinus:test:lv2-ui#${kind}> a lv2:Plugin ;
     lv2:binary <test-ui.so> ;
     doap:name \"Spinus LV2 UI test (${kind})\" ;
-    ui:ui <urn:spinus:test:lv2-ui#${kind}-ui> ;
+    ui:ui ${uis} ;
     lv2:port [ a lv2:InputPort, lv2:ControlPort ; lv2:index 0 ; lv2:symbol \"gain\" ; lv2:name \"Gain\" ;
                lv2:default 0.5 ; lv2:minimum 0.0 ; lv2:maximum 1.0 ] ,
              [ a lv2:OutputPort, lv2:AudioPort ; lv2:index 1 ; lv2:symbol \"out\" ; lv2:name \"Out\" ] .
-<urn:spinus:test:lv2-ui#${kind}-ui> a ui:X11UI ;
+")
+        if (kind MATCHES "external")
+            string (REPLACE "@kind@" "${kind}" ui "${externalUi}")
+            if (kind STREQUAL "old-external")
+                string (REPLACE "${kxWidget}" "<http://lv2plug.in/ns/extensions/ui#external>" ui "${ui}")
+            endif()
+            string (APPEND lv2Manifest "${ui}")
+        else()
+            string (APPEND lv2Manifest "<urn:spinus:test:lv2-ui#${kind}-ui> a ui:X11UI ;
     ${required}
     lv2:requiredFeature ui:idleInterface ;
     lv2:extensionData ui:idleInterface, ui:resize ;
     ui:binary <test-ui.so> .
-")
+${moreUis}")
+        endif()
     endforeach()
     file (CONFIGURE OUTPUT "${lv2TestBundle}/manifest.ttl" CONTENT "${lv2Manifest}" @ONLY)
     add_dependencies (spinus_tests spinus_test_lv2_ui)

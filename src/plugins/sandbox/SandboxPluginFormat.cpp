@@ -491,6 +491,7 @@ public:
 
     Connection& getConnection() { return *connection; }
     std::function<void (int, int)> onEditorSize; // the plugin's window changed size
+    std::function<void()> onEditorClosed;        // the user closed a window of the plugin's own
 
 private:
     /** The plugin's values as it has them now, shown by the parameters here (a state sets them too). */
@@ -792,6 +793,8 @@ private:
                 }
                 else if (op == "editorSize" && weak->onEditorSize)
                     weak->onEditorSize ((int)message["width"], (int)message["height"]);
+                else if (op == "editorClosed" && weak->onEditorClosed)
+                    weak->onEditorClosed();
             });
     }
 
@@ -920,7 +923,10 @@ float RemoteParameter::getValueForText (const juce::String& text) const
 
 //==============================================================================
 #if JUCE_LINUX || JUCE_BSD
-/** The plugin's window from the other process, inside Spinus's window (XEmbed). */
+/** The plugin's window from the other process, inside Spinus's window (XEmbed). A window of the plugin's own (an
+    LV2 external UI) shows from the other process by itself: this editor is then a 1 x 1 stand-in with the
+    "externalWindow" property, as inside Spinus (cmake/juce/Lv2ExternalUi.inc), and closes its window when the
+    user closes the plugin's. */
 class RemoteEditor final : public juce::AudioProcessorEditor
 {
 public:
@@ -929,18 +935,39 @@ public:
         addAndMakeVisible (embed);
         setSize (400, 300);
         instance.onEditorSize = [this] (int w, int h) { setSize (w, h); };
+        const auto answer = instance.ask ("createEditor", {}, SandboxPluginFormat::patience().prepare);
+        if ((bool)answer["external"])
+        {
+            external = true;
+            removeChildComponent (&embed);
+            setSize (1, 1);
+            getProperties().set ("externalWindow", true);
+            instance.onEditorClosed = [this]
+            {
+                if (auto* top = getTopLevelComponent(); top != nullptr && top != this)
+                    top->userTriedToCloseWindow();
+            };
+        }
     }
 
     ~RemoteEditor() override
     {
         instance.onEditorSize = nullptr;
+        instance.onEditorClosed = nullptr;
         instance.getConnection().post ("closeEditor", {});
+    }
+
+    void setName (const juce::String& newName) override
+    {
+        juce::AudioProcessorEditor::setName (newName);
+        if (external)
+            instance.getConnection().post ("editorTitle", object ({ { "title", newName } }));
     }
 
     void parentHierarchyChanged() override
     {
         // The host window exists once this is on screen: then the plugin's window goes into it.
-        if (opened || getPeer() == nullptr || embed.getHostWindowID() == 0)
+        if (external || opened || getPeer() == nullptr || embed.getHostWindowID() == 0)
             return;
         opened = true;
         const auto answer = instance.ask ("openEditor", object ({ { "parent", (juce::int64)embed.getHostWindowID() } }),
@@ -955,6 +982,7 @@ private:
     RemoteInstance& instance;
     juce::XEmbedComponent embed { juce::XEmbedComponentOptions().withWantsKeyboardFocus (true) };
     bool opened = false;
+    bool external = false; // a window of the plugin's own, shown by the other process
 };
 
 juce::AudioProcessorEditor* RemoteInstance::createEditor() { return hasEditor() ? new RemoteEditor (*this) : nullptr; }

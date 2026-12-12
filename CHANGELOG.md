@@ -5,6 +5,12 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **LV2 plugins with a window of their own open it.** Some LV2 plugins draw their window as a separate window
+  rather than inside the host's (an "external" window): the x42 meters, such as the Stereo Phase Scope, have
+  only that kind. Spinus showed its sliders for them; now it opens the plugin's own window, titled like any
+  plugin window ("Stereo Phase Scope - Master"), also for a plugin running in a separate process. Closing that
+  window closes the plugin's window in Spinus, and removing the plugin closes it. A plugin with both kinds still
+  opens inside a Spinus window. See [Plugin windows](docs/user/plugins.md#plugin-windows).
 - **Folders for your analyzed songs.** When the songs in the Analyzer's **Saved analyses...** pile up, sort them
   into folders of your own: a folder list on the left (All songs, Unsorted, your folders inside one another, each
   with how many songs it holds), **New folder**, **Rename** and **Delete** under it (deleting a folder asks first

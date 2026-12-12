@@ -603,3 +603,72 @@ TEST_CASE ("A setting changed while a plugin in its own process plays nothing is
     const auto out = f.play (*second, 8, false);
     CHECK (std::abs (Fixture::peak (out, (size_t)Fixture::block * 2, (size_t)Fixture::block * 8) - 0.125f) < 0.01f);
 }
+
+#if defined(SPINUS_TEST_LV2_UI_BUNDLE)
+TEST_CASE ("A separated LV2 plugin's window of its own shows from its process and closes Spinus's",
+           "[plugins][sandbox][lv2-gui]")
+{
+    // The test plugin's external UI (tests/plugins/Lv2UiTestPlugin.c) closes itself, as a user closing its
+    // window, after a few runs when its title ends in "[close]": so it was given the title, shown and run there.
+    const auto bundle = juce::File (SPINUS_TEST_LV2_UI_BUNDLE);
+    const auto lv2Path = juce::SystemStats::getEnvironmentVariable ("LV2_PATH", {});
+    // The host process finds it on LV2_PATH: a folder holding only this bundle.
+    const auto lv2Folder =
+        juce::File::getSpecialLocation (juce::File::tempDirectory).getNonexistentChildFile ("spinus-test-lv2-path", {});
+    REQUIRE (lv2Folder.createDirectory());
+    const struct Remove
+    {
+        juce::File folder;
+        ~Remove() { folder.deleteRecursively (false); }
+    } removeFolder { lv2Folder };
+    REQUIRE (bundle.createSymbolicLink (lv2Folder.getChildFile (bundle.getFileName()), true));
+    ::setenv ("LV2_PATH", lv2Folder.getFullPathName().toRawUTF8(), 1);
+    juce::LV2PluginFormat lv2;
+    juce::OwnedArray<juce::PluginDescription> found;
+    lv2.findAllTypesForFile (found, lv2Folder.getChildFile (bundle.getFileName()).getFullPathName());
+    const juce::PluginDescription* real = nullptr;
+    for (auto* d : found)
+        if (d->fileOrIdentifier == "urn:spinus:test:lv2-ui#external")
+            real = d;
+    REQUIRE (real != nullptr);
+    SandboxPluginFormat format (juce::File (SPINUS_PLUGIN_HOST),
+                                [real] (const juce::String&, const juce::String&,
+                                        int) -> std::optional<juce::PluginDescription> { return *real; });
+    juce::String error;
+    auto instance = format.createInstanceFromDescription (SandboxPluginFormat::describe (*real), 48000.0, 512, error);
+    if (lv2Path.isEmpty())
+        ::unsetenv ("LV2_PATH");
+    else
+        ::setenv ("LV2_PATH", lv2Path.toRawUTF8(), 1);
+    INFO (error);
+    REQUIRE (instance != nullptr);
+    REQUIRE (instance->hasEditor());
+
+    struct CloseCatcher final : juce::Component
+    {
+        void userTriedToCloseWindow() override { asked = true; }
+        bool asked = false;
+    } window;
+    std::unique_ptr<juce::AudioProcessorEditor> editor (instance->createEditorAndMakeActive());
+    REQUIRE (editor != nullptr);
+    CHECK ((bool)editor->getProperties()["externalWindow"]);
+    editor->setName ("Spinus LV2 UI test - Master [close]");
+    window.addAndMakeVisible (*editor);
+    CHECK (waitFor ([&] { return window.asked; }));
+    window.removeChildComponent (editor.get());
+    instance->editorBeingDeleted (editor.get());
+    editor = nullptr;
+
+    // It opens again, and closing it from Spinus works too.
+    editor.reset (instance->createEditorAndMakeActive());
+    REQUIRE (editor != nullptr);
+    CHECK ((bool)editor->getProperties()["externalWindow"]);
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (200);
+    instance->editorBeingDeleted (editor.get());
+    editor = nullptr;
+    juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    auto* separated = dynamic_cast<sandbox::SandboxedInstance*> (instance.get());
+    REQUIRE (separated != nullptr);
+    CHECK (separated->getFailure() == Failure::none);
+}
+#endif
