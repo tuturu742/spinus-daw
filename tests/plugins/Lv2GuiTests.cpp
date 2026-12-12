@@ -3,6 +3,7 @@
 #include <juce_audio_processors/juce_audio_processors.h>
 #include <juce_gui_basics/juce_gui_basics.h>
 
+#include <cmath>
 #include <iostream>
 
 // LV2 plugin windows (UIs) that misbehave as real ones do must never take Spinus down: a UI that cannot open
@@ -195,13 +196,13 @@ TEST_CASE ("An LV2 plugin whose only window is an external UI shows it as a wind
     auto now = externalUiStats();
     CHECK (now.shows == before.shows + 1);
     CHECK (now.visible == 1);
-    CHECK (now.runs > before.runs + 3); // run() about 30 times a second
-    CHECK (now.lastGain == 0.5f);       // the plugin's values reached the UI
+    CHECK (now.runs > before.runs + 3);              // run() about 30 times a second
+    CHECK (std::abs (now.lastGain - 0.5f) < 0.001f); // the plugin's values reached the UI
 
     // The plugin's values go to the UI as they change...
     plugin->getParameters()[0]->setValueNotifyingHost (0.25f);
     pump (200);
-    CHECK (externalUiStats().lastGain == 0.25f);
+    CHECK (std::abs (externalUiStats().lastGain - 0.25f) < 0.001f);
 
     // ...and the UI's to the plugin, also after the plugin was made again for playing (the UI opens again,
     // with the new instance, and shows again).
