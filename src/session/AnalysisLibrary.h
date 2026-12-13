@@ -18,7 +18,8 @@ namespace spinus
     moved or used in another project is still recognised:
 
     - `song.json`: `version` (an entry of another version is left out and can be deleted), the song's
-      last file name, and what was found: `rhythm` (ai.v1.analyze.tempo's result), `key`, `loudness`
+      last file name and where that file was (`path`, kept since Open in Analyzer; an entry without it is as
+      valid), and what was found: `rhythm` (ai.v1.analyze.tempo's result), `key`, `loudness`
       (ai.v1.mix.analyze's measurements of the whole song), `notes` and `drums` per separation
       ("<model>/<stem>": Basic Pitch's notes in seconds, the drum hits), `stems` (per separation model: its
       stems' names), and `features` (the song's style, SongAnalyzer, with their own version).
@@ -50,16 +51,34 @@ public:
     /** A song's key in the library: the first 20 hex digits of its contents' SHA-256. */
     static juce::String keyOf (const juce::String& digest) { return digest.substring (0, 20); }
 
+    /** A song as an entry remembers it: its file name and, when it is given as a file, where that file is (so
+        Open in Analyzer finds it again). Empty: the entry keeps what it has. */
+    struct Song
+    {
+        Song() = default;
+        Song (const juce::String& fileName) : name (fileName) {}
+        Song (const char* fileName) : name (fileName) {}
+        Song (const juce::File& file)
+            : name (file.getFileName()), path (file == juce::File() ? juce::String() : file.getFullPathName())
+        {
+        }
+        juce::String name, path;
+    };
+
     /** A song's entry (song.json), or void when there is none of this version. */
     juce::var read (const juce::String& digest) const;
-    /** Changes a song's entry (made when missing), and remembers its file name. */
-    bool update (const juce::String& digest, const juce::String& songName,
+    /** Changes a song's entry (made when missing), and remembers its file name (and where the file is). */
+    bool update (const juce::String& digest, const Song& song,
                  const std::function<void (juce::DynamicObject&)>& change);
     /** Sets one of the entry's properties, or one inside an object property (e.g. "notes", "htdemucs/bass"). */
-    bool set (const juce::String& digest, const juce::String& songName, const juce::Identifier& property,
-              const juce::var& value);
-    bool setIn (const juce::String& digest, const juce::String& songName, const juce::Identifier& property,
+    bool set (const juce::String& digest, const Song& song, const juce::Identifier& property, const juce::var& value);
+    bool setIn (const juce::String& digest, const Song& song, const juce::Identifier& property,
                 const juce::String& name, const juce::var& value);
+    /** Remembers where a song's file is, for a song that has an entry (none is made). */
+    bool rememberFile (const juce::String& digest, const juce::File& song);
+    /** The song's own file, where it was last seen: only if it is still there with the same contents (none for a
+        song moved, deleted or changed since, or an entry from before paths were kept). Reads the whole file. */
+    juce::File findSongFile (const juce::String& digest) const;
 
     /** The kept stems of a separation, by name: all of them, or none (some missing). */
     std::map<juce::String, juce::File> findStems (const juce::String& digest, const juce::String& model) const;
@@ -77,6 +96,7 @@ public:
     struct Entry
     {
         juce::String key, name;
+        juce::String path; // where the song's file was last seen (empty: not known)
         juce::File folder;
         juce::int64 bytes = 0, stemBytes = 0;
         juce::StringArray stemModels;

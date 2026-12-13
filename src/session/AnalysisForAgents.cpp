@@ -119,6 +119,67 @@ juce::var listSongs (const AnalysisLibrary& library, const juce::String& folder,
     return songs;
 }
 
+juce::var listStems (const AnalysisLibrary& library, const juce::String& wanted, juce::String& error)
+{
+    error.clear();
+    const auto entries = library.list();
+    const auto* found = findSong (entries, wanted, error);
+    if (found == nullptr)
+        return {};
+    auto* result = new juce::DynamicObject();
+    juce::var answer (result);
+    result->setProperty ("song", found->key);
+    result->setProperty ("name", found->name);
+    if (const auto rhythm = library.read (found->key)["rhythm"]; rhythm.isObject() && ! rhythm["tempo"].isVoid())
+    {
+        result->setProperty ("tempo", rhythm["tempo"]);
+        result->setProperty ("firstDownbeat", round2 (rhythm["firstDownbeat"]));
+    }
+    juce::Array<juce::var> separations;
+    for (const auto& model : found->stemModels)
+    {
+        juce::Array<juce::var> names;
+        for (const auto& [name, file] : library.findStems (found->key, model))
+            names.add (name);
+        auto* separation = new juce::DynamicObject();
+        separation->setProperty ("separation", model);
+        separation->setProperty ("stems", names);
+        separations.add (juce::var (separation));
+    }
+    result->setProperty ("separations", separations);
+    return answer;
+}
+
+juce::String chooseSeparation (const juce::var& listed, const juce::String& wanted, juce::String& error)
+{
+    error.clear();
+    const auto name = listed["name"].toString();
+    const auto* kept = listed["separations"].getArray();
+    if (kept == nullptr || kept->isEmpty())
+    {
+        error = "No stems are kept of " + name +
+                " (they were deleted, or it was never split): the user can split it "
+                "again in the Analyzer, or analyze_song does with the song's file.";
+        return {};
+    }
+    const auto query = wanted.trim();
+    juce::StringArray names;
+    for (const auto& separation : *kept)
+    {
+        const auto model = separation["separation"].toString();
+        const auto count = separation["stems"].size();
+        if (query.isNotEmpty() && (model.equalsIgnoreCase (query) || juce::String (count) == query))
+            return model;
+        names.add (model + " (" + juce::String (count) + " stems)");
+    }
+    if (query.isEmpty() && kept->size() == 1)
+        return (*kept)[0]["separation"].toString();
+    error = (query.isEmpty() ? name + " was split in more than one way"
+                             : name + " has no stems kept as \"" + query + "\"") +
+            ": name one with `separation`: " + names.joinIntoString (", ") + ".";
+    return {};
+}
+
 juce::var describeSong (const AnalysisLibrary& library, const juce::String& wanted, bool fullData,
                         const juce::String& part, double from, double to, juce::String& error)
 {

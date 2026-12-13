@@ -45,6 +45,17 @@ juce::String changeFolders (const AnalysisLibrary&, const juce::var& arguments, 
 juce::var describeSong (const AnalysisLibrary&, const juce::String& song, bool fullData, const juce::String& part,
                         double from, double to, juce::String& error);
 
+/** The stems the library keeps of a song (the tool song_stems; the song found as describeSong finds it), so an
+    agent can use a saved analysis without the song's file, as Open in Analyzer does for the user: {song (its key),
+    name, tempo and firstDownbeat (seconds) when its beat was found, separations: [{separation ("htdemucs_6s"),
+    stems: [names]}]}. No paths: the stems are the library's own files, copied into a project on request
+    (AgentInterface). */
+juce::var listStems (const AnalysisLibrary&, const juce::String& song, juce::String& error);
+
+/** Which of listStems' separations is meant: the one named (its name in any case, or how many stems it has, as
+    "4" or "6"), or the only one kept when none is named. `error` otherwise, naming those kept. */
+juce::String chooseSeparation (const juce::var& listedStems, const juce::String& wanted, juce::String& error);
+
 /** The most notes or hits one answer carries; asking for a stretch of time gives the rest. */
 constexpr int maxEvents = 3000;
 

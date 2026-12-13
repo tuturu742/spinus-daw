@@ -1,6 +1,7 @@
 #include "AgentInterface.h"
 
 #include "project/ProjectCompare.h"
+#include "project/ProjectFiles.h"
 #include "session/CheckpointAudio.h"
 #include "session/ProjectDocument.h"
 #include "session/MixMeasure.h"
@@ -397,6 +398,7 @@ AgentInterface::AgentInterface (Session& s, const juce::File& settingsFolder, Ho
 AgentInterface::~AgentInterface()
 {
     *alive = false;
+    stemCopies.clear(); // each stops its thread
     session.getHistory().removeListener (historyListener);
     stop();
 }
@@ -1167,6 +1169,23 @@ juce::var AgentInterface::nativeTools() const
               { "to", property ("number", "With part: up to this many seconds") } },
             { "song" }),
         Does::reads));
+    tools.add (tool (
+        "song_stems",
+        "The stems Spinus keeps of an analyzed song (its separate parts as audio: drums, bass, vocals...), so a saved "
+        "analysis can be used without the song's file, as the user does with Open in Analyzer in Saved analyses: "
+        "each way it was split ('separation') with its stems' names, and the song's tempo and first downbeat. With "
+        "'copy', the stems of one separation are written into the project's audio folder as WAV files (the project "
+        "must be saved; it takes a few seconds) and the answer gives each stem's 'file', to put on a Playlist track "
+        "with clip.addAudio ('offset': the first downbeat in ticks at the project's tempo, so bar 1 is the song's "
+        "first bar). Copying doesn't change the song. The notes found in the stems are song_analysis's `part`. "
+        "Works without Spinus's AI.",
+        schema (
+            { { "song", property ("string", "The song's name (or part of it) or its key from list_analyzed_songs") },
+              { "copy", property ("boolean", "Write the stems into the project's audio folder and give their files") },
+              { "separation", property ("string", "With copy, when the song was split in more than one way: the "
+                                                  "separation as listed, or how many stems it has (\"4\", \"6\")") } },
+            { "song" }),
+        Does::adds));
     tools.add (tool (
         "analyze_song",
         "Analyze a song (an audio file) as a reference, as the user does in the Analyzer: its "
@@ -2148,10 +2167,20 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
             juce::JSON::toString (cli::summarize (session, host.projectFolder ? host.projectFolder() : juce::File(),
                                                   session.getSoundIndex().getFolder(), (bool)arguments["sounds"]))));
     }
-    if (name == "list_analyzed_songs" || name == "song_analysis" || name == "analysis_folders")
+    if (name == "list_analyzed_songs" || name == "song_analysis" || name == "analysis_folders" || name == "song_stems")
     {
         const auto aiFolder = settingsFile.getParentDirectory().getChildFile ("ai");
         const auto library = AnalysisLibrary::inAiFolder (aiFolder);
+        if (name == "song_stems")
+        {
+            juce::String error;
+            const auto kept = agents::listStems (library, arguments["song"].toString(), error);
+            if (error.isNotEmpty())
+                return reply (text ("Not done: " + error, true));
+            if (! (bool)arguments["copy"])
+                return reply (text (juce::JSON::toString (kept)));
+            return copyStems (library, kept, arguments["separation"].toString(), reply);
+        }
         if (name == "analysis_folders")
         {
             const auto action = arguments["action"].toString().trim();
@@ -3404,6 +3433,54 @@ void AgentInterface::compareCheckpointSound (const juce::var& arguments, const T
                           return measureBoth (error);
                       audio.render (to, measureBoth);
                   });
+}
+
+void AgentInterface::copyStems (const AnalysisLibrary& library, const juce::var& kept, const juce::String& separation,
+                                const ToolReply& reply)
+{
+    const auto folder = host.projectFolder ? host.projectFolder() : juce::File();
+    if (folder == juce::File())
+        return reply (text ("Not copied: the project isn't saved yet, so it has no folder for the stems "
+                            "(save_project saves it).",
+                            true));
+    juce::String error;
+    const auto model = agents::chooseSeparation (kept, separation, error);
+    if (error.isNotEmpty())
+        return reply (text ("Not copied: " + error, true));
+
+    // Decoded on a thread of its own (seconds), into the cache the Analyzer uses for the same stems, then copied
+    // into the project's audio folder as the Analyzer's Add to the project does.
+    const auto id = ++lastStemCopy;
+    auto restored = std::make_shared<std::map<juce::String, juce::File>>();
+    stemCopies[id] = std::make_unique<BackgroundTask> (
+        "Spinus agent stems",
+        [library, key = kept["song"].toString(), model, restored,
+         cache = folder.getChildFile ("cache").getChildFile ("analysis").getChildFile ("kept-stems")] (
+            const std::function<bool()>& stop) { return library.restoreStems (key, model, cache, *restored, stop); },
+        [this, id, reply, restored, folder, kept, model] (const juce::Result& result)
+        {
+            stemCopies.erase (id);
+            if (result.failed())
+                return reply (text ("Not copied: " + result.getErrorMessage(), true));
+            juce::Array<juce::var> stems;
+            for (const auto& [name, wav] : *restored)
+            {
+                juce::String relative;
+                if (const auto imported = project::importAudioFile (folder, wav, relative); imported.failed())
+                    return reply (text ("Not copied: " + imported.getErrorMessage(), true));
+                stems.add (object ({ { "stem", name }, { "file", relative } }));
+            }
+            auto answer = object ({ { "song", kept["song"] },
+                                    { "name", kept["name"] },
+                                    { "separation", model },
+                                    { "stems", stems },
+                                    { "use", "Each 'file' is in the project's audio folder: clip.addAudio takes it "
+                                             "as given." } });
+            for (const auto* measured : { "tempo", "firstDownbeat" })
+                if (kept.hasProperty (measured))
+                    answer.getDynamicObject()->setProperty (measured, kept[measured]);
+            reply (text (juce::JSON::toString (answer)));
+        });
 }
 
 void AgentInterface::exportAudio (const juce::var& arguments, const ToolReply& reply)

@@ -72,8 +72,9 @@ public:
 /** What is known so far of the song being analyzed. */
 struct SongAnalyzer::Work
 {
-    juce::String digest, name;
-    juce::var entry; // what the analysis library had of it
+    juce::String digest;
+    AnalysisLibrary::Song name; // its file name, and where the file is
+    juce::var entry;            // what the analysis library had of it
     juce::File prepared, folder;
     juce::var rhythm, key, loudness;
     std::map<juce::String, juce::File> stems;
@@ -183,7 +184,8 @@ void SongAnalyzer::prepared()
     work->prepared = finished->prepared;
     work->folder = getWorkFolder (finished->digest);
     work->entry = finished->entry;
-    work->name = song.getFileName();
+    work->name = song;
+    library.rememberFile (work->digest, song); // a song analyzed before: where it is now
     checkReady ([this] { findTempo(); });
 }
 

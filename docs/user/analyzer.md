@@ -268,8 +268,9 @@ command line or by an agent), the Analyzer says what it has and offers:
   them.
 - **Analyze anew**: everything is found again, as for a new song.
 
-**Saved analyses...** (at the bottom) shows how much space this takes and lets you delete stems or whole
-songs: see [Saved analyses](#saved-analyses).
+**Saved analyses...** (at the bottom) shows how much space this takes, lets you delete stems or whole
+songs, and brings a song's analysis back without dropping the song again (**Open in Analyzer**): see
+[Saved analyses](#saved-analyses).
 
 ## Saved analyses
 
@@ -277,6 +278,8 @@ songs: see [Saved analyses](#saved-analyses).
 takes and how much of that is stems, and the total. Stems take most of the space (a four-minute song's four stems
 take in the order of 100 MB); what was measured takes a few kilobytes.
 
+- **Open in Analyzer**: brings the selected song's analysis back into the Analyzer. See
+  [Open a saved analysis](#open-a-saved-analysis).
 - **Delete its stems**: the selected songs' stems go; what was measured stays. If you need them again, the
   song is split again.
 - **Delete**: everything kept of the selected songs.
@@ -284,6 +287,31 @@ take in the order of 100 MB); what was measured takes a few kilobytes.
 - **Delete everything**: the whole list, and your folders.
 
 Hold Ctrl (or Shift) while clicking to select several songs.
+
+### Open a saved analysis
+
+To work with a song you analyzed before, you don't need to find its file and drop it again. Select the song
+(one song) and click **Open in Analyzer**, or double-click it, or right-click it and choose **Open in
+Analyzer**. The window closes and the Analyzer shows the song as after **Continue from the existing analysis**:
+its tempo, key and stems, with the notes found before, ready for **Use for the song** and **Add to the
+project**.
+
+- **Which stems:** the ones the **Stems** box names, if Spinus kept those; otherwise the ones it has. The
+  **Stems** box then shows which they are, so nothing is split again by surprise.
+- **If the song's file is still where it was** when you last analyzed it, Spinus uses it, and everything works
+  as if you had dropped it.
+- **If the file was moved, renamed or deleted**, the analysis opens anyway, from what Spinus kept. The line
+  with the song's name says "(from Saved analyses, without its file)". You can use the tempo and key, add the
+  stems to the project and turn them into notes. **Separate** still switches to another set of stems that
+  Spinus kept. What needs the song itself (splitting it into stems Spinus has not kept, finding a tempo or key
+  that was not found before, measuring its style) says so: drop the song's file on the Analyzer or click
+  **Choose a song...**, and Spinus carries on with it without asking again.
+- Songs you analyzed before this button existed open from what Spinus kept, since Spinus did not yet remember
+  where their files were. Dropping such a song once makes Spinus remember.
+- **If nothing can be opened**, the window says why: the song's stems were deleted and its file is not where
+  it was (drop the song into the Analyzer instead; what was measured is kept), the song was analyzed by another
+  version of Spinus (analyze it again), or the Analyzer is still working on another song (wait, or click
+  **Cancel** there).
 
 ### Folders
 

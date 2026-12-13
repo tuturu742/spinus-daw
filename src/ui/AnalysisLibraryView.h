@@ -12,7 +12,8 @@ namespace spinus::ui
 /** The analysis library's window ("Saved analyses...", from the Analyzer): every song
     Spinus has analyzed, the space it takes and how much of that is stems, the total, and deleting a song's
     stems, a song, all stems or everything. Only the library's own files are deleted, never the user's
-    songs; a song is analyzed again when it is needed. With the sound index's folder, also the space the Track
+    songs; a song is analyzed again when it is needed. Open in Analyzer brings one song's analysis back into the
+    Analyzer (openSong). With the sound index's folder, also the space the Track
     creator's sound index takes, and deleting it (not while it is being updated).
 
     Songs are sorted into the user's own folders (AnalysisLibrary): a tree on the left (All songs, Unsorted, then
@@ -26,9 +27,21 @@ public:
     explicit AnalysisLibraryView (AnalysisLibrary, juce::File soundIndexFolder = {});
     ~AnalysisLibraryView() override;
 
+    /** Opens a song's analysis where it can be used (the Analyzer: Analyzer::openSaved), or says why it cannot. */
+    using OpenSong = std::function<juce::Result (const AnalysisLibrary::Entry&)>;
+
     /** Opens it in a window of its own beside `near`. */
     static void show (const AnalysisLibrary&, juce::Component* near, const juce::File& soundIndexFolder = {},
-                      std::function<void()> onSoundIndexDeleted = {});
+                      std::function<void()> onSoundIndexDeleted = {}, OpenSong onOpenSong = {});
+
+    /** Open in Analyzer (the button, the song's right-click menu, a double click): hands the song to onOpenSong
+        and, once it is opened, closes this window (it is in front of the Analyzer). What cannot be opened is said
+        here: a song made by another version of Spinus, or whatever onOpenSong answers. The button is there only
+        with onOpenSong, and on with exactly one song selected. */
+    bool openSong (int row);
+    bool openSelectedSong();
+    bool canOpenSelectedSong() const { return openButton.isVisible() && openButton.isEnabled(); }
+    void setOnOpenSong (OpenSong);
 
     /** Reads the library again (sizes included). */
     void refresh();
@@ -92,6 +105,7 @@ private:
     void paintListBoxItem (int row, juce::Graphics&, int width, int height, bool selected) override;
     void selectedRowsChanged (int) override { updateButtons(); }
     void listBoxItemClicked (int row, const juce::MouseEvent&) override;
+    void listBoxItemDoubleClicked (int row, const juce::MouseEvent&) override;
     juce::var getDragSourceDescription (const juce::SparseSet<int>& rows) override;
     void updateButtons();
     void updateShown();
@@ -119,8 +133,10 @@ private:
     juce::TextEditor searchBox;
     juce::ToggleButton onlyHere { "Only this folder" };
     juce::ListBox list;
-    juce::TextButton stemsButton { "Delete its stems" }, songButton { "Delete" }, allStemsButton { "Delete all stems" },
-        everythingButton { "Delete everything" }, soundsButton { "Delete the sound index" };
+    juce::TextButton openButton { "Open in Analyzer" }, stemsButton { "Delete its stems" }, songButton { "Delete" },
+        allStemsButton { "Delete all stems" }, everythingButton { "Delete everything" },
+        soundsButton { "Delete the sound index" };
+    OpenSong onOpenSong;
     juce::Label soundsText;
     bool messageIsProblem = false, rebuilding = false;
 };

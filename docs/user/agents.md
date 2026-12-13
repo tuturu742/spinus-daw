@@ -169,6 +169,16 @@ are in each, and, when you ask the agent to, sorts them as you would in the wind
 `folder`'s songs and folders move up a level; no analysis is deleted) or `move` (`songs`, by name or key, into
 `folder`, made when missing; `"Unsorted"` takes them out of folders). It never changes the project.
 
+An agent can use a saved analysis without the song's file, as you do with **Open in Analyzer** in
+[Saved analyses](analyzer.md#open-a-saved-analysis). `song_stems` lists the stems Spinus kept of a song: each
+way it was split (`separation`) with its stems' names, and the song's tempo and first downbeat. With `copy`,
+it writes one separation's stems into the project's audio folder as WAV files (the project must be saved; it
+takes a few seconds) and answers with each stem's `file`, which the agent puts on a Playlist track with
+`clip.addAudio`. When the song was split in more than one way, the agent names the one to copy (`separation`:
+as listed, or how many stems it has). Copying doesn't change the song, and the stems stay on your computer:
+the agent gets file names, not the audio. The notes found in the stems are `song_analysis`'s `part` (when you
+allow them, below). It works with Spinus's AI off.
+
 An agent can also analyze a song itself with `analyze_song`, as the Analyzer does: an audio
 file in the project's folder or your sample folders. It runs in the background on your computer and takes a few
 minutes; the agent asks `analysis_progress` how it is going, then reads the song with `song_analysis`. It needs

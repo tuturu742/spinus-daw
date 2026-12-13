@@ -165,6 +165,10 @@ AnalysisLibraryView::AnalysisLibraryView (AnalysisLibrary l, juce::File sounds)
     list.setModel (this);
     list.setRowHeight (24);
     list.setMultipleSelectionEnabled (true);
+    openButton.setTooltip ("Bring the selected song's analysis back into the Analyzer (its tempo, key, stems and "
+                           "notes), without looking for the song's file again");
+    openButton.onClick = [this] { openSelectedSong(); };
+    addChildComponent (openButton);
     stemsButton.setTooltip ("Delete the selected songs' stems: what was measured stays");
     stemsButton.onClick = [this]
     {
@@ -231,7 +235,7 @@ AnalysisLibraryView::AnalysisLibraryView (AnalysisLibrary l, juce::File sounds)
     addChildComponent (soundsButton);
     soundsText.setVisible (soundsFolder != juce::File());
     soundsButton.setVisible (soundsFolder != juce::File());
-    setSize (820, 540);
+    setSize (880, 540);
     refresh();
 }
 
@@ -241,12 +245,57 @@ AnalysisLibraryView::~AnalysisLibraryView()
     list.setModel (nullptr);
 }
 
+void AnalysisLibraryView::setOnOpenSong (OpenSong open)
+{
+    onOpenSong = std::move (open);
+    openButton.setVisible (onOpenSong != nullptr);
+    updateButtons();
+    resized();
+}
+
+bool AnalysisLibraryView::openSelectedSong()
+{
+    return list.getNumSelectedRows() == 1 && openSong (list.getSelectedRow (0));
+}
+
+bool AnalysisLibraryView::openSong (int row)
+{
+    if (row < 0 || row >= (int)shown.size() || ! onOpenSong)
+        return false;
+    const auto& entry = shown[(size_t)row];
+    if (! entry.current)
+    {
+        say (entry.name + " was analyzed by another version of Spinus, so it cannot be opened: drop the song into "
+                          "the Analyzer to analyze it again.",
+             true);
+        return false;
+    }
+    if (const auto opened = onOpenSong (entry); opened.failed())
+    {
+        say (opened.getErrorMessage(), true);
+        return false;
+    }
+    say ("Opened " + entry.name + " in the Analyzer.");
+    // This window is in front of the Analyzer: out of the way.
+    if (auto* window = findParentComponentOfClass<juce::DialogWindow>())
+        window->exitModalState (0);
+    return true;
+}
+
+void AnalysisLibraryView::listBoxItemDoubleClicked (int row, const juce::MouseEvent& e)
+{
+    if (! e.mods.isPopupMenu() && onOpenSong)
+        openSong (row);
+}
+
 void AnalysisLibraryView::show (const AnalysisLibrary& library, juce::Component* near,
-                                const juce::File& soundIndexFolder, std::function<void()> onSoundIndexDeleted)
+                                const juce::File& soundIndexFolder, std::function<void()> onSoundIndexDeleted,
+                                OpenSong onOpenSong)
 {
     juce::DialogWindow::LaunchOptions options;
     auto* view = new AnalysisLibraryView (library, soundIndexFolder);
     view->onSoundIndexDeleted = std::move (onSoundIndexDeleted);
+    view->setOnOpenSong (std::move (onOpenSong));
     options.content.setOwned (view);
     options.dialogTitle = "Saved analyses";
     options.componentToCentreAround = near;
@@ -610,6 +659,11 @@ void AnalysisLibraryView::showSongMenu()
     move.addSeparator();
     move.addItem (1, "New folder...");
     juce::PopupMenu menu;
+    if (onOpenSong)
+    {
+        menu.addItem (4, "Open in Analyzer", keys.size() == 1);
+        menu.addSeparator();
+    }
     menu.addSubMenu (keys.size() == 1 ? "Move to folder" : "Move " + juce::String (keys.size()) + " songs to folder",
                      move);
     menu.addSeparator();
@@ -638,6 +692,8 @@ void AnalysisLibraryView::showSongMenu()
                                 safe->stemsButton.triggerClick();
                             else if (chosen == 3)
                                 safe->songButton.triggerClick();
+                            else if (chosen == 4)
+                                safe->openSelectedSong();
                         });
 }
 
@@ -744,6 +800,7 @@ bool AnalysisLibraryView::deleteEverything()
 void AnalysisLibraryView::updateButtons()
 {
     const auto keys = selectedKeys();
+    openButton.setEnabled (keys.size() == 1);
     songButton.setEnabled (! keys.isEmpty());
     stemsButton.setEnabled (std::any_of (shown.begin(), shown.end(),
                                          [&keys] (auto& e) { return keys.contains (e.key) && e.stemBytes > 0; }));
@@ -834,14 +891,19 @@ void AnalysisLibraryView::resized()
     list.setBounds (area);
 
     buttons.removeFromLeft (left.getWidth() + 8);
-    for (auto* b : { &stemsButton, &songButton })
+    if (openButton.isVisible())
     {
-        b->setBounds (buttons.removeFromLeft (b == &songButton ? 80 : 130).reduced (0, 1));
+        openButton.setBounds (buttons.removeFromLeft (132).reduced (0, 1));
         buttons.removeFromLeft (6);
     }
-    everythingButton.setBounds (buttons.removeFromRight (140).reduced (0, 1));
+    for (auto* b : { &stemsButton, &songButton })
+    {
+        b->setBounds (buttons.removeFromLeft (b == &songButton ? 70 : 120).reduced (0, 1));
+        buttons.removeFromLeft (6);
+    }
+    everythingButton.setBounds (buttons.removeFromRight (132).reduced (0, 1));
     buttons.removeFromRight (6);
-    allStemsButton.setBounds (buttons.removeFromRight (130).reduced (0, 1));
+    allStemsButton.setBounds (buttons.removeFromRight (122).reduced (0, 1));
 }
 
 } // namespace spinus::ui
