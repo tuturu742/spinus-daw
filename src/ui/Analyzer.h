@@ -111,8 +111,22 @@ public:
     /** The analysis library (shared with `spinus --analyze` and agents; none without the AI service). What the Analyzer
         finds goes there: tempo, key, stems (as FLAC) and notes, by the song's contents. */
     AnalysisLibrary getLibrary() const;
-    /** Opens the library's window (its songs, the space they take, deleting). */
+    /** Opens the library's window (its songs, the space they take, deleting, Open in Analyzer). */
     void showLibrary();
+    /** Saved analyses > Open in Analyzer: brings a song of the library (by its key) back as dropping it and
+        Continue from the existing analysis do, without looking for its file again. With the song's file still
+        where it was last seen (the same contents), just that. Otherwise from the library alone: its tempo, key,
+        kept stems (those of the Stems box's choice, else any kept, the box then saying which) and notes, and
+        whatever needs the song itself (splitting it another way, measuring what is missing) asks for the file
+        (isWithoutSongFile). Fails, saying why, while another song is being worked on, for an entry of another
+        version of Spinus, and when neither stems nor the song's file are there. */
+    juce::Result openSaved (const juce::String& songKey);
+    /** The song was opened from the library alone: its file was not found. Dropping or choosing that file
+        carries on with it. */
+    bool isWithoutSongFile() const noexcept { return withoutSong; }
+    juce::String getSongText() const { return songText.getText(); }
+    /** The song's file name (also when its file is not there). */
+    juce::String getSongName() const { return songName; }
     /** The song was analyzed before (the library has its tempo, key or stems): analyze() stops once the song
         is prepared, and offers to continue from it or to analyze it anew. */
     bool hasEarlierAnalysis() const;
@@ -403,6 +417,11 @@ private:
 
     Step step = Step::idle;
     juce::File song, prepared;
+    juce::String songName;                        // its file name (kept by the library when the file is not there)
+    bool withoutSong = false;                     // opened from the library alone (openSaved): no song, no prepared
+    bool continueWhenPrepared = false;            // openSaved with the file: no asking once it is prepared
+    juce::String songTitle() const;               // its name without the extension
+    void finishWithoutSong();                     // Step::done, saying what the song's file is needed for
     juce::String songDigest;                      // its contents' SHA-256: its name in the analysis library
     juce::var earlier;                            // what the library had of it (void when analyzed anew)
     bool choosing = false;                        // asking whether to continue from the earlier analysis

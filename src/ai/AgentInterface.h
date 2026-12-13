@@ -1,12 +1,14 @@
 #pragma once
 
 #include "session/AgentCommandLine.h"
+#include "session/AnalysisLibrary.h"
 
 #include <juce_core/juce_core.h>
 #include <juce_events/juce_events.h>
 
 #include <atomic>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -223,6 +225,10 @@ private:
     void render (bool stems, const juce::String& reference, const ToolReply& reply);
     /** export_audio: the song (or a pattern), and its stems, as files in the project's folder. */
     void exportAudio (const juce::var& arguments, const ToolReply& reply);
+    /** song_stems with copy: the kept stems of one separation (agents::listStems' answer, chooseSeparation)
+        decoded on a thread of their own and copied into the project's audio folder, answered when done. */
+    void copyStems (const AnalysisLibrary&, const juce::var& kept, const juce::String& separation,
+                    const ToolReply& reply);
     /** Playback for the user to hear: bars ("9-16", a section's name; empty: from where it is), looped or not. An
         error text (empty when it plays). */
     juce::String play (const juce::String& bars, bool loop);
@@ -264,6 +270,8 @@ private:
     juce::StringArray afterPreset;         // what the last apply's loaded presets sound like, when not at their keys
     cli::DeviceProblemNews deviceProblems; // plugin problems the agents were told already
     std::vector<std::shared_ptr<std::unique_ptr<engine::ExportJob>>> renders; // running renders, ours to free
+    std::map<int, std::unique_ptr<BackgroundTask>> stemCopies;                // song_stems copying, by its number
+    int lastStemCopy = 0;
     juce::var harnessTools;
 
     std::mutex socketLock;

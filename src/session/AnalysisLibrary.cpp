@@ -184,7 +184,7 @@ juce::var AnalysisLibrary::read (const juce::String& digest) const
     return entry.isObject() && (int)entry["version"] == version ? entry : juce::var();
 }
 
-bool AnalysisLibrary::update (const juce::String& digest, const juce::String& songName,
+bool AnalysisLibrary::update (const juce::String& digest, const Song& song,
                               const std::function<void (juce::DynamicObject&)>& change)
 {
     if (! isAvailable() || digest.isEmpty())
@@ -195,24 +195,40 @@ bool AnalysisLibrary::update (const juce::String& digest, const juce::String& so
     auto* o = entry.getDynamicObject();
     o->setProperty ("version", version);
     o->setProperty ("digest", digest);
-    if (songName.isNotEmpty())
-        o->setProperty ("name", songName);
+    if (song.name.isNotEmpty())
+        o->setProperty ("name", song.name);
+    if (song.path.isNotEmpty())
+        o->setProperty ("path", song.path);
     change (*o);
     const auto folder = songFolder (digest);
     return folder.createDirectory().wasOk() &&
            folder.getChildFile (entryFile).replaceWithText (juce::JSON::toString (entry) + "\n");
 }
 
-bool AnalysisLibrary::set (const juce::String& digest, const juce::String& songName, const juce::Identifier& property,
+bool AnalysisLibrary::set (const juce::String& digest, const Song& song, const juce::Identifier& property,
                            const juce::var& value)
 {
-    return update (digest, songName, [&] (juce::DynamicObject& o) { o.setProperty (property, value); });
+    return update (digest, song, [&] (juce::DynamicObject& o) { o.setProperty (property, value); });
 }
 
-bool AnalysisLibrary::setIn (const juce::String& digest, const juce::String& songName, const juce::Identifier& property,
+bool AnalysisLibrary::rememberFile (const juce::String& digest, const juce::File& song)
+{
+    return read (digest).isObject() && update (digest, song, [] (juce::DynamicObject&) {});
+}
+
+juce::File AnalysisLibrary::findSongFile (const juce::String& digest) const
+{
+    const auto path = read (digest)["path"].toString();
+    if (! juce::File::isAbsolutePath (path))
+        return {};
+    const juce::File file (path);
+    return file.existsAsFile() && keyOf (contentDigest (file)) == keyOf (digest) ? file : juce::File();
+}
+
+bool AnalysisLibrary::setIn (const juce::String& digest, const Song& song, const juce::Identifier& property,
                              const juce::String& name, const juce::var& value)
 {
-    return update (digest, songName,
+    return update (digest, song,
                    [&] (juce::DynamicObject& o)
                    {
                        auto inner = o.getProperty (property);
@@ -314,6 +330,7 @@ std::vector<AnalysisLibrary::Entry> AnalysisLibrary::list() const
         entry.name = json["name"].toString();
         if (entry.name.isEmpty())
             entry.name = entry.key;
+        entry.path = json["path"].toString();
         entry.bytes = sizeOf (folder);
         entry.stemBytes = sizeOf (folder.getChildFile ("stems"));
         entry.stemModels = stemModels (entry.key);

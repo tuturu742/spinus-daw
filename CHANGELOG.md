@@ -5,6 +5,15 @@ feature; [Known issues](docs/user/known-issues.md) lists what doesn't work yet.
 
 ## Unreleased
 
+- **Open a saved analysis without the song's file.** The Analyzer's **Saved analyses...** has a new button,
+  **Open in Analyzer** (also a double click, or the song's right-click menu): it brings the selected song's
+  tempo, key, stems and notes back into the Analyzer, so you no longer have to find the song's file and drop it
+  again. If the file is still where it was, Spinus uses it. If it was moved or deleted, the analysis opens from
+  what Spinus kept: you can use the tempo and key, add the stems to the project and turn them into notes, and
+  whatever needs the song itself (splitting it into other stems, for example) says so and carries on once you
+  drop the file. The **Stems** box follows the stems that were opened. Coding agents get the same with the new
+  `song_stems` tool, which lists a song's kept stems and copies them into the project.
+  See [Open a saved analysis](docs/user/analyzer.md#open-a-saved-analysis).
 - **LV2 plugins with a window of their own open it.** Some LV2 plugins draw their window as a separate window
   rather than inside the host's (an "external" window): the x42 meters, such as the Stereo Phase Scope, have
   only that kind. Spinus showed its sliders for them; now it opens the plugin's own window, titled like any

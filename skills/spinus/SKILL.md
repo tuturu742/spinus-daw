@@ -210,7 +210,11 @@ a reference (tempo, form, chords, groove, how busy each part is); don't copy its
 into folders of their own (each song's `folder`, empty for Unsorted): `list_analyzed_songs` with `folder` lists
 one folder's songs (with its folders'), and `analysis_folders` lists the folders with their counts and, when
 the user asks, makes, renames, deletes (songs kept, moved up) or fills one (`action`: `create`, `rename` with
-`to`, `delete`, `move` with `songs`). Never sort the user's songs unasked.
+`to`, `delete`, `move` with `songs`). Never sort the user's songs unasked. `song_stems` lists the stems Spinus
+kept of an analyzed song (each `separation` with its stems' names, the song's tempo and first downbeat), with no
+need for the song's file; with `copy` it writes one separation's stems into the saved project's audio folder and
+gives each stem's `file` for `clip.addAudio` (name the `separation` when there are several). Put a reference's
+stems into the song only when the user asks for them.
 
 **You can't hear a wrong instrument,** so Spinus looks for you. `check` (and `song_summary`'s `lookAt`, which
 works with AI off; `spinus --check` prints the same) says:

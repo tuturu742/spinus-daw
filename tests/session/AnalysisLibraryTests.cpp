@@ -1,6 +1,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "session/AnalysisLibrary.h"
+#include "session/SongPreparation.h"
 #include "ui/AnalysisLibraryView.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
@@ -287,4 +288,120 @@ TEST_CASE ("Saved analyses: a folder tree, moving songs, search across folders",
     CHECK (view.getShownFolder() == juce::String());
     CHECK (view.getTreeText() == juce::StringArray { "All songs (3)", "Unsorted (3)", "Synthwave (0)" });
     CHECK (library.list().size() == 3);
+}
+
+TEST_CASE ("Analysis library: remembers where a song's file is, and finds it while it is the same song",
+           "[session][library][open]")
+{
+    TempFolder t;
+    auto library = AnalysisLibrary::inAiFolder (t.root.getChildFile ("ai"));
+    const auto song = t.root.getChildFile ("music/Night Drive.wav");
+    makeStem (song, 110.0);
+    const auto songDigest = contentDigest (song);
+
+    // Nothing is made for a song the library does not have.
+    CHECK_FALSE (library.rememberFile (songDigest, song));
+    CHECK (library.list().empty());
+    CHECK (library.findSongFile (songDigest) == juce::File());
+
+    // Given as a file: its name and where it is, in an entry of the same version as before.
+    REQUIRE (library.set (songDigest, song, "key", juce::JSON::parse (R"({"name": "A minor"})")));
+    auto entry = library.read (songDigest);
+    CHECK (entry["name"].toString() == "Night Drive.wav");
+    CHECK (entry["path"].toString() == song.getFullPathName());
+    CHECK ((int)entry["version"] == 1);
+    CHECK (library.findSongFile (songDigest) == song);
+    CHECK (library.findSongFile (AnalysisLibrary::keyOf (songDigest)) == song); // by its key too
+    REQUIRE (library.list().size() == 1);
+    CHECK (library.list()[0].path == song.getFullPathName());
+
+    // Given by its name only (as before paths were kept), the path stays.
+    REQUIRE (library.setIn (songDigest, "Night Drive.wav", "notes", "htdemucs/bass", juce::JSON::parse ("[]")));
+    REQUIRE (library.setIn (songDigest, {}, "notes", "htdemucs/other", juce::JSON::parse ("[]")));
+    CHECK (library.findSongFile (songDigest) == song);
+
+    // Moved: found again once the library is told where it is now.
+    const auto moved = t.root.getChildFile ("elsewhere/Renamed.wav");
+    REQUIRE (moved.getParentDirectory().createDirectory().wasOk());
+    REQUIRE (song.moveFileTo (moved));
+    CHECK (library.findSongFile (songDigest) == juce::File());
+    REQUIRE (library.rememberFile (songDigest, moved));
+    CHECK (library.findSongFile (songDigest) == moved);
+    CHECK (library.read (songDigest)["name"].toString() == "Renamed.wav");
+    CHECK (library.read (songDigest)["key"]["name"].toString() == "A minor"); // what was found stays
+
+    // Another song at that path now: not this one's file.
+    moved.deleteFile();
+    makeStem (moved, 440.0);
+    CHECK (library.findSongFile (songDigest) == juce::File());
+
+    // An entry from before paths were kept is as valid, and has no file to find.
+    REQUIRE (library.set (other, "Old Song.flac", "key", juce::JSON::parse (R"({"name": "C major"})")));
+    CHECK (library.read (other).isObject());
+    CHECK_FALSE (library.read (other).hasProperty ("path"));
+    CHECK (library.findSongFile (other) == juce::File());
+}
+
+TEST_CASE ("Saved analyses: Open in Analyzer hands over one song, and says what cannot be opened",
+           "[session][library][open]")
+{
+    TempFolder t;
+    auto library = AnalysisLibrary::inAiFolder (t.root.getChildFile ("ai"));
+    REQUIRE (library.set (digest, "Night Drive.flac", "key", juce::JSON::parse (R"({"name": "A minor"})")));
+    REQUIRE (library.set (other, "Sunny Road.wav", "key", juce::JSON::parse (R"({"name": "C major"})")));
+    const juce::String stale = "aaaabbbbccccddddeeeeffff0000111122223333444455556666777788889999";
+    const auto old = library.getFolder().getChildFile (AnalysisLibrary::keyOf (stale));
+    REQUIRE (old.createDirectory().wasOk());
+    REQUIRE (old.getChildFile ("song.json").replaceWithText (R"({"version": 0, "name": "Old.wav"})"));
+
+    ui::AnalysisLibraryView view (library);
+    REQUIRE (view.getEntries().size() == 3);
+    const auto rowOf = [&view] (const juce::String& songDigest)
+    {
+        for (int i = 0; i < (int)view.getEntries().size(); ++i)
+            if (view.getEntries()[(size_t)i].key == AnalysisLibrary::keyOf (songDigest))
+                return i;
+        return -1;
+    };
+
+    // Opened from somewhere that cannot open songs: no button.
+    view.selectRow (rowOf (digest));
+    CHECK_FALSE (view.canOpenSelectedSong());
+    CHECK_FALSE (view.openSelectedSong());
+
+    juce::StringArray opened;
+    juce::String refusal;
+    view.setOnOpenSong (
+        [&] (const AnalysisLibrary::Entry& entry)
+        {
+            opened.add (entry.key);
+            return refusal.isEmpty() ? juce::Result::ok() : juce::Result::fail (refusal);
+        });
+
+    // Exactly one song selected.
+    CHECK (view.canOpenSelectedSong());
+    view.selectSongs ({ AnalysisLibrary::keyOf (digest), AnalysisLibrary::keyOf (other) });
+    CHECK_FALSE (view.canOpenSelectedSong());
+    CHECK_FALSE (view.openSelectedSong());
+    view.selectSongs ({});
+    CHECK_FALSE (view.canOpenSelectedSong());
+    CHECK (opened.isEmpty());
+
+    view.selectRow (rowOf (other));
+    REQUIRE (view.openSelectedSong());
+    CHECK (opened == juce::StringArray { AnalysisLibrary::keyOf (other) });
+    CHECK (view.getMessage() == "Opened Sunny Road.wav in the Analyzer.");
+
+    // What the Analyzer answers when it cannot (busy, nothing kept) is said here.
+    refusal = "The Analyzer is busy with another song.";
+    CHECK_FALSE (view.openSong (rowOf (digest)));
+    CHECK (opened.size() == 2);
+    CHECK (view.getMessage() == refusal);
+
+    // A song made by another version of Spinus is not handed over.
+    refusal.clear();
+    CHECK_FALSE (view.openSong (rowOf (stale)));
+    CHECK (opened.size() == 2);
+    CHECK (view.getMessage().contains ("another version of Spinus"));
+    CHECK_FALSE (view.openSong (99));
 }

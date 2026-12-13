@@ -2439,6 +2439,116 @@ TEST_CASE ("Agents find sounds in the sound index and read an audio file's lengt
     CHECK ((bool)f.call (id, "audio_file_info", object ({ { "file", "audio/missing.wav" } }))["isError"]);
 }
 
+TEST_CASE ("song_stems lists an analyzed song's kept stems and copies them into the project, without the song's file",
+           "[ai][agents][analysis]")
+{
+    Fixture f (false); // works with AI off
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    auto library = AnalysisLibrary::inAiFolder (f.folder.root.getChildFile ("ai"));
+    const juce::String digest = "0123456789abcdef0123456789abcdef";
+    REQUIRE (library.set (digest, "Reference Song.flac", "rhythm",
+                          object ({ { "tempo", 120.0 }, { "firstDownbeat", 0.1 }, { "beatsPerBar", 4 } })));
+    const auto tone = [&f] (const juce::String& name)
+    {
+        const auto file = f.folder.root.getChildFile ("made").getChildFile (name + ".wav");
+        file.getParentDirectory().createDirectory();
+        file.deleteFile();
+        std::vector<float> samples (44100, 0.0f);
+        for (size_t i = 0; i < samples.size(); ++i)
+            samples[i] = 0.2f * std::sin ((float)i * 0.05f);
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::FileOutputStream> (file);
+        auto writer = juce::WavAudioFormat().createWriterFor (
+            stream,
+            juce::AudioFormatWriterOptions().withSampleRate (44100.0).withNumChannels (1).withBitsPerSample (16));
+        const float* channels[] = { samples.data() };
+        writer->writeFromFloatArrays (channels, 1, (int)samples.size());
+        return file;
+    };
+    const auto never = [] { return false; };
+
+    // Nothing kept of it (never split, or its stems deleted): said, and nothing to copy.
+    auto result = f.call (id, "song_stems", object ({ { "song", "reference" } }));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    CHECK (juce::JSON::parse (said (result))["separations"].size() == 0);
+    result = f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true } }));
+    CHECK ((bool)result["isError"]);
+    CHECK (said (result).contains ("No stems are kept"));
+    CHECK ((bool)f.call (id, "song_stems", object ({ { "song", "Another" } }))["isError"]);
+
+    // Its stems, by separation, with the beat to line them up; names only, no paths.
+    REQUIRE (library.keepStems (digest, "htdemucs", { { "bass", tone ("bass") }, { "drums", tone ("drums") } }, never)
+                 .wasOk());
+    result = f.call (id, "song_stems", object ({ { "song", "reference" } }));
+    INFO (said (result));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    auto kept = juce::JSON::parse (said (result));
+    CHECK (kept["name"] == "Reference Song.flac");
+    CHECK ((double)kept["firstDownbeat"] == Catch::Approx (0.1));
+    REQUIRE (kept["separations"].size() == 1);
+    CHECK (kept["separations"][0]["separation"] == "htdemucs");
+    CHECK (kept["separations"][0]["stems"].size() == 2);
+    CHECK_FALSE (said (result).contains (f.folder.root.getFullPathName()));
+
+    // Copying needs a saved project.
+    f.openFolder = juce::File();
+    result = f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true } }));
+    CHECK ((bool)result["isError"]);
+    CHECK (said (result).contains ("isn't saved"));
+    f.openFolder = f.folder.root.getChildFile ("Song");
+    f.openFolder.createDirectory();
+
+    // Copied into the project's audio folder as WAV; each file goes onto a track as it is given.
+    result = f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true } }));
+    INFO (said (result));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    const auto copied = juce::JSON::parse (said (result));
+    CHECK (copied["separation"] == "htdemucs");
+    REQUIRE (copied["stems"].size() == 2);
+    CHECK (copied["stems"][0]["stem"] == "bass");
+    CHECK (copied["stems"][0]["file"] == "bass.wav");
+    CHECK (f.openFolder.getChildFile ("audio/bass.wav").existsAsFile());
+    CHECK (f.openFolder.getChildFile ("audio/drums.wav").existsAsFile());
+    CHECK (f.session.getHistory().getUndoDescriptions().isEmpty()); // copying is no change to the song
+    const auto placed = f.call (id, "run_commands",
+                                stepsOf ({ command ("lane.add", object ({ { "name", "Bass stem" } }), "lane"),
+                                           command ("clip.addAudio", object ({ { "lane", "$lane.lane" },
+                                                                               { "file", copied["stems"][0]["file"] },
+                                                                               { "start", 0 },
+                                                                               { "offset", 192 },
+                                                                               { "length", 1920 } })) }));
+    INFO (said (placed));
+    REQUIRE_FALSE ((bool)placed["isError"]);
+    CHECK (f.session.getProject().playlist.clips.size() == 1);
+
+    // Again: the same files, not copies of them.
+    result = f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true } }));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    CHECK (juce::JSON::parse (said (result))["stems"][0]["file"] == "bass.wav");
+
+    // Split in two ways: the one to copy is named, as listed or by how many stems it has.
+    REQUIRE (library
+                 .keepStems (digest, "htdemucs_6s",
+                             { { "bass", tone ("bass") }, { "guitar", tone ("guitar") }, { "piano", tone ("piano") } },
+                             never)
+                 .wasOk());
+    result = f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true } }));
+    CHECK ((bool)result["isError"]);
+    CHECK (said (result).contains ("more than one way"));
+    CHECK (said (result).contains ("htdemucs_6s (3 stems)"));
+    result = f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true }, { "separation", "3" } }));
+    INFO (said (result));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    CHECK (juce::JSON::parse (said (result))["separation"] == "htdemucs_6s");
+    CHECK (f.openFolder.getChildFile ("audio/guitar.wav").existsAsFile());
+    result =
+        f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true }, { "separation", "HTDEMUCS" } }));
+    REQUIRE_FALSE ((bool)result["isError"]);
+    CHECK (juce::JSON::parse (said (result))["separation"] == "htdemucs");
+    result = f.call (id, "song_stems", object ({ { "song", "reference" }, { "copy", true }, { "separation", "9" } }));
+    CHECK ((bool)result["isError"]);
+}
+
 TEST_CASE ("analyze_song takes a song in the project or the sample folders, and analysis_progress tells how it goes",
            "[ai][agents][analysis]")
 {

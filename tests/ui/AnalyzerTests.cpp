@@ -1297,3 +1297,219 @@ TEST_CASE ("spinus --analyze: songs analyzed without a window, said as JSON line
     CHECK (ai::analyzeSongs (a.service, { song }, false, say) == 0);
     CHECK ((bool)lines[lines.size() - 2]["analyzedBefore"]);
 }
+
+namespace
+{
+/** A song in the library as the Analyzer keeps it, without the AI service: tempo, key, and stems as FLAC (6, and
+    4 as well when asked). `withPath`: the library knows where its file is, as it does since Open in Analyzer;
+    otherwise only its name, as in an entry kept before. */
+juce::String saveSong (AnalysisLibrary library, const juce::File& song, bool withPath, bool alsoFourStems = false)
+{
+    const auto digest = contentDigest (song);
+    const auto as = withPath ? AnalysisLibrary::Song (song) : AnalysisLibrary::Song (song.getFileName());
+    REQUIRE (library.set (digest, as, "rhythm",
+                          juce::JSON::parse (R"({"tempo": 120.0, "firstDownbeat": 0.1, "beatsPerBar": 4, "mended": 0,
+                                                 "beats": [0.1, 0.6, 1.1, 1.6, 2.1, 2.6, 3.1, 3.6, 4.1, 4.6, 5.1, 5.6],
+                                                 "downbeats": [0.1, 2.1, 4.1]})")));
+    REQUIRE (
+        library.set (digest, as, "key",
+                     juce::JSON::parse (R"({"tonic": 9, "scale": "minor", "name": "A minor", "confidence": 0.9})")));
+    const auto made = song.getSiblingFile ("made-stems-" + digest.substring (0, 8));
+    std::map<juce::String, juce::File> stems;
+    for (const auto* name : { "bass", "drums", "guitar", "other", "piano", "vocals" })
+        stems[name] = makeStem (made.getChildFile (juce::String (name) + ".wav"),
+                                juce::String (name) == "drums" ? 0.0 : 110.0, juce::String (name) == "drums");
+    const auto never = [] { return false; };
+    REQUIRE (library.keepStems (digest, "htdemucs_6s", stems, never).wasOk());
+    if (alsoFourStems)
+    {
+        stems.erase ("guitar");
+        stems.erase ("piano");
+        REQUIRE (library.keepStems (digest, "htdemucs", stems, never).wasOk());
+    }
+    made.deleteRecursively();
+    return digest;
+}
+} // namespace
+
+TEST_CASE ("Analyzer: a saved analysis opens with the song's file where it was, as dropping it and continuing",
+           "[ui][analyzer][open]")
+{
+    TempFolder t;
+    EngineHost host { { .openAudioDevice = false } };
+    Session session (host.getEngine(), makeDevices (host.getEngine()));
+    ai::AiService service (t.root, t.root.getChildFile ("models")); // AI off: nothing here needs it
+    Analyzer analyzer (session, &service);
+    analyzer.setMeasuresStyle (false);
+    analyzer.setSize (660, 560);
+    const auto library = analyzer.getLibrary();
+    const auto song = makeSong (t.root, "Saved Song");
+    const auto digest = saveSong (library, song, true);
+    const auto key = AnalysisLibrary::keyOf (digest);
+    CHECK (analyzer.getStemChoice() == 4); // the Stems box, before
+
+    // Busy with another song: as a song dropped then, it is not taken.
+    const auto another = makeStem (t.root.getChildFile ("Another Song.wav"), 330.0, true);
+    REQUIRE (analyzer.analyze (another));
+    const auto busy = analyzer.openSaved (key);
+    CHECK (busy.failed());
+    CHECK (busy.getErrorMessage().contains ("busy with another song"));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    CHECK (analyzer.getSong() == another);
+
+    // Open in Analyzer: no question, the analysis as kept, the Stems box saying which stems these are.
+    REQUIRE (analyzer.openSaved (key).wasOk());
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    INFO (analyzer.getStatusText());
+    CHECK (analyzer.getStatusText().startsWith ("Continued from the earlier analysis. Choose"));
+    CHECK_FALSE (analyzer.hasEarlierAnalysis());
+    CHECK_FALSE (analyzer.isWithoutSongFile());
+    CHECK (analyzer.getSong() == song);
+    CHECK (analyzer.getPreparedFile().existsAsFile());
+    CHECK (analyzer.getTempoText() == "120.0 BPM, 4 beats per bar");
+    CHECK (analyzer.getKeyText().startsWith ("A minor"));
+    REQUIRE (analyzer.getStems().size() == 6);
+    CHECK (analyzer.getStems().at ("bass").existsAsFile());
+    CHECK (analyzer.getStemChoice() == 6);
+
+    // A song dropped afterwards is asked about as always.
+    REQUIRE (analyzer.analyze (song));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    CHECK (analyzer.hasEarlierAnalysis());
+    CHECK (analyzer.getStems().empty());
+}
+
+TEST_CASE ("Analyzer: a saved analysis opens without the song's file, and says what needs the file",
+           "[ui][analyzer][open]")
+{
+    TempFolder t;
+    EngineHost host { { .openAudioDevice = false } };
+    Session session (host.getEngine(), makeDevices (host.getEngine()));
+    ai::AiService service (t.root, t.root.getChildFile ("models"));
+    Analyzer analyzer (session, &service);
+    analyzer.setMeasuresStyle (false);
+    analyzer.setSize (660, 560);
+    auto library = analyzer.getLibrary();
+    const auto song = makeSong (t.root, "Gone Song");
+    const auto digest = saveSong (library, song, true, true);
+    const auto key = AnalysisLibrary::keyOf (digest);
+    const auto elsewhere = t.root.getChildFile ("moved/Gone Song.wav");
+    REQUIRE (elsewhere.getParentDirectory().createDirectory().wasOk());
+    REQUIRE (song.moveFileTo (elsewhere)); // no longer where the library saw it
+
+    analyzer.setStemChoice (6);
+    REQUIRE (analyzer.openSaved (key).wasOk());
+    CHECK (analyzer.isWithoutSongFile());
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    INFO (analyzer.getStatusText());
+    CHECK (analyzer.getStatusText().startsWith ("Opened from Saved analyses, without the song's file."));
+    CHECK (analyzer.getStatusText().contains ("drop the song's file here"));
+    CHECK (analyzer.getStep() == Analyzer::Step::done);
+    CHECK (analyzer.getSongText().startsWith ("Gone Song.wav"));
+    CHECK (analyzer.getSongName() == "Gone Song.wav");
+    CHECK (analyzer.getSong() == juce::File());
+    CHECK (analyzer.getTempoText() == "120.0 BPM, 4 beats per bar");
+    CHECK (analyzer.getKeyText().startsWith ("A minor"));
+    CHECK (analyzer.getStemChoice() == 6); // the stems the Stems box named
+    REQUIRE (analyzer.getStems().size() == 6);
+    for (const auto& [name, file] : analyzer.getStems())
+        CHECK (file.existsAsFile());
+    CHECK (analyzer.getChosenUses().size() == 6); // a row each, to choose from
+
+    // Usable as after continuing: the tempo for the song, stems onto tracks, one undo step each.
+    session.getHistory().reset (model::Project());
+    CHECK (analyzer.useKey());
+    const auto steps = session.getHistory().getUndoDescriptions().size();
+    REQUIRE (analyzer.addStemsAsAudio ({ "bass", "drums" }));
+    CHECK (session.getProject().playlist.lanes.size() == 2);
+    CHECK (session.getProject().playlist.lanes[0].name.endsWith (" (Gone Song)"));
+    CHECK (session.getHistory().getUndoDescriptions().size() == steps + 1);
+
+    // Another separation kept in the library needs no file either.
+    REQUIRE (analyzer.separate (4));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    CHECK (analyzer.getStems().size() == 4);
+    CHECK (analyzer.getStemChoice() == 4);
+    CHECK (analyzer.isWithoutSongFile());
+
+    // One that is not kept needs the song itself: said, and the stems stay.
+    CHECK_FALSE (analyzer.separate (Analyzer::manyInstruments));
+    CHECK (analyzer.getStatusText().contains ("needs the song's file"));
+    CHECK (analyzer.getStatusText().contains ("many instruments"));
+    CHECK_FALSE (analyzer.isBusy());
+    CHECK (analyzer.getStems().size() == 4);
+
+    // The file given after all (dropped or chosen): on with that song, without asking, and found next time.
+    analyzer.setStemChoice (6);
+    REQUIRE (analyzer.analyze (elsewhere));
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    INFO (analyzer.getStatusText());
+    CHECK_FALSE (analyzer.isWithoutSongFile());
+    CHECK_FALSE (analyzer.hasEarlierAnalysis());
+    CHECK (analyzer.getStatusText().startsWith ("Continued from the earlier analysis"));
+    CHECK (analyzer.getStems().size() == 6);
+    CHECK (analyzer.getPreparedFile().existsAsFile());
+    CHECK (library.findSongFile (digest) == elsewhere);
+}
+
+TEST_CASE ("Analyzer: a saved analysis from before paths were kept, one with nothing left, one of another version",
+           "[ui][analyzer][open]")
+{
+    TempFolder t;
+    EngineHost host { { .openAudioDevice = false } };
+    Session session (host.getEngine(), makeDevices (host.getEngine()));
+    ai::AiService service (t.root, t.root.getChildFile ("models"));
+    Analyzer analyzer (session, &service);
+    analyzer.setMeasuresStyle (false);
+    analyzer.setSize (660, 560);
+    auto library = analyzer.getLibrary();
+
+    // Kept before paths were: opened from the library alone, though the file is still there. The Stems box
+    // named 4 stems; 6 are what it has.
+    const auto song = makeSong (t.root, "Old Song");
+    const auto digest = saveSong (library, song, false);
+    const auto key = AnalysisLibrary::keyOf (digest);
+    REQUIRE (analyzer.openSaved (key).wasOk());
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    CHECK (analyzer.isWithoutSongFile());
+    CHECK (analyzer.getStems().size() == 6);
+    CHECK (analyzer.getStemChoice() == 6);
+
+    // Its stems deleted, and no file to find: nothing to open, said; the Analyzer stays as it is.
+    REQUIRE (library.removeStems (key));
+    const auto nothing = analyzer.openSaved (key);
+    REQUIRE (nothing.failed());
+    CHECK (nothing.getErrorMessage().contains ("its stems were deleted"));
+    CHECK (nothing.getErrorMessage().contains ("does not know where its file is"));
+    CHECK (analyzer.getStems().size() == 6);
+    // The same once the library knew the file, and it is gone: said with where it was.
+    REQUIRE (library.rememberFile (digest, song));
+    REQUIRE (song.deleteFile());
+    const auto gone = analyzer.openSaved (key);
+    REQUIRE (gone.failed());
+    CHECK (gone.getErrorMessage().contains (song.getFullPathName()));
+
+    // Stems deleted but the file where it was: opened with the file, the stems to be split again.
+    const auto second = makeStem (t.root.getChildFile ("Second Song.wav"), 330.0, true); // another song
+    const auto secondDigest = saveSong (library, second, true);
+    REQUIRE (library.removeStems (AnalysisLibrary::keyOf (secondDigest)));
+    REQUIRE (analyzer.openSaved (AnalysisLibrary::keyOf (secondDigest)).wasOk());
+    REQUIRE (waitFor ([&] { return ! analyzer.isBusy(); }, 60000));
+    CHECK_FALSE (analyzer.isWithoutSongFile());
+    CHECK (analyzer.getStatusText().startsWith ("Continued from the earlier analysis. Split it into stems"));
+    CHECK (analyzer.getTempoText() == "120.0 BPM, 4 beats per bar");
+    CHECK (analyzer.getStems().empty());
+
+    // Made by another version of Spinus: not opened, said.
+    const juce::String stale = "aaaabbbbccccddddeeee";
+    REQUIRE (library.getFolder().getChildFile (stale).createDirectory().wasOk());
+    REQUIRE (library.getFolder()
+                 .getChildFile (stale)
+                 .getChildFile ("song.json")
+                 .replaceWithText (R"({"version": 0, "name": "Stale.wav"})"));
+    const auto other = analyzer.openSaved (stale);
+    REQUIRE (other.failed());
+    CHECK (other.getErrorMessage().contains ("another version of Spinus"));
+    CHECK (analyzer.openSaved ("0000000000000000ffff").failed()); // no such song
+    CHECK (analyzer.getSong() == second);
+}

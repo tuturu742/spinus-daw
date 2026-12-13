@@ -363,7 +363,14 @@ bool Analyzer::analyze (const juce::File& file)
         status.setText ("Spinus cannot find " + file.getFullPathName() + ".", juce::dontSendNotification);
         return false;
     }
+    // Named by the song's contents, so a song analyzed before is not decoded again.
+    const auto digest = contentDigest (file);
+    // The file of the song opened from the library alone (dropped or chosen as it asked): on with that song.
+    const bool sameSong = withoutSong && AnalysisLibrary::keyOf (digest) == AnalysisLibrary::keyOf (songDigest);
+    continueWhenPrepared = sameSong;
+    withoutSong = false;
     song = file;
+    songName = file.getFileName();
     resume = afterEngine = nullptr;
     clapWanted = false;
     countChecked = false;
@@ -378,11 +385,11 @@ bool Analyzer::analyze (const juce::File& file)
     stemsText.setText ({}, juce::dontSendNotification);
     songText.setText (file.getFileName(), juce::dontSendNotification);
 
-    // Named by the song's contents, so a song analyzed before is not decoded again.
-    songDigest = contentDigest (file);
+    songDigest = digest;
     prepared = preparedSongFile (getCacheFolder(), file, songDigest);
     stemsModel.clear();
     choosing = false;
+    getLibrary().rememberFile (songDigest, file); // where it is now, for Open in Analyzer
     earlier = getLibrary().read (songDigest);
     if (! earlier["rhythm"].isObject() && ! earlier["key"].isObject() && getLibrary().stemModels (songDigest).isEmpty())
         earlier = juce::var();
@@ -398,8 +405,17 @@ void Analyzer::handleAsyncUpdate()
         return;
     const auto result = decoder->result;
     decoder = nullptr;
+    const bool thenContinue = std::exchange (continueWhenPrepared, false);
     if (result.failed())
         return fail (result.getErrorMessage());
+    if (earlier.isObject() && thenContinue)
+    {
+        // Opened from Saved analyses: the user asked for that analysis already.
+        choosing = true;
+        setStep (Step::idle);
+        continueFromEarlier();
+        return;
+    }
     if (earlier.isObject())
     {
         // Analyzed before: continue from it, or anew.
@@ -423,7 +439,103 @@ AnalysisLibrary Analyzer::getLibrary() const
     return AnalysisLibrary::inAiFolder (service != nullptr ? service->getFolder() : juce::File());
 }
 
-void Analyzer::showLibrary() { AnalysisLibraryView::show (getLibrary(), this, SoundIndex::getDefaultFolder()); }
+void Analyzer::showLibrary()
+{
+    AnalysisLibraryView::show (
+        getLibrary(), this, SoundIndex::getDefaultFolder(), {},
+        [safe = juce::Component::SafePointer<Analyzer> (this)] (const AnalysisLibrary::Entry& entry)
+        { return safe != nullptr ? safe->openSaved (entry.key) : juce::Result::fail ("The Analyzer is closed."); });
+}
+
+juce::String Analyzer::songTitle() const
+{
+    return songName.containsChar ('.') ? songName.upToLastOccurrenceOf (".", false, false) : songName;
+}
+
+juce::Result Analyzer::openSaved (const juce::String& songKey)
+{
+    if (isBusy())
+        return juce::Result::fail ("The Analyzer is busy with another song: wait for it, or click Cancel there first.");
+    const auto library = getLibrary();
+    const auto entry = library.read (songKey);
+    if (! entry.isObject())
+    {
+        for (const auto& listed : library.list())
+            if (listed.key == AnalysisLibrary::keyOf (songKey) && ! listed.current)
+                return juce::Result::fail (listed.name + " was analyzed by another version of Spinus, so it cannot "
+                                                         "be opened: drop the song into the Analyzer to analyze it "
+                                                         "again.");
+        return juce::Result::fail ("This song's analysis is no longer kept.");
+    }
+    // Its full digest; a key alone names the same entry.
+    const auto digest = entry["digest"].toString().isNotEmpty() ? entry["digest"].toString() : songKey;
+    const auto name = entry["name"].toString().isNotEmpty() ? entry["name"].toString() : songKey;
+
+    // The song's own file, still where it was: as dropping it and continuing.
+    if (const auto file = library.findSongFile (digest); file != juce::File())
+    {
+        if (! analyze (file))
+            return juce::Result::fail ("Spinus cannot open " + file.getFullPathName() + ".");
+        continueWhenPrepared = true; // looked at once the song is prepared (handleAsyncUpdate)
+        return juce::Result::ok();
+    }
+
+    // From the library alone: its kept stems, and what was measured.
+    const auto models = library.stemModels (digest);
+    if (models.isEmpty())
+    {
+        const auto path = entry["path"].toString();
+        return juce::Result::fail ("There is nothing of " + name + " to open: its stems were deleted, and " +
+                                   (path.isNotEmpty() ? "its file is no longer at " + path
+                                                      : juce::String ("Spinus does not know where its "
+                                                                      "file is")) +
+                                   ". Drop the song into the Analyzer: what was measured of it is kept.");
+    }
+    song = juce::File();
+    songName = name;
+    songDigest = digest;
+    prepared = juce::File();
+    withoutSong = true;
+    continueWhenPrepared = false;
+    resume = afterEngine = nullptr;
+    engineWatch.stopTimer();
+    clapWanted = false;
+    countChecked = false;
+    timing = Timing::unchosen;
+    rhythm.reset();
+    key.reset();
+    beatTimes.clear();
+    stems.clear();
+    stemsModel.clear();
+    transcribed.clear();
+    updateNoteChoices();
+    tempoText.setText ({}, juce::dontSendNotification);
+    keyText.setText ({}, juce::dontSendNotification);
+    stemsText.setText ({}, juce::dontSendNotification);
+    needsText.setText ({}, juce::dontSendNotification);
+    songText.setText (name + " (from Saved analyses, without its file)", juce::dontSendNotification);
+    earlier = entry;
+    choosing = true;
+    setStep (Step::idle);
+    continueFromEarlier();
+    return juce::Result::ok();
+}
+
+void Analyzer::finishWithoutSong()
+{
+    juce::StringArray missing;
+    if (! rhythm)
+        missing.add ("tempo");
+    if (! key)
+        missing.add ("key");
+    setStep (Step::done,
+             "Opened from Saved analyses, without the song's file. Choose what to do with each stem below, then click "
+             "Add to the project. " +
+                 (missing.isEmpty() ? juce::String()
+                                    : "Its " + missing.joinIntoString (" and ") +
+                                          (missing.size() > 1 ? " were" : " was") + " not found before. ") +
+                 "To split it another way or measure more of it, drop the song's file here or click Choose a song.");
+}
 
 bool Analyzer::hasEarlierAnalysis() const { return choosing && earlier.isObject(); }
 
@@ -433,9 +545,10 @@ bool Analyzer::continueFromEarlier()
         return false;
     choosing = false;
     // Beats kept from before they were mended where the beat finder lost the beat (no "mended" from
-    // ai.v1.analyze.tempo) are found again: quick, since the AI service keeps the beat finder's own.
+    // ai.v1.analyze.tempo) are found again: quick, since the AI service keeps the beat finder's own. Without the
+    // song's file they cannot be: the beats as kept.
     const auto* kept = earlier["rhythm"].getDynamicObject();
-    const bool current = kept != nullptr && kept->hasProperty ("mended");
+    const bool current = kept != nullptr && (kept->hasProperty ("mended") || withoutSong);
     if (current)
         applyTempo (earlier["rhythm"]);
     if (earlier["key"].isObject())
@@ -443,6 +556,8 @@ bool Analyzer::continueFromEarlier()
     // What is still missing is found as usual (it needs the AI service).
     auto rest = [this, current]
     {
+        if (withoutSong) // nothing more can be found without the song itself
+            return finishWithoutSong();
         if (! rhythm && beatTimes.empty() && ! current)
             return checkReady ([this] { findTempo(); });
         if (! key)
@@ -474,7 +589,7 @@ bool Analyzer::analyzeAnew()
         return false;
     choosing = false;
     // The notes found before belong to the stems found before: found again with the new ones.
-    getLibrary().update (songDigest, song.getFileName(),
+    getLibrary().update (songDigest, song,
                          [] (juce::DynamicObject& o)
                          {
                              o.removeProperty ("notes");
@@ -524,7 +639,8 @@ void Analyzer::measureStyle (const juce::String& doneText)
 {
     const auto library = getLibrary();
     const bool measured = (int)library.read (songDigest)["features"]["version"] == ai::SongAnalyzer::featuresVersion;
-    if (! measuresStyle() || ! library.isAvailable() || songDigest.isEmpty() || measured)
+    // The style is measured on the song itself: not without its file.
+    if (! measuresStyle() || ! library.isAvailable() || songDigest.isEmpty() || measured || withoutSong)
         return setStep (Step::done, doneText);
     setStep (Step::measuring, "Measuring its style...");
     // What could not be measured is said, and the stems are there all the same.
@@ -884,7 +1000,7 @@ void Analyzer::findTempo()
             "Finding the beat",
             [this] (const juce::var& result)
             {
-                getLibrary().set (songDigest, song.getFileName(), "rhythm", result);
+                getLibrary().set (songDigest, song, "rhythm", result);
                 applyTempo (result);
                 findKey();
             });
@@ -933,8 +1049,7 @@ void Analyzer::setTiming (Timing chosen)
                                                              : 0,
                                 juce::dontSendNotification);
     if (chosen != Timing::unchosen && getLibrary().isAvailable() && songDigest.isNotEmpty())
-        getLibrary().set (songDigest, song.getFileName(), "timing",
-                          chosen == Timing::followBand ? "follow the band" : "steady");
+        getLibrary().set (songDigest, song, "timing", chosen == Timing::followBand ? "follow the band" : "steady");
 }
 
 bool Analyzer::addTempoSteps (Steps& steps, bool& changed) const
@@ -1015,7 +1130,7 @@ void Analyzer::findKey()
     runJob ("ai.v1.analyze.key", object ({ { "file", prepared.getFullPathName() } }), "Finding the key",
             [this] (const juce::var& result)
             {
-                getLibrary().set (songDigest, song.getFileName(), "key", result);
+                getLibrary().set (songDigest, song, "key", result);
                 applyKey (result);
                 setStep (Step::done, "Done. Split it into stems to hear and learn its parts.");
             });
@@ -1048,10 +1163,25 @@ juce::String Analyzer::stemDisplayName (const juce::String& stem)
 
 bool Analyzer::separate (int count)
 {
-    if (isBusy() || ! prepared.existsAsFile() || service == nullptr)
+    if (isBusy() || (! prepared.existsAsFile() && ! withoutSong) || service == nullptr)
         return false;
     const auto model = separationModel (count);
     stemCount.setSelectedId (count, juce::dontSendNotification); // what the window then says it needs
+    if (withoutSong)
+    {
+        // Opened from the library alone: another separation kept there is used as it is; a new one needs the song.
+        if (! getLibrary().findStems (songDigest, model).empty())
+        {
+            useKeptStems (model, [this] { finishWithoutSong(); });
+            return true;
+        }
+        const auto what =
+            count == manyInstruments ? juce::String ("many instruments") : juce::String (count) + " stems";
+        setStep (step, "Splitting " + songName + " into " + what +
+                           " needs the song's file, which Spinus could not find: drop it here or click Choose a "
+                           "song, then Separate. The stems kept before stay as they are.");
+        return false;
+    }
     resume = [this] { separate (stemCount.getSelectedId()); };
     // Separated with this model before (here, or for an agent): those stems, kept in the library.
     if (earlier.isObject() && ! getLibrary().findStems (songDigest, model).empty())
@@ -1694,7 +1824,7 @@ void Analyzer::checkCount (const std::function<void()>& then)
         {
             if ((bool)result["slower"] && result["rhythm"].isObject())
             {
-                getLibrary().set (songDigest, song.getFileName(), "rhythm", result["rhythm"]);
+                getLibrary().set (songDigest, song, "rhythm", result["rhythm"]);
                 applyTempo (result["rhythm"]);
                 tempoText.setText (tempoText.getText() + " (half the beat found: the snare falls once a bar)",
                                    juce::dontSendNotification);
@@ -1887,9 +2017,9 @@ void Analyzer::transcribeNext()
                 if (! ownSounds && stemsModel.isNotEmpty())
                 {
                     if (name == "drums" && result["hits"].isArray())
-                        getLibrary().setIn (songDigest, song.getFileName(), "drums", stemsModel, result["hits"]);
+                        getLibrary().setIn (songDigest, song, "drums", stemsModel, result["hits"]);
                     else if (name != "drums" && result["seconds"].isArray())
-                        getLibrary().setIn (songDigest, song.getFileName(), "notes", notesKey, result["seconds"]);
+                        getLibrary().setIn (songDigest, song, "notes", notesKey, result["seconds"]);
                 }
                 if (auto* list = result["samples"].getArray())
                 {
@@ -1897,7 +2027,7 @@ void Analyzer::transcribeNext()
                     for (auto& p : *list)
                         cut.push_back (
                             { (int)(p.hasProperty ("pad") ? p["pad"] : p["key"]), (double)p["start"], (double)p["end"],
-                              song.getFileNameWithoutExtension() + " - " +
+                              songTitle() + " - " +
                                   (p.hasProperty ("kind") ? p["kind"].toString().replace ("_", " ")
                                                           : "phrase " + juce::String ((int)cut.size() + 1)) });
                 }
@@ -2375,7 +2505,7 @@ void Analyzer::updatePresetChoices()
 
 bool Analyzer::addNotesToProject()
 {
-    const auto title = song.getFileNameWithoutExtension();
+    const auto title = songTitle();
     const auto barLength = session.getProject().settings.timeSignature.barTicks();
     model::Ticks end = barLength;
     for (auto& [name, notes] : transcribed)
@@ -2697,7 +2827,7 @@ bool Analyzer::useTempo()
 {
     if (! rhythm)
         return false;
-    Steps steps (session.getProject(), "Use the tempo of " + song.getFileNameWithoutExtension());
+    Steps steps (session.getProject(), "Use the tempo of " + songTitle());
     bool changed = false;
     if (! addTempoSteps (steps, changed))
         return false;
@@ -2730,7 +2860,7 @@ bool Analyzer::addStemsAsAudio (const juce::StringArray& names)
 {
     if (names.isEmpty() || isBusy())
         return false;
-    Steps steps (session.getProject(), "Add the stems of " + song.getFileNameWithoutExtension());
+    Steps steps (session.getProject(), "Add the stems of " + songTitle());
     int added = 0;
     if (! addAudioSteps (steps, names, added))
     {
@@ -2751,7 +2881,7 @@ bool Analyzer::addAudioSteps (Steps& steps, const juce::StringArray& names, int&
 {
     // Each on a track of its own, the song's first downbeat on bar 1, at the project's tempo (and through its
     // tempo changes) once the steps so far are done.
-    const auto title = song.getFileNameWithoutExtension();
+    const auto title = songTitle();
     const model::TempoMap tempoMap (steps.project().settings);
     const auto first = rhythm ? rhythm->firstDownbeat : 0.0;
     const auto offset =
@@ -2813,10 +2943,11 @@ void Analyzer::updateButtons()
     useKeyButton.setEnabled (key.has_value() && ! isBusy());
     // Separating needs the model files the Stems box names (and those for the song itself).
     const auto separating = juce::StringArray { beatModel, "basic_pitch", separationModel (stemCount.getSelectedId()) };
-    separateButton.setEnabled (prepared.existsAsFile() && ! isBusy() &&
-                               std::none_of (missingModels.begin(), missingModels.end(),
-                                             [&separating] (const juce::String& m)
-                                             { return separating.contains (m); }));
+    // Without the song's file (openSaved) it stays on: it uses another kept separation, or says the file is needed.
+    separateButton.setEnabled (! isBusy() && (withoutSong || (prepared.existsAsFile() &&
+                                                              std::none_of (missingModels.begin(), missingModels.end(),
+                                                                            [&separating] (const juce::String& m)
+                                                                            { return separating.contains (m); }))));
     const auto uses = getChosenUses();
     addButton.setVisible (! rows.empty());
     addButton.setEnabled (
