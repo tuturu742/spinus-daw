@@ -2,7 +2,7 @@
 # For a release instead, see release/PKGBUILD.
 #
 # What is built: Spinus, its plugin scanner and plugin host, the AI service (run by the system's Python),
-# and Spinus's own Sampler, Drum Machine and 3x Osc (also as VST3/LV2 plugins for other programs).
+# and Spinus's own instruments and effects (also as VST3/LV2 plugins for other programs).
 #
 # The free open-source plugins Spinus works with (Surge XT, LSP Plugins, Dragonfly Reverb, Odin 2,
 # OB-Xf, PeakEater, Six Sines, TIME-12, GATE-12) are not part of this package: Spinus offers to download them from their projects
@@ -59,7 +59,7 @@ pkgver() {
 
 prepare() {
   cd "${_name}"
-  git submodule update --init --recursive --depth 1 -- external/JUCE external/tracktion_engine external/clap external/fst
+  git submodule update --init --depth 1 -- external/JUCE external/tracktion_engine external/clap external/fst
 }
 
 build() {

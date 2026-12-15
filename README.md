@@ -71,8 +71,8 @@ On Windows 10 or 11 (64-bit), run `Spinus-0.1.0-Setup.exe` from the releases pag
 
 ```sh
 sudo pacman -S --needed base-devel git cmake ninja alsa-lib jack2 freetype2 fontconfig \
-    libx11 libxrandr libxinerama libxcursor libxext libxi libxrender mesa lv2 lilv curl \
-    libsndfile cairo
+    libx11 libxrandr libxinerama libxcursor libxext libxcomposite libxi libxrender mesa lv2 lilv curl \
+    libsndfile cairo rubberband
 
 git clone https://github.com/tuturu742/spinus-daw.git
 cd spinus-daw

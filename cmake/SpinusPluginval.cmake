@@ -5,6 +5,8 @@
 # spinus_add_pluginval_test (<name> <path-to-plugin.vst3> [STRICTNESS <n>]) adds a CTest test
 # labelled "pluginval".
 
+option (SPINUS_REQUIRE_PLUGINVAL "Fail configure if pluginval cannot be downloaded" OFF)
+
 set (SPINUS_PLUGINVAL_VERSION 1.0.4)
 set (pluginvalDir "${CMAKE_BINARY_DIR}/pluginval-${SPINUS_PLUGINVAL_VERSION}")
 # Each system has its own build of pluginval: the one for the system the tests run on.
@@ -19,15 +21,37 @@ else()
 endif()
 
 if (NOT EXISTS "${SPINUS_PLUGINVAL}")
-    set (pluginvalZip "${pluginvalDir}/${pluginvalPackage}")
-    file (DOWNLOAD
-        "https://github.com/Tracktion/pluginval/releases/download/v${SPINUS_PLUGINVAL_VERSION}/${pluginvalPackage}"
-        "${pluginvalZip}"
-        EXPECTED_HASH SHA256=${pluginvalHash}
-        STATUS pluginvalStatus)
-    list (GET pluginvalStatus 0 pluginvalError)
+    if (SPINUS_DOWNLOADS_DIR)
+        set (pluginvalZip "${SPINUS_DOWNLOADS_DIR}/pluginval-${SPINUS_PLUGINVAL_VERSION}-${pluginvalPackage}")
+    else()
+        set (pluginvalZip "${pluginvalDir}/${pluginvalPackage}")
+    endif()
+    set (pluginvalError 0)
+    if (NOT EXISTS "${pluginvalZip}")
+        file (DOWNLOAD
+            "https://github.com/Tracktion/pluginval/releases/download/v${SPINUS_PLUGINVAL_VERSION}/${pluginvalPackage}"
+            "${pluginvalZip}"
+            EXPECTED_HASH SHA256=${pluginvalHash}
+            STATUS pluginvalStatus)
+        list (GET pluginvalStatus 0 pluginvalError)
+    else()
+        file (SHA256 "${pluginvalZip}" cachedHash)
+        if (NOT cachedHash STREQUAL "${pluginvalHash}")
+            file (REMOVE "${pluginvalZip}")
+            file (DOWNLOAD
+                "https://github.com/Tracktion/pluginval/releases/download/v${SPINUS_PLUGINVAL_VERSION}/${pluginvalPackage}"
+                "${pluginvalZip}"
+                EXPECTED_HASH SHA256=${pluginvalHash}
+                STATUS pluginvalStatus)
+            list (GET pluginvalStatus 0 pluginvalError)
+        endif()
+    endif()
 
     if (pluginvalError)
+        file (REMOVE "${pluginvalZip}")
+        if (SPINUS_REQUIRE_PLUGINVAL)
+            message (FATAL_ERROR "Could not download pluginval (${pluginvalStatus})")
+        endif()
         message (WARNING "Could not download pluginval (${pluginvalStatus}); pluginval tests are skipped")
         set (SPINUS_PLUGINVAL "")
     else()

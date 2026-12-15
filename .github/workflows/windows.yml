@@ -28,6 +28,12 @@ jobs:
 
       - uses: astral-sh/setup-uv@v6
 
+      - name: Lint and type check
+        working-directory: ai
+        run: |
+          uv run --frozen --python 3.12 ruff check .
+          uv run --frozen --python 3.12 mypy spinus_ai tests
+
       - name: Tests
         working-directory: ai
         env:
@@ -66,7 +72,7 @@ jobs:
 
       - name: Configure
         run: >-
-          cmake --preset windows -DSPINUS_BUILD_TESTS=ON
+          cmake --preset windows -DSPINUS_BUILD_TESTS=ON -DSPINUS_REQUIRE_PLUGINVAL=ON
           -DCMAKE_C_COMPILER_LAUNCHER=sccache -DCMAKE_CXX_COMPILER_LAUNCHER=sccache
         env:
           SCCACHE_GHA_ENABLED: "true"

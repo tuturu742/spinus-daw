@@ -54,6 +54,7 @@ Section "Spinus"
   SetOutPath "$INSTDIR"
   ; A new version replaces the old one's files: nothing of an older AI service or Python is left over.
   RMDir /r "$INSTDIR\ai"
+  RMDir /r "$INSTDIR\docs"
   RMDir /r "$INSTDIR\demo"
   RMDir /r "$INSTDIR\samples"
   File /r "${STAGE}\app\*.*"
