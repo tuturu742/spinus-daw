@@ -42,6 +42,7 @@
 #include <cstdio>
 #include <map>
 #include <random>
+#include <string_view>
 
 #if ! JUCE_WINDOWS
 #include <fcntl.h>
@@ -743,24 +744,38 @@ void AgentInterface::run()
 
 void AgentInterface::serve (juce::StreamingSocket& client)
 {
+    auto waitReadable = [&]()
+    {
+        for (int waited = 0; waited < 10000 && ! threadShouldExit(); waited += 200)
+        {
+            const auto ready = client.waitUntilReady (true, 200);
+            if (ready == 1)
+                return true;
+            if (ready < 0)
+                return false;
+        }
+        return false;
+    };
+
     // The request: its line, headers (names lower-cased) and body.
     juce::MemoryBlock data;
     char buffer[8192];
-    int headerEnd = -1;
-    while (headerEnd < 0 && data.getSize() < 65536 && ! threadShouldExit())
+    size_t headerEnd = std::string_view::npos;
+    while (headerEnd == std::string_view::npos && data.getSize() < 65536 && ! threadShouldExit())
     {
-        if (client.waitUntilReady (true, 10000) != 1)
+        if (! waitReadable())
             return;
         const auto n = client.read (buffer, (int)sizeof (buffer), false);
         if (n <= 0)
             return;
         data.append (buffer, (size_t)n);
-        headerEnd = data.toString().indexOf ("\r\n\r\n");
+        const std::string_view raw (static_cast<const char*> (data.getData()), data.getSize());
+        headerEnd = raw.find ("\r\n\r\n");
     }
-    if (headerEnd < 0)
+    if (headerEnd == std::string_view::npos || threadShouldExit())
         return;
-    const auto all = data.toString();
-    auto lines = juce::StringArray::fromLines (all.substring (0, headerEnd));
+    const auto headerText = juce::String::fromUTF8 (static_cast<const char*> (data.getData()), (int)headerEnd);
+    auto lines = juce::StringArray::fromLines (headerText);
     const auto method = lines[0].upToFirstOccurrenceOf (" ", false, false);
     const auto path = lines[0].fromFirstOccurrenceOf (" ", false, false).upToFirstOccurrenceOf (" ", false, false);
     juce::StringPairArray headers;
@@ -770,27 +785,40 @@ void AgentInterface::serve (juce::StreamingSocket& client)
     constexpr int maxBody = 16 * 1024 * 1024;
     const bool chunked = headers["transfer-encoding"].containsIgnoreCase ("chunked");
     const bool hasLength = headers.containsKey ("content-length");
-    const auto length = headers["content-length"].getIntValue();
-    if (length < 0 || length > maxBody)
-        return;
-    const auto bodyStart = (size_t)headerEnd + 4;
+    int length = 0;
+    HttpAnswer answer;
+    if (hasLength)
+    {
+        const auto lenText = headers["content-length"].trim();
+        const bool allDigits = lenText.isNotEmpty() && lenText.containsOnly ("0123456789") && lenText.length() <= 9;
+        const auto parsed = allDigits ? lenText.getLargeIntValue() : -1;
+        if (! allDigits || parsed < 0 || parsed > maxBody)
+        {
+            answer.status = 400;
+            answer.body = juce::JSON::toString (rpcError ({}, -32600, "invalid Content-Length header"));
+        }
+        else
+            length = (int)parsed;
+    }
+    const auto bodyStart = headerEnd + 4;
     juce::MemoryBlock body (data.begin() + juce::jmin (bodyStart, data.getSize()),
                             data.getSize() > bodyStart ? data.getSize() - bodyStart : 0);
-    HttpAnswer answer;
-    if (chunked)
+    if (answer.status == 200 && chunked)
     {
         // Sent in chunks, without a length: read until the last chunk.
         juce::MemoryBlock raw (body), decoded;
         bool malformed = false;
         while (! decodeChunked (raw, decoded, malformed) && ! malformed && ! threadShouldExit())
         {
-            if ((int)raw.getSize() > maxBody || client.waitUntilReady (true, 10000) != 1)
+            if ((int)raw.getSize() > maxBody || ! waitReadable())
                 return;
             const auto n = client.read (buffer, (int)sizeof (buffer), false);
             if (n <= 0)
                 return;
             raw.append (buffer, (size_t)n);
         }
+        if (threadShouldExit())
+            return;
         if (malformed)
         {
             answer.status = 400;
@@ -798,10 +826,11 @@ void AgentInterface::serve (juce::StreamingSocket& client)
         }
         body = decoded;
     }
-    else
+    else if (answer.status == 200)
+    {
         while ((int)body.getSize() < length && ! threadShouldExit())
         {
-            if (client.waitUntilReady (true, 10000) != 1)
+            if (! waitReadable())
                 return;
             const auto n =
                 client.read (buffer, (int)juce::jmin ((size_t)sizeof (buffer), (size_t)length - body.getSize()), false);
@@ -809,6 +838,9 @@ void AgentInterface::serve (juce::StreamingSocket& client)
                 return;
             body.append (buffer, (size_t)n);
         }
+        if (threadShouldExit())
+            return;
+    }
 
     const bool readWell = answer.status == 200;
     if (readWell && method == "POST" && ! chunked && ! hasLength)
@@ -891,7 +923,17 @@ void AgentInterface::handle (const juce::String& method, const juce::StringPairA
     // A web page can't reach it: only requests from this computer's own programs, never a browser's.
     if (! isLocalOrigin (headers["origin"]))
         return fail (403, "requests from web pages are refused");
-    if (headers["authorization"] != "Bearer " + token || token.isEmpty())
+    auto constantTimeEquals = [] (const std::string& a, const std::string& b)
+    {
+        if (a.size() != b.size())
+            return false;
+        unsigned int diff = 0;
+        for (size_t i = 0; i < a.size(); ++i)
+            diff |= (unsigned int)(unsigned char)a[i] ^ (unsigned int)(unsigned char)b[i];
+        return diff == 0;
+    };
+    if (token.isEmpty() ||
+        ! constantTimeEquals (headers["authorization"].toStdString(), ("Bearer " + token).toStdString()))
         return fail (401, "the token is missing or wrong (Options > AI > Coding agents shows it)");
 
     const auto& given = headers["mcp-session-id"];
@@ -2135,7 +2177,11 @@ void AgentInterface::callTool (const juce::String& sessionId, const juce::String
     // shows one is waited for no longer than one that says nothing.
     const plugins::sandbox::ScopedUnattended unattended;
     callToolNow (sessionId, name, arguments,
-                 [this, reply] (const juce::var& result) { reply (withDeviceProblems (result)); });
+                 [this, stillAlive = alive, reply] (const juce::var& result)
+                 {
+                     if (*stillAlive)
+                         reply (withDeviceProblems (result));
+                 });
 }
 
 juce::var AgentInterface::withDeviceProblems (const juce::var& result)
@@ -2299,7 +2345,8 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
         return reply (checkpointTool (*agent, name, arguments));
     if (name == "list_projects" || name == "open_project" || name == "new_project" || name == "save_project")
     {
-        if (! host.projects || ! host.openProject || ! host.newProject || ! host.saveProject)
+        if (! host.projects || ! host.openProject || ! host.newProject || ! host.saveProject ||
+            (name == "save_project" && ! host.newProjectsFolder))
             return reply (text ("Spinus can't open or save projects for agents here.", true));
         return reply (projectTool (*agent, name, arguments));
     }
@@ -2542,12 +2589,16 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
             return reply (text ("Not learned: " + job->problem, true));
         // The helper plays every key: on a thread of its own, the answer when it is done.
         juce::Thread::launch (
-            [job, reply]
+            [job, reply, stillAlive = alive]
             {
                 const auto outcome = learning::run (*job, {}, [] (const juce::String&) {});
                 const auto result = learning::toVar (outcome, job->name);
-                juce::MessageManager::callAsync ([reply, result, ok = outcome.ok()]
-                                                 { reply (text (juce::JSON::toString (result), ! ok)); });
+                juce::MessageManager::callAsync (
+                    [reply, stillAlive, result, ok = outcome.ok()]
+                    {
+                        if (*stillAlive)
+                            reply (text (juce::JSON::toString (result), ! ok));
+                    });
             });
         return;
     }
@@ -2700,7 +2751,8 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
               { "sampleRate", reader->sampleRate },
               { "channels", (int)reader->numChannels } });
         auto* o = answer.getDynamicObject();
-        if (seconds <= 60.0)
+        if (seconds <= 60.0 && reader->numChannels > 0 && reader->numChannels <= 32 && reader->lengthInSamples > 0 &&
+            reader->lengthInSamples <= 16LL * 1024 * 1024)
         {
             // As the sound index measures a sample (a longer file is a song: only its length).
             const auto count = (int)reader->lengthInSamples;
@@ -2767,9 +2819,13 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
         const auto removing = arguments["remove"].toString().trim();
         if (adding.isNotEmpty())
         {
-            if (! juce::File::isAbsolutePath (adding) || ! juce::File (adding).isDirectory())
+            const juce::File dir (adding);
+            const auto home = juce::File::getSpecialLocation (juce::File::userHomeDirectory);
+            if (! juce::File::isAbsolutePath (adding) || ! dir.isDirectory())
                 return reply (text ("Not added: " + adding + " is not a folder (give its full path).", true));
-            if (! chosen.add (key, juce::File (adding)))
+            if (dir.isRoot() || dir == home)
+                return reply (text ("Not added: choose the plugin's own preset folder, not " + adding + ".", true));
+            if (! chosen.add (key, dir))
                 return reply (text ("Not added: " + adding + " is not a folder.", true));
         }
         if (removing.isNotEmpty() && juce::File::isAbsolutePath (removing))
@@ -2921,7 +2977,7 @@ juce::String AgentInterface::checkPaths (const juce::var& value) const
                     named.add (p.value);
                 for (auto& n : named)
                 {
-                    const auto path = n.toString();
+                    const auto path = n.toString().trim();
                     // Relative: the project's own audio, never climbing out of it. A path that starts at a root
                     // ("/etc/x" is relative to the drive on Windows) is checked as absolute.
                     const auto rooted = path.startsWithChar ('/') || path.startsWithChar ('\\');

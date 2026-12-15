@@ -51,6 +51,8 @@ async def serve_client(
 
     async def send(message: dict[str, Any]) -> None:
         async with lock:
+            if writer.is_closing():
+                return
             writer.write(json.dumps(message, separators=(",", ":")).encode() + b"\n")
             await writer.drain()
 
@@ -87,10 +89,15 @@ async def serve_client(
             except json.JSONDecodeError:
                 await send({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}})
                 continue
+            if not isinstance(request, dict):
+                await send({"jsonrpc": "2.0", "id": None, "error": {"code": -32600, "message": "Invalid Request"}})
+                continue
             task = asyncio.create_task(answer(request))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
     finally:
+        for task in list(tasks):
+            task.cancel()
         writer.close()
 
 

@@ -131,6 +131,7 @@ class Service:
         self.client = client or httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=10.0))
         self.keyring_note = keyring_note
         self.jobs: dict[str, asyncio.Task[None]] = {}
+        self.mcp_motifs: dict[str, dict[str, Any]] = {}
         self.install_job = ""  # the analysis engine's installation, for a reopened Options window
         self.stopping = asyncio.Event()
 
@@ -1308,6 +1309,7 @@ class Service:
         if not isinstance(context, dict) or not isinstance(context.get("project"), dict):
             raise RpcError(-32602, "context.project is required")
         harness = ProjectHarness(context)
+        harness.motifs = self.mcp_motifs
         name = str(params.get("tool", ""))
         arguments = params.get("arguments") or {}
         if not isinstance(arguments, dict):

@@ -15,7 +15,12 @@ class UsageLog:
         self.file = folder / "usage.json"
         self.data: dict[str, Any] = {}
         if self.file.exists():
-            self.data = json.loads(self.file.read_text(encoding="utf-8"))
+            try:
+                loaded = json.loads(self.file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    self.data = loaded
+            except (OSError, ValueError):
+                self.data = {}
 
     @staticmethod
     def month(now: datetime.date | None = None) -> str:
@@ -33,7 +38,9 @@ class UsageLog:
         if usage.cost is not None:
             entry["cost"] = (entry["cost"] or 0.0) + usage.cost
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        self.file.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
+        tmp.replace(self.file)
 
     def get(self) -> dict[str, Any]:
         return self.data

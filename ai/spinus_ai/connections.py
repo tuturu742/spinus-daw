@@ -134,11 +134,18 @@ class ConnectionStore:
         if not self.file.exists():
             self.connections = []
             return
-        data = json.loads(self.file.read_text(encoding="utf-8"))
-        self.connections = [
-            Connection(c["id"], c["name"], c["provider"], c["baseUrl"], list(c.get("models", [])))
-            for c in data.get("connections", [])
-        ]
+        try:
+            data = json.loads(self.file.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                self.connections = []
+                return
+            self.connections = [
+                Connection(c["id"], c["name"], c["provider"], c["baseUrl"], list(c.get("models", [])))
+                for c in data.get("connections", [])
+                if isinstance(c, dict)
+            ]
+        except (OSError, ValueError, KeyError, TypeError):
+            self.connections = []
 
     def save(self) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)

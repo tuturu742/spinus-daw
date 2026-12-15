@@ -19,17 +19,34 @@ void runJob (AiService& service, const juce::String& method, const juce::var& pa
                       const auto jobId = reply["job"].toString();
                       // The job's end comes as an update; listen for it once.
                       auto id = std::make_shared<int> (0);
+                      auto serviceAlive = service.getAlive();
                       *id = service.addListener (
-                          [&service, alive, id, jobId, finished, progress] (const juce::String& m, const juce::var& p)
+                          [&service, serviceAlive, alive, id, jobId, finished, progress] (const juce::String& m,
+                                                                                          const juce::var& p)
                           {
-                              if (! *alive || m != "ai.v1.job.update" || p["job"].toString() != jobId)
+                              if (! *alive)
+                              {
+                                  juce::MessageManager::callAsync (
+                                      [s = &service, serviceAlive, id]
+                                      {
+                                          if (serviceAlive->load (std::memory_order_acquire))
+                                              s->removeListener (*id);
+                                      });
+                                  return;
+                              }
+                              if (m != "ai.v1.job.update" || p["job"].toString() != jobId)
                                   return;
                               const auto kind = p["kind"].toString();
                               if (kind == "progress" && progress)
                                   progress ((double)p["done"], (double)p["total"], p["step"].toString());
                               if (kind != "done" && kind != "error")
                                   return;
-                              juce::MessageManager::callAsync ([s = &service, id] { s->removeListener (*id); });
+                              juce::MessageManager::callAsync (
+                                  [s = &service, serviceAlive, id]
+                                  {
+                                      if (serviceAlive->load (std::memory_order_acquire))
+                                          s->removeListener (*id);
+                                  });
                               if (kind == "error")
                                   return finished ({}, p["message"].toString().isNotEmpty()
                                                            ? p["message"].toString()

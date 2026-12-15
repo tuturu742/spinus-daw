@@ -178,8 +178,13 @@ def check(item: dict[str, Any], names: set[str]) -> dict[str, Any] | None:
         pan = _number(item.get("pan"), -1.0, 1.0)
         return None if pan is None else {**clean, "pan": round(pan, 2)}
     if kind == "eq":
+        raw_bands = item.get("bands")
+        if not isinstance(raw_bands, list):
+            return None
         bands = []
-        for band in list(item.get("bands", []))[:4]:
+        for band in raw_bands[:4]:
+            if not isinstance(band, dict):
+                continue
             kind_ = str(band.get("type", ""))
             freq = _number(band.get("freq"), 20.0, 20000.0)
             gain = _number(band.get("gain", 0.0), -9.0, 6.0)
@@ -291,9 +296,14 @@ async def review(
     reviewed: list[dict[str, Any]] = []
     for use in completion.tool_uses:
         if use.name == "write_mix_plan":
-            for item in list(use.input.get("items", []))[:MOST_ITEMS]:
+            raw_items = use.input.get("items")
+            if not isinstance(raw_items, list):
+                continue
+            for item in raw_items[:MOST_ITEMS]:
                 if isinstance(item, dict) and (checked := check(item, names)) is not None:
                     reviewed.append(checked)
+    if not reviewed:
+        return [], answered_by(completion.model, failed)
     # The loudness target is the user's choice: keep the rules' item whatever the review did with it.
     loudness = [i for i in plan if i["kind"] == "limiter"]
     reviewed = [i for i in reviewed if i["kind"] != "limiter"] + loudness

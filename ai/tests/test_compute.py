@@ -208,6 +208,11 @@ def test_the_build_suits_the_gpu(gpus: list[Gpu], build: str, reason: str) -> No
 def fakes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     if sys.platform == "win32":
         pytest.skip("the stand-in uv and python are POSIX shell scripts")
+    import shutil
+    from collections import namedtuple
+
+    usage = namedtuple("usage", ("total", "used", "free"))
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage(100 << 30, 10 << 30, 90 << 30))
     monkeypatch.setenv("FAKE_TORCH", str(FAKES))
     monkeypatch.setenv("REAL_PYTHON", sys.executable)
     monkeypatch.setenv("FAKE_PID", str(tmp_path / "uv.pid"))

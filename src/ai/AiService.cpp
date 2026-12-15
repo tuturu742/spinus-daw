@@ -8,6 +8,7 @@
 #include <winsock2.h>
 #include <ws2tcpip.h>
 #else
+#include <fcntl.h>
 #include <netinet/in.h>
 #include <poll.h>
 #include <sys/socket.h>
@@ -92,19 +93,58 @@ bool waitForData (std::intptr_t s, int milliseconds)
 }
 #endif
 
-/** A file only this user can read (Linux: mode 600; on Windows the user's settings folder already is). */
+/** A file only this user can read (Linux: created directly with mode 0600, no TOCTOU window). */
 bool writePrivateFile (const juce::File& file, const juce::String& text)
 {
     file.deleteFile();
+#if ! JUCE_WINDOWS
+    const auto path = file.getFullPathName().toRawUTF8();
+    const int fd = ::open (path, O_WRONLY | O_CREAT | O_EXCL, 0600);
+    if (fd < 0)
+        return false;
+    const auto utf8 = text.toStdString();
+    size_t written = 0;
+    while (written < utf8.size())
+    {
+        const auto n = ::write (fd, utf8.data() + written, utf8.size() - written);
+        if (n <= 0)
+        {
+            ::close (fd);
+            return false;
+        }
+        written += (size_t)n;
+    }
+    return ::close (fd) == 0;
+#else
     if (! file.create())
         return false;
-#if ! JUCE_WINDOWS
-    if (::chmod (file.getFullPathName().toRawUTF8(), 0600) != 0)
-        return false;
-#endif
-    // Written in place (replaceWithText would write a new file, without that mode).
     juce::FileOutputStream out (file);
     return out.openedOk() && out.writeText (text, false, false, nullptr) && (out.flush(), out.getStatus().wasOk());
+#endif
+}
+
+juce::String randomToken()
+{
+    uint8_t bytes[16] {};
+    bool filled = false;
+#if ! JUCE_WINDOWS
+    if (const int fd = ::open ("/dev/urandom", O_RDONLY); fd >= 0)
+    {
+        size_t got = 0;
+        while (got < sizeof (bytes))
+        {
+            const auto n = ::read (fd, bytes + got, sizeof (bytes) - got);
+            if (n <= 0)
+                break;
+            got += (size_t)n;
+        }
+        ::close (fd);
+        filled = got == sizeof (bytes);
+    }
+#endif
+    if (! filled)
+        juce::Random::getSystemRandom().fillBitsRandomly (bytes, sizeof (bytes));
+    return juce::String::toHexString (bytes, (int)sizeof (bytes), 0);
 }
 } // namespace
 
@@ -274,8 +314,7 @@ void AiService::start()
     // connection that first sends the token Spinus gave it in a file only this user can read.
     portFile = folder.getChildFile ("service.port");
     portFile.deleteFile();
-    token = juce::String::toHexString (juce::Random::getSystemRandom().nextInt64()) +
-            juce::String::toHexString (juce::Random::getSystemRandom().nextInt64());
+    token = randomToken();
     core::Logs::addSecret (token); // the service's password: never in a log
     const auto tokenFile = folder.getChildFile ("service.token");
     if (! writePrivateFile (tokenFile, token))

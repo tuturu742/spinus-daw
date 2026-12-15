@@ -80,6 +80,7 @@ public:
     using Listener = std::function<void (const juce::String& method, const juce::var& params)>;
     int addListener (Listener);
     void removeListener (int);
+    std::shared_ptr<std::atomic<bool>> getAlive() const { return alive; }
 
     /** Called on the message thread when getState(), isEnabled() or showsExperimentalFeatures() changes. */
     int addStateListener (std::function<void()>);

@@ -862,3 +862,71 @@ async def test_without_internet_the_assistant_and_the_connection_test_say_so(
     final = updates[-1]
     assert final["kind"] == "error", final
     assert "Could not reach" in final["message"] and "name resolution" in final["message"]
+
+
+def test_pitch_of_enharmonic_octave_boundaries() -> None:
+    from spinus_ai.project_harness import pitch_of
+
+    assert pitch_of("Cb5") == 59  # B4
+    assert pitch_of("B#4") == 60  # C5
+
+
+async def test_mcp_motif_persists_across_project_tool_calls(tmp_path: Path) -> None:
+    service = make_service(tmp_path, lambda _req: httpx.Response(200))
+    context = {"project": EXAMPLE}
+    created, _ = await collect(
+        service,
+        "ai.v1.project.tool",
+        {
+            "context": context,
+            "tool": "motif",
+            "arguments": {"name": "hook", "notes": "0 C5 4 100; 4 E5 4 100", "bars": 1},
+        },
+    )
+    assert created["isError"] is False, created["text"]
+    placed, _ = await collect(
+        service,
+        "ai.v1.project.tool",
+        {
+            "context": context,
+            "tool": "place_motif",
+            "arguments": {"part": "Surge", "motif": "hook", "at_bar": 1},
+        },
+    )
+    assert placed["isError"] is False, placed["text"]
+    assert placed["proposal"] is not None
+
+
+async def test_corrupt_config_json_files_do_not_crash_startup(tmp_path: Path) -> None:
+    for name in ("usage.json", "routing.json", "connections.json", "embeddings.json"):
+        (tmp_path / name).write_text("{corrupt", encoding="utf-8")
+    service = make_service(tmp_path, lambda _req: httpx.Response(200))
+    assert service.connections.connections == []
+    assert service.usage.get() == {}
+
+
+async def test_server_rejects_non_object_json_with_invalid_request(tmp_path: Path) -> None:
+    from spinus_ai.server import serve_client
+
+    service = make_service(tmp_path, lambda _req: httpx.Response(200))
+    reader = asyncio.StreamReader()
+    reader.feed_data(b"[]\n123\n")
+    reader.feed_eof()
+    written = bytearray()
+
+    class FakeWriter:
+        def is_closing(self) -> bool:
+            return False
+
+        def write(self, data: bytes) -> None:
+            written.extend(data)
+
+        async def drain(self) -> None:
+            pass
+
+        def close(self) -> None:
+            pass
+
+    await serve_client(service, reader, FakeWriter())  # type: ignore[arg-type]
+    lines = [json.loads(line) for line in written.decode().splitlines() if line.strip()]
+    assert [m["error"]["code"] for m in lines] == [-32600, -32600]

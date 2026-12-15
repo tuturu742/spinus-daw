@@ -118,7 +118,10 @@ def _bass(notes: list[tuple[float, float, float]], rate: int, fundamental: float
 
 def test_a_bass_line_is_cleaned_up() -> None:
     rate = 22050
-    hz = lambda p: 440 * 2 ** ((p - 69) / 12)  # noqa: E731
+
+    def hz(p: int) -> float:
+        return float(440 * 2 ** ((p - 69) / 12))
+
     # Low E (28) with a weak fundamental, then A (33) with a full one.
     audio = _bass([(0.0, 1.0, hz(28)), (1.0, 2.0, hz(33))], rate, fundamental=0.15)
     heard = [

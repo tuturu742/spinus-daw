@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
@@ -112,7 +113,6 @@ async def test_the_service_turns_a_drum_stem_into_steps(tmp_path: Path, model: R
 
 
 async def test_the_drum_transcription_model_finds_the_hits_when_downloaded(tmp_path: Path, model: Recogniser) -> None:
-    from typing import Any
 
     from test_stems import collect, fake_download, service_with_fake_engine
 
@@ -268,7 +268,7 @@ def test_a_song_counted_twice_too_fast_is_counted_at_half() -> None:
     beats = [0.1 + i * 0.3 for i in range(64)]  # found at 200 BPM
     kicks = [{"time": beats[i], "kind": "kick"} for i in range(0, 64, 4)]
     # A funk beat at 100: the snare on its 2 and 4, so on beat 3 of each bar of four at 200.
-    half_time = kicks + [{"time": beats[i], "kind": "snare"} for i in range(2, 64, 4)]
+    half_time: list[dict[str, Any]] = kicks + [{"time": beats[i], "kind": "snare"} for i in range(2, 64, 4)]
     found = slower_count(half_time, beats, beats[0], 4, 200.0)
     assert found is not None
     slower, downbeat = found
@@ -289,7 +289,6 @@ def test_a_song_counted_twice_too_fast_is_counted_at_half() -> None:
 
 
 async def test_the_service_counts_a_song_at_half_when_its_drums_say_so(tmp_path: Path) -> None:
-    from typing import Any
 
     from test_stems import collect, fake_download, service_with_fake_engine
 

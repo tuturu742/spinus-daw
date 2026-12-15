@@ -83,7 +83,7 @@ def song() -> dict[str, Any]:
     project["playlist"]["clips"].append(
         {"id": 42, "lane": 41, "start": 0, "length": 8 * BAR, "type": "pattern", "pattern": 40, "offset": 0}
     )
-    return project
+    return dict(project)
 
 
 def harness(project: dict[str, Any] | None = None, **extra: Any) -> ProjectHarness:
@@ -398,7 +398,7 @@ def test_the_checks_find_masking_and_a_missing_limiter() -> None:
 
 
 def test_the_checks_say_what_spinus_found_of_instruments_not_playing_what_is_written() -> None:
-    found = [
+    found: list[dict[str, Any]] = [
         {"text": "Bass: this sound plays 3 semitones above its keys: write the part 3 semitones lower"},
         {"text": "Bass: 7 notes on keys that do not play notes on its instrument: key 102 (F#8) x7", "bars": [17, 18]},
         {"text": "Keys and Pad, Verse (bars 1-4): a semitone apart for 31% of the time", "bars": [1, 4]},
@@ -535,6 +535,7 @@ def example_edits() -> dict[str, Any]:
         ("send", {"part": "Kick", "to": "Reverb", "level": "-14 dB"}),
         ("duck", {"part": "Surge", "source": "Kick", "amount": "40%"}),
     ]:
+        assert isinstance(arguments, dict)
         text, failed = h.call(name, arguments)
         assert not failed, (name, text)
     proposal = h.take_proposal("Harness edits")

@@ -115,3 +115,10 @@ def test_a_reference_asks_for_gentle_master_eq_before_the_limiter() -> None:
     assert all(abs(b["gain"]) <= 4.0 for b in eq["bands"]) and eq["bands"][0]["gain"] > 0
     assert "more" in eq["reason"] and check(eq, {"Master"}) is not None
     assert not any(i["kind"] == "eq" for i in rules({"inserts": {}, "masking": []}, master, "none", master))
+
+
+def test_check_ignores_non_list_or_non_dict_bands() -> None:
+    from spinus_ai.mixplan import check
+
+    assert check({"kind": "eq", "insert": "Bass", "title": "EQ", "reason": "r", "bands": None}, {"Bass"}) is None
+    assert check({"kind": "eq", "insert": "Bass", "title": "EQ", "reason": "r", "bands": ["bad"]}, {"Bass"}) is None

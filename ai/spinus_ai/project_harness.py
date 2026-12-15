@@ -111,7 +111,7 @@ def pitch_of(word: str) -> int | None:
     if name not in NOTE_NAMES:  # Cb, Fb, E#, B#
         base = NOTE_NAMES.index(m.group(1).upper())
         offset = 1 if m.group(2) == "#" else -1
-        value = (base + offset) % 12 + 12 * int(m.group(3))
+        value = base + offset + 12 * int(m.group(3))
     else:
         value = NOTE_NAMES.index(name) + 12 * int(m.group(3))
     return value if 0 <= value <= 127 else None
@@ -974,16 +974,18 @@ class ProjectHarness:
         method: Callable[..., str] | None = getattr(self, f"tool_{name}", None)
         if name not in TOOL_NAMES or method is None:
             return f"Unknown tool {name}.", True
-        before = (len(self.steps), copy.deepcopy(self.project))
+        before = (len(self.steps), len(self.changes), copy.deepcopy(self.project))
         try:
             return method(**{k: v for k, v in (arguments or {}).items() if v is not None}), False
         except Mistake as mistake:
             self.steps = self.steps[: before[0]]
-            self.project = before[1]
+            self.changes = self.changes[: before[1]]
+            self.project = before[2]
             return f"Not done: {mistake}", True
         except (TypeError, KeyError, ValueError) as error:
             self.steps = self.steps[: before[0]]
-            self.project = before[1]
+            self.changes = self.changes[: before[1]]
+            self.project = before[2]
             return f"Bad arguments for {name}: {error}", True
 
     def tool_song_overview(self) -> str:
@@ -1507,8 +1509,15 @@ class ProjectHarness:
         insert, from_insert = self.where(part), self.where(source)
         if insert.get("id") == from_insert.get("id"):
             raise Mistake("a part can't duck under itself")
-        has = any((e.get("device") or {}).get("stockType") == "spinus.ducker" for e in insert.get("effects", []))
-        if not has:
+        existing = next(
+            (
+                e.get("device")
+                for e in insert.get("effects", [])
+                if (e.get("device") or {}).get("stockType") == "spinus.ducker"
+            ),
+            None,
+        )
+        if existing is None:
             ducker = (
                 self.find_device("ducker", "effect")
                 if self.devices
@@ -1517,6 +1526,8 @@ class ProjectHarness:
             number = self.step("insert.addEffect", {"insert": insert.get("id"), "device": ducker})
             self.step("device.setParameters", {"device": f"${number}.device", "text": {"Amount": amount}})
             insert.setdefault("effects", []).append({"device": {**ducker, "id": f"${number}.device"}})
+        elif existing.get("id") is not None:
+            self.step("device.setParameters", {"device": existing.get("id"), "text": {"Amount": amount}})
         self.step(
             "insert.setSidechain",
             {"insert": insert.get("id"), "source": from_insert.get("id")},

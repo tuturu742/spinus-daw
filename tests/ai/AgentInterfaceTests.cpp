@@ -1909,10 +1909,17 @@ TEST_CASE ("Agents load a Drum Machine kit and samples, only from the project an
     CHECK_FALSE ((bool)result["isError"]);
     CHECK (sampler->getZones().size() == 1);
 
-    // Refused: a file outside, both or neither of kit and files, a kit on a Sampler, no such kit.
+    // Refused: a file outside (including with leading whitespace), both or neither of kit and files, a kit on a
+    // Sampler, no such kit.
     CHECK ((bool)f.call (
         id, "load_sounds",
         object ({ { "device", samplerId }, { "files", juce::Array<juce::var> { "/etc/hostname" } } }))["isError"]);
+    CHECK ((bool)f.call (
+        id, "load_sounds",
+        object ({ { "device", samplerId }, { "files", juce::Array<juce::var> { " /etc/hostname" } } }))["isError"]);
+    CHECK ((bool)f.call (id, "export_instrument_profile",
+                         object ({ { "device", samplerId }, { "file", " /tmp/spinus-escape-test.json" } }))["isError"]);
+    CHECK_FALSE (juce::File ("/tmp/spinus-escape-test.json").exists());
     CHECK ((bool)f.call (id, "load_sounds", object ({ { "device", samplerId } }))["isError"]);
     CHECK ((bool)f.call (id, "load_sounds", object ({ { "device", samplerId }, { "kit", "Magpie" } }))["isError"]);
     result = f.call (id, "load_sounds", object ({ { "device", drumsId }, { "kit", "No Such Kit" } }));

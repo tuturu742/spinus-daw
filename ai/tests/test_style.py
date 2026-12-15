@@ -535,7 +535,7 @@ def strummed(chord: list[float], seconds: float, hits: int, distortion: float = 
     if distortion:
         one = np.tanh(distortion * (one + rng.standard_normal(length) * 0.3))
     out = np.tile(one, hits)
-    return out / np.max(np.abs(out)) * 0.5
+    return np.asarray(out / np.max(np.abs(out)) * 0.5)
 
 
 def test_a_distorted_guitar_sounds_flat_and_a_clean_one_does_not() -> None:
@@ -548,7 +548,7 @@ def test_a_distorted_guitar_sounds_flat_and_a_clean_one_does_not() -> None:
     assert style.TONAL <= bright < style.DISTORTED / 4
     # A synth's pure tones (what a separation may put in the guitar stem) are below a guitar's.
     t = np.arange(8 * RATE) / RATE
-    synth = sum(np.sin(2 * np.pi * f * t) / k for k, f in enumerate([220.0, 277.2, 329.6], start=1)) * 0.3
+    synth = np.sum([np.sin(2 * np.pi * f * t) / k for k, f in enumerate([220.0, 277.2, 329.6], start=1)], axis=0) * 0.3
     assert style.guitar_tone(synth, RATE) < style.TONAL
     # Reverb (noise tails) does not make a clean guitar sound distorted.
     rng = np.random.default_rng(1)

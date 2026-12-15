@@ -38,7 +38,12 @@ class Routing:
         self.connections = connections
         self.chains: dict[str, list[dict[str, str]]] = {}
         if self.file.exists():
-            self.chains = json.loads(self.file.read_text(encoding="utf-8"))
+            try:
+                loaded = json.loads(self.file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    self.chains = loaded
+            except (OSError, ValueError):
+                self.chains = {}
 
     def get(self) -> dict[str, list[dict[str, str]]]:
         return {f: list(self.chains.get(f, [])) for f in FEATURES}
@@ -51,7 +56,9 @@ class Routing:
                 raise ValueError(f"Unknown connection '{step.get('connection')}'.")
         self.chains[feature] = [{"connection": s["connection"], "model": s.get("model", "")} for s in chain]
         self.file.parent.mkdir(parents=True, exist_ok=True)
-        self.file.write_text(json.dumps(self.chains, indent=2), encoding="utf-8")
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.chains, indent=2), encoding="utf-8")
+        tmp.replace(self.file)
 
     def resolve(self, feature: str) -> list[Route]:
         """The connections to try, in order. Without a chosen chain: the assistant's (for other features), else

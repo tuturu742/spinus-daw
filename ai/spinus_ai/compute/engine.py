@@ -72,6 +72,7 @@ class Engine:
         self.running: Plan | None = None
         self.lock = asyncio.Lock()
         self.next_id = 1
+        self.last_crashed = False
 
     # -----------------------------------------------------------------------------------------------
 
@@ -186,8 +187,13 @@ class Engine:
             if not line:
                 code = await self.process.wait()
                 self.process = None
+                self.last_crashed = True
                 raise EngineError(self.crash_message(code))
-            message = json.loads(line)
+            try:
+                message = json.loads(line)
+            except json.JSONDecodeError:
+                await self.stop()
+                raise EngineError("The analysis engine sent an unreadable message.") from None
             if "progress" in message:
                 if progress is not None:
                     await progress(message["progress"])
@@ -243,22 +249,25 @@ class Engine:
         """Runs one job in the worker; cancelling it stops the worker. A GPU that passed its self-test can still fail
         a real job (MIOpen on some AMD GPUs): the job then runs again on the CPU, which is used for the session."""
         async with self.lock:
-            plan = await self.ensure()
             try:
-                return await self.send(method, params, progress)
+                plan = await self.ensure()
+                self.last_crashed = False
+                try:
+                    return await self.send(method, params, progress)
+                except EngineError as error:
+                    crashed = self.last_crashed or (self.process is not None and self.process.returncode is not None)
+                    if plan.device == "cpu" or not (crashed or GPU_ERROR.search(str(error))):
+                        raise
+                    await self.stop()
+                    self.gpu_failures[plan.build.id] = f"The GPU failed a job, so the CPU is used instead: {error}"
+                    self.last_test = {"ok": False, "message": str(error)}
+                    if (await self.ensure()).device != "cpu":
+                        raise
+                    self.last_crashed = False
+                    return await self.send(method, params, progress)
             except asyncio.CancelledError:
                 await self.stop()
                 raise
-            except EngineError as error:
-                crashed = self.process is not None and self.process.returncode is not None
-                if plan.device == "cpu" or not (crashed or GPU_ERROR.search(str(error))):
-                    raise
-                await self.stop()
-                self.gpu_failures[plan.build.id] = f"The GPU failed a job, so the CPU is used instead: {error}"
-                self.last_test = {"ok": False, "message": str(error)}
-                if (await self.ensure()).device != "cpu":
-                    raise
-                return await self.send(method, params, progress)
 
     async def test(self) -> dict[str, Any]:
         """Tries the GPU again (and the CPU otherwise): the result of the self-test, for Options > AI."""

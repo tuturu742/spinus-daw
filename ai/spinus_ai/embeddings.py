@@ -335,12 +335,25 @@ class ModelStore:
         self.file = config / "embeddings.json"
         self.move_old_downloads(config / "models")
         self.cache = config / "cache"
-        data: dict[str, Any] = json.loads(self.file.read_text(encoding="utf-8")) if self.file.exists() else {}
-        self.active: str = data.get("active", "")
+        data: dict[str, Any] = {}
+        if self.file.exists():
+            try:
+                loaded = json.loads(self.file.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except (OSError, ValueError):
+                data = {}
+        self.active: str = str(data.get("active", "")) if data.get("active") else ""
         self.own: list[ModelSpec] = []
         for m in data.get("own", []):
-            files = [ModelFile(**f) for f in m.pop("files", [])]
-            self.own.append(ModelSpec(**m, files=files))
+            if not isinstance(m, dict):
+                continue
+            try:
+                copy_m = dict(m)
+                files = [ModelFile(**f) for f in copy_m.pop("files", [])]
+                self.own.append(ModelSpec(**copy_m, files=files))
+            except (TypeError, ValueError):
+                continue
 
     def move_old_downloads(self, old: Path) -> None:
         """Models downloaded before they moved to the shared folder (they were in the settings) come along."""
@@ -356,7 +369,9 @@ class ModelStore:
     def save(self) -> None:
         self.file.parent.mkdir(parents=True, exist_ok=True)
         data = {"active": self.active, "own": [asdict(m) for m in self.own]}
-        self.file.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp = self.file.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        tmp.replace(self.file)
 
     def all(self) -> list[ModelSpec]:
         return [*CATALOG, *self.own]
