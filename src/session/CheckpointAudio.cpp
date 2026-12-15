@@ -14,7 +14,10 @@ std::optional<project::Checkpoint> withId (const std::vector<project::Checkpoint
 }
 } // namespace
 
-CheckpointAudio::CheckpointAudio (ProjectDocument& d) : document (d) { document.addChangeListener (this); }
+CheckpointAudio::CheckpointAudio (ProjectDocument& d) : document (d), projectFolder (d.getFolder())
+{
+    document.addChangeListener (this);
+}
 
 CheckpointAudio::~CheckpointAudio()
 {
@@ -337,8 +340,13 @@ void CheckpointAudio::timerCallback()
 
 void CheckpointAudio::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    // Another project (or Save As to a new folder): cached sounds and queued renders belong to the old folder.
+    const bool switchedProject = document.getFolder() != projectFolder;
+    if (switchedProject)
+        projectFolder = document.getFolder();
+
     // Checkpoints removed (or another project opened): their sounds and renders go.
-    const auto all = document.getCheckpoints();
+    const auto all = switchedProject ? std::vector<project::Checkpoint> {} : document.getCheckpoints();
     for (int i = 0; i < engine::MixPlayer::numSlots; ++i)
         if (slotIds[(size_t)i].isNotEmpty() && ! withId (all, slotIds[(size_t)i]))
         {

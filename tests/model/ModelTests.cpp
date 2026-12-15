@@ -371,3 +371,34 @@ TEST_CASE ("A pattern's automation is saved, and a lane of something missing is 
     twice.patterns.front().automation.push_back (twice.patterns.front().automation.front());
     expectInvalid (twice, "two automation lanes for one control");
 }
+
+TEST_CASE ("Validation and repair catch invalid tempo, marker IDs, lane group cycles and NaNs", "[model][validation]")
+{
+    auto p = makeExample();
+    Lane laneA, laneB;
+    laneA.id = p.allocateId<LaneId>();
+    laneA.name = "A";
+    laneB.id = p.allocateId<LaneId>();
+    laneB.name = "B";
+    laneA.group = laneB.id;
+    laneB.group = laneA.id;
+    p.playlist.lanes.push_back (laneA);
+    p.playlist.lanes.push_back (laneB);
+    Marker marker;
+    marker.id = p.allocateId<MarkerId>();
+    marker.name = "Intro";
+    p.playlist.markers.push_back (marker);
+    p.settings.tempoBpm = -5.0;
+
+    const auto problems = validate (p);
+    CHECK (problems.joinIntoString ("\n").contains ("project tempo is invalid"));
+    CHECK (problems.joinIntoString ("\n").contains ("group cycle"));
+
+    // Repair fixes tempo, breaks the group cycle, and claims marker IDs so nextId stays strictly above them.
+    p.nextId = 1;
+    const auto notes = repair (p);
+    CHECK (! notes.isEmpty());
+    CHECK (juce::exactlyEqual (p.settings.tempoBpm, 120.0));
+    CHECK (p.nextId > marker.id.value);
+    CHECK (validate (p).isEmpty());
+}

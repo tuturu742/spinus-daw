@@ -162,17 +162,13 @@ juce::Result ProjectDocument::openFolder (const juce::File& projectFolder)
 
 juce::Result ProjectDocument::collectAudioFiles (const juce::File& projectFolder)
 {
-    // Audio clips that play files from elsewhere on disk: copy the files into audio/ so the project
-    // keeps working when the originals move. One undo step for all of them.
+    // Audio clips (Playlist and Clip Launcher) that play files from elsewhere on disk: copy the files
+    // into audio/ so the project keeps working when the originals move. One undo step for all of them.
     std::map<juce::String, juce::String> copied; // absolute path -> path relative to audio/
-    auto transaction = std::make_unique<commands::Transaction> ("Copy audio files into the project");
-
-    for (auto& clip : session.getProject().playlist.clips)
+    auto collectFrom = [&] (const model::AudioClip* audio) -> juce::Result
     {
-        auto* audio = std::get_if<model::AudioClip> (&clip.content);
         if (audio == nullptr || ! juce::File::isAbsolutePath (audio->file) || ! juce::File (audio->file).existsAsFile())
-            continue;
-
+            return juce::Result::ok();
         if (! copied.contains (audio->file))
         {
             juce::String relative;
@@ -180,17 +176,36 @@ juce::Result ProjectDocument::collectAudioFiles (const juce::File& projectFolder
                 return r;
             copied[audio->file] = relative;
         }
-
-        auto* params = new juce::DynamicObject();
-        params->setProperty ("clip", (int)clip.id.value);
-        params->setProperty ("file", copied[audio->file]);
-        juce::String error;
-        if (auto command = commands::CommandRegistry::get().create ("clip.setAudio", juce::var (params), error))
-            transaction->add (std::move (command));
-    }
-
-    if (transaction->size() == 0)
         return juce::Result::ok();
+    };
+
+    for (auto& clip : session.getProject().playlist.clips)
+        if (auto r = collectFrom (std::get_if<model::AudioClip> (&clip.content)); r.failed())
+            return r;
+    for (auto& clip : session.getProject().launcher.clips)
+        if (auto r = collectFrom (std::get_if<model::AudioClip> (&clip.content)); r.failed())
+            return r;
+
+    if (copied.empty())
+        return juce::Result::ok();
+
+    juce::Array<juce::var> files;
+    for (auto& [from, to] : copied)
+    {
+        auto* pair = new juce::DynamicObject();
+        pair->setProperty ("from", from);
+        pair->setProperty ("to", to);
+        files.add (juce::var (pair));
+    }
+    auto* params = new juce::DynamicObject();
+    params->setProperty ("files", files);
+    juce::String error;
+    auto command = commands::CommandRegistry::get().create ("project.relocateAudio", juce::var (params), error);
+    if (command == nullptr)
+        return juce::Result::fail (error);
+
+    auto transaction = std::make_unique<commands::Transaction> ("Copy audio files into the project");
+    transaction->add (std::move (command));
 
     // The adapter must find the copies where the clips now point.
     session.setProjectFolder (projectFolder);
@@ -273,26 +288,39 @@ juce::Result ProjectDocument::saveIntoNewFolder (juce::File newFolder)
         }
     }
 
+    const auto oldProjectFolder = session.getProjectFolder();
+    const auto stateBeforeCollect = session.getHistory().getStateId();
     if (auto r = collectAudioFiles (newFolder); r.failed())
         return r;
 
     if (auto r = project::saveProject (newFolder, session.captureProjectData()); r.failed())
+    {
+        session.setProjectFolder (oldProjectFolder);
+        if (session.getHistory().getStateId() != stateBeforeCollect)
+            session.getHistory().undo();
         return r;
+    }
 
     // The checkpoints are part of the project: they come along too (those of a project saved over are replaced).
-    const auto current = currentCheckpoint, previous = previousCheckpoint;
-    const auto checkpointId = checkpointStateId;
+    auto current = currentCheckpoint, previous = previousCheckpoint;
+    auto checkpointId = checkpointStateId;
     auto states = std::move (checkpointStates);
     const auto newCheckpoints = project::Checkpoints (newFolder).getFolder();
     newCheckpoints.deleteRecursively();
     if (! isUntitled())
         if (const auto old = project::Checkpoints (folder).getFolder(); old.isDirectory())
             if (! old.copyDirectoryTo (newCheckpoints))
+            {
                 core::Logs::warning ("project", "Could not copy the checkpoints to " + newFolder.getFullPathName());
+                current.clear();
+                previous.clear();
+                checkpointId = 0;
+                states.clear();
+            }
 
     closeCurrent();
-    currentCheckpoint = current;
-    previousCheckpoint = previous;
+    currentCheckpoint = std::move (current);
+    previousCheckpoint = std::move (previous);
     checkpointStateId = checkpointId;
     checkpointStates = std::move (states);
     damage = {}; // the damaged file stays as it was, in the old folder
@@ -338,8 +366,8 @@ juce::Result ProjectDocument::autosave()
 void ProjectDocument::timerCallback()
 {
     // A failed autosave is retried next time; the user's own saves report their problems.
-    [[maybe_unused]] const auto result = autosave();
-    jassert (result.wasOk());
+    if (const auto result = autosave(); result.failed())
+        core::Logs::warning ("project", "Autosave failed: " + result.getErrorMessage());
 }
 
 juce::String ProjectDocument::describeDamage() const
@@ -610,7 +638,7 @@ juce::Result ProjectDocument::removeCheckpoint (const project::Checkpoint& check
 
 juce::Result ProjectDocument::renameCheckpoint (const project::Checkpoint& checkpoint, const juce::String& newName)
 {
-    if (isUntitled())
+    if (isUntitled() || checkpoint.folder.getParentDirectory() != project::Checkpoints (folder).getFolder())
         return juce::Result::fail (checkpoint.name + " is not a checkpoint of this project");
     auto r = project::Checkpoints (folder).rename (checkpoint, newName);
     checkpointList.reset();

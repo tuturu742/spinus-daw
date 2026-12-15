@@ -778,6 +778,12 @@ MainView::MainView (Session& s, ProjectDocument* d) : session (s), document (d),
 MainView::~MainView()
 {
     shortcuts::forget (commandManager);
+    if (checkpointCompare != nullptr)
+    {
+        checkpointCompare->setLookAndFeel (nullptr);
+        if (auto* window = checkpointCompare->findParentComponentOfClass<juce::DialogWindow>())
+            window->closeButtonPressed();
+    }
     SoundIndexWindow::close();
     SaveSoundWindow::closeAll(); // their instruments live in the session's engine
     session.getSoundIndex().getSampleFolders = nullptr;
@@ -1738,24 +1744,26 @@ void MainView::askToSaveChanges (const std::function<void()>& then)
 void MainView::quitApp()
 {
     askToSaveChanges (
-        [this]
+        [safe = juce::Component::SafePointer<MainView> (this)]
         {
-            if (onQuit)
-                onQuit();
+            if (safe != nullptr && safe->onQuit)
+                safe->onQuit();
         });
 }
 
 void MainView::chooseProjectToOpen()
 {
     askToSaveChanges (
-        [this]
+        [safe = juce::Component::SafePointer<MainView> (this)]
         {
-            chooseFile ("Open project", getDefaultProjectsFolder(), false,
-                        [safe = juce::Component::SafePointer<MainView> (this)] (const juce::File& chosen)
-                        {
-                            if (safe != nullptr)
-                                safe->openProjectFile (chosen);
-                        });
+            if (safe == nullptr)
+                return;
+            safe->chooseFile ("Open project", safe->getDefaultProjectsFolder(), false,
+                              [safe] (const juce::File& chosen)
+                              {
+                                  if (safe != nullptr)
+                                      safe->openProjectFile (chosen);
+                              });
         });
 }
 

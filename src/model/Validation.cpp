@@ -332,6 +332,10 @@ juce::StringArray validate (const Project& project)
     std::set<uint32_t> ids;
     std::set<DeviceId> devices;
 
+    if (! std::isfinite (project.settings.tempoBpm) || project.settings.tempoBpm < 10.0 ||
+        project.settings.tempoBpm > 999.0)
+        problems.add ("project tempo is invalid");
+
     if (auto problem = tempoChangesProblem (project.settings.tempoChanges); problem.isNotEmpty())
         problems.add (problem);
 
@@ -440,8 +444,8 @@ juce::StringArray validate (const Project& project)
                 problems.add (name + " has notes for a missing channel");
 
             for (auto& note : notes)
-                if (note.pitch < 0 || note.pitch > 127 || note.length <= 0 || note.start < 0 || note.velocity < 0.0f ||
-                    note.velocity > 1.0f)
+                if (note.pitch < 0 || note.pitch > 127 || note.length <= 0 || note.start < 0 ||
+                    ! (note.velocity >= 0.0f && note.velocity <= 1.0f))
                 {
                     problems.add (name + " has an invalid note");
                     break;
@@ -457,7 +461,7 @@ juce::StringArray validate (const Project& project)
                 problems.add (name + " has two automation lanes for one control");
             automated.push_back (lane.target);
             for (size_t i = 0; i < lane.points.size(); ++i)
-                if (lane.points[i].value < 0.0f || lane.points[i].value > 1.0f || lane.points[i].time < 0 ||
+                if (! (lane.points[i].value >= 0.0f && lane.points[i].value <= 1.0f) || lane.points[i].time < 0 ||
                     (i > 0 && lane.points[i].time < lane.points[i - 1].time))
                 {
                     problems.add (name + " has invalid automation points");
@@ -469,6 +473,28 @@ juce::StringArray validate (const Project& project)
     // Playlist
     for (auto& lane : project.playlist.lanes)
         checkId (lane.id.value, "lane " + juce::String (lane.id.value));
+    for (auto& lane : project.playlist.lanes)
+        if (lane.group.isValid())
+        {
+            if (project.findLane (lane.group) == nullptr)
+                problems.add ("lane " + juce::String (lane.id.value) + " belongs to a missing group");
+            else
+            {
+                std::set<LaneId> seen { lane.id };
+                for (auto g = lane.group; g.isValid();)
+                {
+                    if (! seen.insert (g).second)
+                    {
+                        problems.add ("lane " + juce::String (lane.id.value) + " is in a group cycle");
+                        break;
+                    }
+                    const auto* parent = project.findLane (g);
+                    g = parent != nullptr ? parent->group : LaneId {};
+                }
+            }
+        }
+    for (auto& marker : project.playlist.markers)
+        checkId (marker.id.value, "marker " + juce::String (marker.id.value));
 
     for (auto& clip : project.playlist.clips)
     {
@@ -505,7 +531,8 @@ juce::StringArray validate (const Project& project)
             for (size_t i = 0; i < automation->points.size(); ++i)
             {
                 auto& point = automation->points[i];
-                if (point.value < 0.0f || point.value > 1.0f || (i > 0 && point.time < automation->points[i - 1].time))
+                if (! (point.value >= 0.0f && point.value <= 1.0f) ||
+                    (i > 0 && point.time < automation->points[i - 1].time))
                 {
                     problems.add (name + " has invalid automation points");
                     break;
@@ -731,12 +758,56 @@ juce::StringArray repair (Project& project)
     }
 
     // Playlist.
+    if (! std::isfinite (project.settings.tempoBpm) || project.settings.tempoBpm < 10.0 ||
+        project.settings.tempoBpm > 999.0)
+    {
+        project.settings.tempoBpm = 120.0;
+        notes.add ("an invalid project tempo (reset to 120 BPM)");
+    }
     std::erase_if (project.playlist.lanes,
                    [&] (const Lane& lane)
                    {
                        if (claim (lane.id.value))
                            return false;
                        notes.add (named ("Playlist track", lane.name));
+                       return true;
+                   });
+    for (auto& lane : project.playlist.lanes)
+    {
+        if (! lane.group.isValid())
+            continue;
+        bool bad = project.findLane (lane.group) == nullptr;
+        if (! bad)
+        {
+            std::set<LaneId> seen { lane.id };
+            for (auto g = lane.group; g.isValid();)
+            {
+                if (! seen.insert (g).second)
+                {
+                    bad = true;
+                    break;
+                }
+                const auto* parent = project.findLane (g);
+                if (parent == nullptr)
+                {
+                    bad = true;
+                    break;
+                }
+                g = parent->group;
+            }
+        }
+        if (bad)
+        {
+            lane.group = {};
+            notes.add ("a broken track group on " + named ("Playlist track", lane.name));
+        }
+    }
+    std::erase_if (project.playlist.markers,
+                   [&] (const Marker& marker)
+                   {
+                       if (claim (marker.id.value))
+                           return false;
+                       notes.add (named ("marker", marker.name));
                        return true;
                    });
 

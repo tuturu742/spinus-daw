@@ -77,6 +77,7 @@ private:
     void forgetSounds();
 
     ProjectDocument& document;
+    juce::File projectFolder;
     std::vector<Waiting> queue; // the first is rendering
     std::unique_ptr<engine::ExportJob> job;
     juce::File rendering;  // the file the job writes, moved into place when done

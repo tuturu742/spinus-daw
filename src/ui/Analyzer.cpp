@@ -294,8 +294,12 @@ Analyzer::~Analyzer()
 {
     session.getDeviceList().removeChangeListener (this);
     *alive = false;
+    engineWatch.stopTimer();
     stemTask = nullptr;
+    dynamicsTask = nullptr;
     decoder = nullptr;
+    matcher = nullptr;
+    previews = nullptr;
     styleAnalyzer.stop();
     styleFolder.deleteRecursively();
     if (service != nullptr && listener != 0)
@@ -2290,8 +2294,10 @@ void Analyzer::tuneSynth (const juce::String& name)
     progress = 0.0;
     matcher->start (
         target, excerpt.notes, tries,
-        [this, name, synth, tries] (int done, double)
+        [this, a = alive, name, synth, tries] (int done, double)
         {
+            if (! *a)
+                return;
             progress = (double)done / (double)tries;
             status.setText ("Tuning " + synth + " to the " + name + ": " + juce::String (done) + " of " +
                                 juce::String (tries) + " tries...",
@@ -2299,6 +2305,8 @@ void Analyzer::tuneSynth (const juce::String& name)
         },
         [this, a = alive, name]
         {
+            if (! *a)
+                return;
             tuned[name] = matcher->getResult();
             // The matcher is done; let it go once this call has returned.
             juce::MessageManager::callAsync (

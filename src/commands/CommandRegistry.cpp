@@ -130,7 +130,8 @@ struct Params
         auto v = get (key, required);
         if (v.isVoid())
             return std::nullopt;
-        if (! (v.isDouble() || v.isInt() || v.isInt64()) || (double)v < min || (double)v > max)
+        if (! (v.isDouble() || v.isInt() || v.isInt64()) || ! std::isfinite ((double)v) || (double)v < min ||
+            (double)v > max)
         {
             errors.add (juce::String ("'") + key + "' must be a number from " + juce::String (min) + " to " +
                         juce::String (max));
@@ -3518,7 +3519,10 @@ Clip splitOff (Clip& c, Ticks at, ClipId id)
     {
         audio->offset += cut;
         audio->fadeIn = 0;
-        std::get<AudioClip> (c.content).fadeOut = 0;
+        audio->fadeOut = juce::jmin (audio->fadeOut, second.length);
+        auto& firstAudio = std::get<AudioClip> (c.content);
+        firstAudio.fadeIn = juce::jmin (firstAudio.fadeIn, c.length);
+        firstAudio.fadeOut = 0;
     }
     else if (auto* automation = std::get_if<AutomationClip> (&second.content))
     {
