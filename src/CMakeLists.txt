@@ -209,6 +209,7 @@ add_library (spinus_core STATIC
     project/ProjectCompare.h
     project/ProjectFiles.cpp
     project/ProjectFiles.h
+    project/ProjectSave.h
     session/SelfTest.cpp
     session/TextLocale.cpp
     session/TextLocale.h

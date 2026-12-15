@@ -147,7 +147,7 @@ private:
     juce::Result openFolder (const juce::File&);
     juce::Result saveHere();
     juce::Result saveIntoNewFolder (juce::File);
-    juce::Result collectAudioFiles (const juce::File& projectFolder);
+    juce::Result saveWithAudio (const juce::File& projectFolder);
     juce::File getUnsavedRoot() const { return settings.getChildFile ("Unsaved"); }
     juce::File getRecentListFile() const { return settings.getChildFile ("recent-projects.txt"); }
 

@@ -18,10 +18,13 @@ the format cannot change by accident.
 | `checkpoints/<YYYYMMDD-HHMMSS-mmm>/` | the user's checkpoints (Edit › Checkpoints): each a whole copy, `project.spn` + `plugin-states/`, plus `checkpoint.json` with its `name` and `created` (ISO 8601). A state file that is the same in several checkpoints is hard-linked. Audio files are not copied: checkpoints play the project's `audio/`. `mix.flac`, when there, is the checkpoint's song rendered for listening (Compare checkpoints › Listen): never required, made again when missing |
 | `.session.lock` | exists while Spinus has the project open; names the process (`pid N`). Left behind by a crash: the process is gone |
 
-Saving is crash-safe and all or nothing: every file is first written to a temporary file beside it; only
-when all of them are written are they renamed into place, plugin states before the `.spn` file, and stale
-state files removed last. A save that fails (a full disk, a read-only folder) replaces nothing. Code:
-`src/project/ProjectFiles.*`.
+On Save and Save As, `ProjectSave` reserves names for external files from the Playlist and Launcher.
+Save As also brings along the original project's whole audio folder, including recordings used only by
+checkpoints. Spinus stages the audio, plugin states and model in temporary files beside their destinations.
+If a write fails, the previous files stay in place. Once all writes succeed, Spinus renames the files one
+at a time, with the `.spn` file last, then removes stale states. Each rename is atomic. An interruption
+between renames can leave files from different saves. The open session adopts the new paths after the
+save succeeds, through one `project.relocateAudio` command.
 
 ## Rules
 

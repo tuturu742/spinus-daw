@@ -163,6 +163,75 @@ TEST_CASE ("A project open in another window is not opened or overwritten twice"
     requireOk (f.document->open (folder));
 }
 
+TEST_CASE ("First save collects Launcher and Playlist audio together", "[session][document][audio-import]")
+{
+    Fixture f;
+    const auto loop = f.temp.root.getChildFile ("A/take.wav");
+    const auto vocal = f.temp.root.getChildFile ("B/take.wav");
+    REQUIRE (loop.getParentDirectory().createDirectory());
+    REQUIRE (vocal.getParentDirectory().createDirectory());
+    REQUIRE (loop.replaceWithText ("launcher only"));
+    REQUIRE (vocal.replaceWithText ("playlist only"));
+    auto song = test::makeExample();
+    std::get<model::AudioClip> (song.launcher.clips.back().content).file = loop.getFullPathName();
+    std::get<model::AudioClip> (song.playlist.clips[2].content).file = vocal.getFullPathName();
+    auto& history = f.session.getHistory();
+    history.reset (song);
+
+    const auto folder = f.temp.root.getChildFile ("Song");
+    requireOk (f.document->saveAs (folder));
+    CHECK (folder.getChildFile ("audio/take.wav").hasIdenticalContentTo (loop));
+    CHECK (folder.getChildFile ("audio/take(2).wav").hasIdenticalContentTo (vocal));
+    REQUIRE (history.undo());
+    CHECK (f.session.getProject() == song);
+    REQUIRE (history.redo());
+    CHECK_FALSE (f.document->hasUnsavedEdits());
+    REQUIRE (loop.deleteFile());
+    REQUIRE (vocal.deleteFile());
+    f.document->newProject();
+    requireOk (f.document->open (folder));
+    const auto& saved = f.session.getProject();
+    CHECK (std::get<model::AudioClip> (saved.launcher.clips.back().content).file == "take.wav");
+    CHECK (std::get<model::AudioClip> (saved.playlist.clips[2].content).file == "take(2).wav");
+}
+
+TEST_CASE ("Failed Save As leaves the session and redo history where they were", "[session][document][audio-import]")
+{
+    Fixture f;
+    const auto original = f.temp.root.getChildFile ("Original");
+    requireOk (f.document->saveAs (original));
+    const auto source = f.temp.root.getChildFile ("take.wav");
+    REQUIRE (source.replaceWithText ("take"));
+    auto song = test::makeExample();
+    std::get<model::AudioClip> (song.playlist.clips[2].content).file = source.getFullPathName();
+    auto& history = f.session.getHistory();
+    history.reset (song);
+    f.addPattern();
+    REQUIRE (history.undo());
+    const auto state = history.getStateId();
+    const auto beforeSave = history.getProject();
+
+    // A project whose plugin-states folder cannot be created. Audio can be staged before that fails.
+    REQUIRE (original.getChildFile ("audio/drums.wav").replaceWithText ("new drums"));
+    const auto blocked = f.temp.root.getChildFile ("Blocked");
+    REQUIRE (blocked.getChildFile ("audio").createDirectory());
+    REQUIRE (blocked.getChildFile ("audio/drums.wav").replaceWithText ("old drums"));
+    REQUIRE (blocked.getChildFile ("Blocked.spn").replaceWithText ("{}"));
+    REQUIRE (blocked.getChildFile ("plugin-states").replaceWithText ("in the way"));
+    REQUIRE_FALSE (f.session.captureProjectData().deviceStates.empty());
+    REQUIRE (f.document->saveAs (blocked).failed());
+    CHECK (blocked.getChildFile ("audio/drums.wav").loadFileAsString() == "old drums");
+    CHECK_FALSE (blocked.getChildFile ("audio/take.wav").exists());
+    CHECK (f.document->getFolder() == original);
+    CHECK (f.session.getProjectFolder() == original);
+    CHECK (f.session.getProject() == beforeSave);
+    CHECK (history.getStateId() == state);
+    CHECK (history.canRedo());
+    CHECK (f.document->hasUnsavedEdits());
+    requireOk (f.document->save());
+    CHECK (original.getChildFile ("audio/take.wav").hasIdenticalContentTo (source));
+}
+
 TEST_CASE ("Save As takes the project's audio files along", "[session][document]")
 {
     Fixture f;
