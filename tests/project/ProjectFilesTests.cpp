@@ -8,6 +8,7 @@
 #include "engine/EngineHost.h"
 #include "model/ModelJson.h"
 #include "model/Validation.h"
+#include "project/AudioImport.h"
 #include "project/ProjectFiles.h"
 #if ! JUCE_WINDOWS
 #include <csignal>
@@ -382,6 +383,68 @@ TEST_CASE ("A renamed folder keeps its .spn file, and an older project.json beco
     requireOk (saveProject (old, data));
     CHECK (old.getChildFile ("Old.spn").existsAsFile());
     CHECK (! old.getChildFile ("project.json").exists());
+}
+
+TEST_CASE ("Import keeps the path of a file already under audio", "[project][audio-import]")
+{
+    TempFolder temp;
+    const auto folder = temp.root.getChildFile ("Song");
+    const auto drums = folder.getChildFile ("audio/drums");
+    REQUIRE (drums.createDirectory());
+    const auto kick = writeWav (drums.getChildFile ("kick.wav"), 100.0f);
+    writeWav (folder.getChildFile ("audio/kick.wav"), 200.0f);
+    juce::String path;
+    requireOk (importAudio (kick, folder, path));
+    CHECK (path == "drums/kick.wav");
+    CHECK (folder.getChildFile ("audio").getChildFile (path) == kick);
+}
+
+TEST_CASE ("Decoded takes with identical names, sizes and times stay distinct", "[project][audio-import]")
+{
+    TempFolder temp;
+    auto take = [&] (const juce::String& name, float level)
+    {
+        const auto dir = temp.root.getChildFile (name);
+        REQUIRE (dir.createDirectory());
+        const auto file = dir.getChildFile ("take.ogg");
+        juce::OggVorbisAudioFormat ogg;
+        std::unique_ptr<juce::OutputStream> out = std::make_unique<juce::FileOutputStream> (file);
+        auto writer = ogg.createWriterFor (
+            out, juce::AudioFormatWriterOptions().withSampleRate (48000.0).withNumChannels (1).withBitsPerSample (16));
+        REQUIRE (writer != nullptr);
+        juce::AudioBuffer<float> buffer (1, 4800);
+        for (int i = 0; i < buffer.getNumSamples(); ++i)
+            buffer.setSample (0, i, level * std::sin (0.1f * (float)i));
+        REQUIRE (writer->writeFromAudioSampleBuffer (buffer, 0, buffer.getNumSamples()));
+        return file;
+    };
+    const auto a = take ("A", 0.1f), b = take ("B", 0.8f);
+    const auto size = juce::jmax (a.getSize(), b.getSize());
+    const auto time = juce::Time::getCurrentTime();
+    for (const auto& file : { a, b })
+    {
+        const juce::MemoryBlock padding ((size_t)(size - file.getSize()), true);
+        if (padding.getSize() > 0)
+            REQUIRE (file.appendData (padding.getData(), padding.getSize()));
+        REQUIRE (file.setLastModificationTime (time));
+    }
+    REQUIRE (a.getSize() == b.getSize());
+    REQUIRE (a.getLastModificationTime() == b.getLastModificationTime());
+
+    const auto folder = temp.root.getChildFile ("decoded");
+    juce::File first, second, again;
+    requireOk (makePlayable (a, folder, first));
+    requireOk (makePlayable (b, folder, second));
+    REQUIRE (first != second);
+    CHECK_FALSE (first.hasIdenticalContentTo (second));
+    requireOk (makePlayable (b, folder, again));
+    CHECK (again == second);
+    requireOk (makePlayable (a, folder, again));
+    CHECK (again == first);
+
+    REQUIRE (second.copyFileTo (first));
+    requireOk (makePlayable (a, folder, again));
+    CHECK_FALSE (again.hasIdenticalContentTo (second));
 }
 
 TEST_CASE ("Audio files are copied into the project", "[project]")

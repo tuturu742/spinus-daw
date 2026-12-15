@@ -5,6 +5,11 @@ file: double-click it in your file manager, or pick it in **Open**, to open the 
 also holds every plugin's settings and the audio files the song uses. Keep the whole folder together
 when you copy, share or back it up (to send it as one file, zip the folder in your file manager).
 
+When you first save a song, Spinus copies the audio used by both the Playlist and the clip Launcher
+into the project's `audio` folder. You can move the whole project without keeping the original recordings
+beside it. Different takes with the same name get separate files. If you drop a file from a subfolder
+of `audio`, Spinus keeps that path.
+
 ## The File menu
 
 | Item | What it does | Shortcut |
@@ -60,9 +65,9 @@ saved. Before New, Open or Quit, Spinus asks whether to save them:
 Changing a setting inside a plugin's own window does not add a \*, but Spinus still notices it and asks
 before closing.
 
-If a save fails (the disk is full, or the folder is one you may not write in), Spinus says why and the
-project on disk stays exactly as you last saved it: nothing is half-written. Free some space, or use
-**Save as...** to save somewhere else.
+If Spinus runs out of space while writing a save, it keeps the previously saved files in place.
+Free some space or use **Save as...** to save somewhere else. If **Save as...** fails, you can keep
+working in the original project with the same audio paths and undo and redo history.
 
 ## Autosave and recovery
 

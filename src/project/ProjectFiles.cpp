@@ -1,4 +1,5 @@
 #include "ProjectFiles.h"
+#include "ProjectSave.h"
 
 #if JUCE_WINDOWS
 #define WIN32_LEAN_AND_MEAN
@@ -59,6 +60,17 @@ public:
         return juce::Result::ok();
     }
 
+    juce::Result copy (const juce::File& source, const juce::File& target)
+    {
+        auto temp = std::make_unique<juce::TemporaryFile> (target, juce::TemporaryFile::useHiddenFile);
+        if (! target.getParentDirectory().createDirectory() || target.isDirectory() ||
+            ! source.copyFileTo (temp->getFile()))
+            return juce::Result::fail ("Spinus could not copy " + source.getFullPathName() + " into the project" +
+                                       describeWriteProblem (target));
+        files.emplace_back (std::move (temp));
+        return juce::Result::ok();
+    }
+
     /** Renames every file into place, in the order written. */
     juce::Result commit()
     {
@@ -77,13 +89,12 @@ private:
 juce::String stateFileName (model::DeviceId id) { return juce::String (id.value) + ".bin"; }
 
 juce::Result writeModelAndStates (const juce::File& folder, const juce::File& modelFile, const ProjectData& data,
-                                  bool removeStaleStates)
+                                  bool removeStaleStates, PendingFiles pending = {})
 {
     const auto states = folder.getChildFile (statesFolder);
 
     // Everything is written first, then put in place: plugin states before the .spn file, so the folder holds a
     // loadable project at every moment, and nothing is replaced if anything could not be written.
-    PendingFiles pending;
     for (auto& [id, block] : data.deviceStates)
         if (auto r = pending.write (states.getChildFile (stateFileName (id)), block.getData(), block.getSize());
             r.failed())
@@ -203,6 +214,44 @@ juce::File projectFolderFor (const juce::File& chosen)
 
 juce::Result saveProject (const juce::File& folder, const ProjectData& data)
 {
+    return ProjectSave (folder).write (data);
+}
+
+void ProjectSave::includeAudioFrom (const juce::File& original)
+{
+    const auto oldAudio = original.getChildFile (audioFolder);
+    for (const auto& file : oldAudio.findChildFiles (juce::File::findFiles, true))
+    {
+        const auto target = folder.getChildFile (audioFolder).getChildFile (file.getRelativePathFrom (oldAudio));
+        if (! target.existsAsFile() || target.getSize() != file.getSize() || ! target.hasIdenticalContentTo (file))
+            copies.emplace (target, file);
+    }
+}
+
+juce::String ProjectSave::collect (const juce::File& source)
+{
+    const auto audio = folder.getChildFile (audioFolder);
+    auto target = audio.getChildFile (source.getFileName());
+    // Resolve collisions against both existing files and other takes in this save.
+    for (int n = 2;; ++n)
+    {
+        const auto planned = copies.find (target);
+        const auto& existing = planned == copies.end() ? target : planned->second;
+        if (planned == copies.end() && ! target.exists())
+        {
+            copies.emplace (target, source);
+            return target.getFileName();
+        }
+        if (existing.existsAsFile() && existing.getSize() == source.getSize() &&
+            existing.hasIdenticalContentTo (source))
+            return target.getFileName();
+        target = audio.getChildFile (source.getFileNameWithoutExtension() + "(" + juce::String (n) + ")" +
+                                     source.getFileExtension());
+    }
+}
+
+juce::Result ProjectSave::write (const ProjectData& data) const
+{
     if (! folder.createDirectory())
         return juce::Result::fail ("Spinus could not create the folder " + folder.getFullPathName() +
                                    describeWriteProblem (folder));
@@ -215,7 +264,11 @@ juce::Result saveProject (const juce::File& folder, const ProjectData& data)
     if (! modelFile.hasFileExtension (projectFileExtension))
         modelFile = folder.getChildFile (projectName (folder) + projectFileExtension);
 
-    if (auto r = writeModelAndStates (folder, modelFile, data, true); r.failed())
+    PendingFiles pending;
+    for (const auto& [target, source] : copies)
+        if (auto r = pending.copy (source, target); r.failed())
+            return r;
+    if (auto r = writeModelAndStates (folder, modelFile, data, true, std::move (pending)); r.failed())
         return r;
 
     folder.getChildFile (legacyProjectJson).deleteFile();

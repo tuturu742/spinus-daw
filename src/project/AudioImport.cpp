@@ -5,6 +5,7 @@
 #include "dsp/sampler/SampleStorage.h"
 
 #include <juce_audio_formats/juce_audio_formats.h>
+#include <juce_cryptography/juce_cryptography.h>
 
 namespace spinus::project
 {
@@ -85,18 +86,30 @@ juce::Result makePlayable (const juce::File& source, const juce::File& folder, j
     if (! folder.createDirectory())
         return juce::Result::fail ("cannot create " + folder.getFullPathName());
 
-    // Named after the source; the same source decoded before (same name, size and time) is reused.
-    const auto stamp =
-        juce::String (source.getSize()) + "-" + juce::String (source.getLastModificationTime().toMilliseconds());
-    const auto marker = folder.getChildFile ("." + source.getFileName() + ".decoded");
-    auto target = folder.getChildFile (source.getFileNameWithoutExtension() + ".flac");
-    if (target.existsAsFile() && marker.loadFileAsString() == stamp + " " + target.getFileName())
+    // Two takes can have the same name, size and timestamp. Keep a marker per decoded file, including
+    // numbered siblings. Check the output too in case a different FLAC has since replaced it.
+    juce::FileInputStream input (source);
+    if (! input.openedOk())
+        return juce::Result::fail ("Spinus cannot read " + source.getFullPathName());
+    const auto hash = juce::SHA256 (input).toHexString();
+    if (input.getStatus().failed() || input.getPosition() != input.getTotalLength())
+        return juce::Result::fail ("Spinus cannot read all of " + source.getFullPathName());
+
+    const auto name = source.getFileNameWithoutExtension();
+    auto target = folder.getChildFile (name + ".flac");
+    auto markerFor = [] (const juce::File& file)
+    { return file.getSiblingFile ("." + file.getFileName() + ".decoded"); };
+    for (int n = 2; target.exists(); ++n)
     {
-        playable = std::move (target);
-        return juce::Result::ok();
+        const auto stamp = markerFor (target).loadFileAsString();
+        if (stamp.startsWith (hash + " ") && target.existsAsFile() &&
+            stamp == hash + " " + juce::SHA256 (target).toHexString())
+        {
+            playable = std::move (target);
+            return juce::Result::ok();
+        }
+        target = folder.getChildFile (name + "(" + juce::String (n) + ").flac");
     }
-    if (target.exists())
-        target = target.getNonexistentSibling (true);
 
     const auto partial = target.getSiblingFile (target.getFileName() + ".part");
     // Spinus's own decoder first; ffmpeg for what it cannot read (all of); and as a last resort, as much
@@ -116,7 +129,7 @@ juce::Result makePlayable (const juce::File& source, const juce::File& folder, j
         partial.deleteFile();
         return result.failed() ? result : juce::Result::fail ("cannot write " + target.getFullPathName());
     }
-    marker.replaceWithText (stamp + " " + target.getFileName());
+    markerFor (target).replaceWithText (hash + " " + juce::SHA256 (target).toHexString());
     playable = std::move (target);
     return juce::Result::ok();
 }
@@ -139,7 +152,7 @@ juce::Result importAudio (const juce::File& source, const juce::File& projectFol
         return result;
     if (playable.isAChildOf (audio))
     {
-        path = playable.getFileName();
+        path = playable.getRelativePathFrom (audio).replaceCharacter (juce::File::getSeparatorChar(), '/');
         return juce::Result::ok();
     }
     return importAudioFile (projectFolder, playable, path);

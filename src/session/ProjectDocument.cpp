@@ -4,6 +4,9 @@
 
 #include "commands/CommandRegistry.h"
 #include "core/Log.h"
+#include "project/ProjectSave.h"
+
+#include <set>
 
 namespace spinus
 {
@@ -160,41 +163,62 @@ juce::Result ProjectDocument::openFolder (const juce::File& projectFolder)
     return juce::Result::ok();
 }
 
-juce::Result ProjectDocument::collectAudioFiles (const juce::File& projectFolder)
+juce::Result ProjectDocument::saveWithAudio (const juce::File& projectFolder)
 {
-    // Audio clips that play files from elsewhere on disk: copy the files into audio/ so the project
-    // keeps working when the originals move. One undo step for all of them.
-    std::map<juce::String, juce::String> copied; // absolute path -> path relative to audio/
-    auto transaction = std::make_unique<commands::Transaction> ("Copy audio files into the project");
+    project::ProjectSave save (projectFolder);
+    if (! isUntitled() && folder != projectFolder)
+        save.includeAudioFrom (folder);
 
-    for (auto& clip : session.getProject().playlist.clips)
+    auto data = session.captureProjectData();
+    std::set<juce::String> sources;
+    auto collect = [&sources] (const auto& clips)
     {
-        auto* audio = std::get_if<model::AudioClip> (&clip.content);
-        if (audio == nullptr || ! juce::File::isAbsolutePath (audio->file) || ! juce::File (audio->file).existsAsFile())
-            continue;
+        for (const auto& clip : clips)
+            if (const auto* audio = std::get_if<model::AudioClip> (&clip.content))
+                if (juce::File::isAbsolutePath (audio->file))
+                    sources.insert (audio->file);
+    };
+    collect (data.project.playlist.clips);
+    collect (data.project.launcher.clips);
 
-        if (! copied.contains (audio->file))
-        {
-            juce::String relative;
-            if (auto r = project::importAudioFile (projectFolder, juce::File (audio->file), relative); r.failed())
-                return r;
-            copied[audio->file] = relative;
-        }
-
-        auto* params = new juce::DynamicObject();
-        params->setProperty ("clip", (int)clip.id.value);
-        params->setProperty ("file", copied[audio->file]);
-        juce::String error;
-        if (auto command = commands::CommandRegistry::get().create ("clip.setAudio", juce::var (params), error))
-            transaction->add (std::move (command));
+    juce::Array<juce::var> files;
+    for (const auto& path : sources)
+    {
+        const juce::File source (path);
+        if (! source.existsAsFile())
+            continue; // Keep missing files as they are for Find missing audio files.
+        auto* file = new juce::DynamicObject();
+        file->setProperty ("from", path);
+        file->setProperty ("to", save.collect (source));
+        files.add (juce::var (file));
     }
 
-    if (transaction->size() == 0)
-        return juce::Result::ok();
+    if (files.isEmpty())
+        return save.write (data);
 
-    // The adapter must find the copies where the clips now point.
+    auto* params = new juce::DynamicObject();
+    params->setProperty ("files", files);
+    juce::String error;
+    auto command = commands::CommandRegistry::get().create ("project.relocateAudio", juce::var (params), error);
+    if (! command)
+        return juce::Result::fail (error);
+
+    // Stage the paths on the snapshot. A failed write must leave the session, undo and redo untouched.
+    auto transaction = std::make_unique<commands::Transaction> ("Copy audio files into the project");
+    transaction->add (std::move (command));
+    if (auto r = transaction->perform (data.project); r.failed())
+        return r;
+    if (auto r = save.write (data); r.failed())
+        return r;
+
+    // Replay the same command against the unchanged live project, with relative paths resolving here.
     session.setProjectFolder (projectFolder);
-    return session.getHistory().perform (std::move (transaction));
+    if (auto r = session.getHistory().perform (std::move (transaction)); r.failed())
+    {
+        session.setProjectFolder (folder);
+        return r;
+    }
+    return juce::Result::ok();
 }
 
 juce::Result ProjectDocument::save()
@@ -210,9 +234,6 @@ juce::Result ProjectDocument::saveHere()
     if (isUntitled())
         return juce::Result::fail ("The project has no folder yet: use Save As");
 
-    if (auto r = collectAudioFiles (folder); r.failed())
-        return r;
-
     // The damaged file is replaced only now, by the user's save, and a copy of it stays.
     const bool overDamaged =
         damage.isDamaged() && damage.damagedFile.existsAsFile() && damage.damagedFile.getParentDirectory() == folder;
@@ -220,7 +241,7 @@ juce::Result ProjectDocument::saveHere()
         return juce::Result::fail ("Spinus could not keep a copy of the damaged " + damage.damagedFile.getFileName() +
                                    project::describeWriteProblem (folder));
 
-    if (auto r = project::saveProject (folder, session.captureProjectData()); r.failed())
+    if (auto r = saveWithAudio (folder); r.failed())
         return r;
 
     damage = {};
@@ -257,26 +278,7 @@ juce::Result ProjectDocument::saveIntoNewFolder (juce::File newFolder)
     if (project::SessionLock::getState (newFolder) == project::SessionLock::State::openInSpinus)
         return juce::Result::fail (newFolder.getFileName() + " is open in another Spinus window");
 
-    // The audio files the project uses come along (the cache does not: it is rebuilt when needed). Saving over
-    // another project (Replace), a file of the same name there is that project's, not this one's: replaced.
-    if (! isUntitled())
-    {
-        const auto oldAudio = folder.getChildFile ("audio");
-        for (auto& file : oldAudio.findChildFiles (juce::File::findFiles, true))
-        {
-            const auto target = newFolder.getChildFile ("audio").getChildFile (file.getRelativePathFrom (oldAudio));
-            if (target.existsAsFile() && target.getSize() == file.getSize() && target.hasIdenticalContentTo (file))
-                continue;
-            if (! target.getParentDirectory().createDirectory() || ! file.copyFileTo (target))
-                return juce::Result::fail ("cannot copy " + file.getFullPathName() + " into the new project" +
-                                           project::describeWriteProblem (target));
-        }
-    }
-
-    if (auto r = collectAudioFiles (newFolder); r.failed())
-        return r;
-
-    if (auto r = project::saveProject (newFolder, session.captureProjectData()); r.failed())
+    if (auto r = saveWithAudio (newFolder); r.failed())
         return r;
 
     // The checkpoints are part of the project: they come along too (those of a project saved over are replaced).
