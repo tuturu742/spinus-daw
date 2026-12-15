@@ -407,7 +407,13 @@ public:
     void prepareToPlay (double sampleRate, int maximumBlockSize) override
     {
         JUCE_ASSERT_MESSAGE_THREAD
-        releaseResources();
+        const ScopedBusy lock (busy);
+        prepareToPlayLocked (sampleRate, maximumBlockSize);
+    }
+
+    void prepareToPlayLocked (double sampleRate, int maximumBlockSize)
+    {
+        releaseResourcesLocked();
 
         setRateAndBufferSizeDetails (sampleRate, maximumBlockSize);
         maxBlockSize = juce::jmax (1, maximumBlockSize);
@@ -417,16 +423,19 @@ public:
         inputPointers.resize (numInputChannels);
         prepareAudioPortBuffers();
 
-        active = plugin->activate (plugin, sampleRate, 1, (uint32_t)maximumBlockSize);
+        active.store (plugin->activate (plugin, sampleRate, 1, (uint32_t)maximumBlockSize), std::memory_order_release);
 
-        if (active)
+        if (active.load (std::memory_order_acquire))
         {
             refreshLatency();
             // Changes flushed while inactive go again: a plugin may take them in only once it processes.
-            for (auto& [id, change] : changedWhileInactive)
-                if (paramFifo.getFreeSpace() > 0)
-                    paramFifo.write (1).forEach ([&, c = change] (int index)
-                                                 { paramQueue[static_cast<size_t> (index)] = c; });
+            {
+                const std::scoped_lock writeLock (paramWriteLock);
+                for (auto& [id, change] : changedWhileInactive)
+                    if (paramFifo.getFreeSpace() > 0)
+                        paramFifo.write (1).forEach ([&, c = change] (int index)
+                                                     { paramQueue[static_cast<size_t> (index)] = c; });
+            }
             changesWaiting = changesWaiting || ! changedWhileInactive.empty();
             changedWhileInactive.clear();
         }
@@ -471,19 +480,25 @@ public:
 
     void releaseResources() override
     {
-        if (processing)
+        const ScopedBusy lock (busy);
+        releaseResourcesLocked();
+    }
+
+    void releaseResourcesLocked()
+    {
+        if (processing.load (std::memory_order_acquire))
         {
             // stop_processing belongs to the audio thread; audio has stopped, so this thread stands in for it.
             stoppingOnThisThread = true;
             plugin->stop_processing (plugin);
             stoppingOnThisThread = false;
-            processing = false;
+            processing.store (false, std::memory_order_release);
         }
 
-        if (active)
+        if (active.load (std::memory_order_acquire))
         {
             plugin->deactivate (plugin);
-            active = false;
+            active.store (false, std::memory_order_release);
         }
     }
 
@@ -649,15 +664,27 @@ public:
     //==============================================================================
     void queueParameterChange (const ClapParameter& p, double plainValue)
     {
-        if (paramFifo.getFreeSpace() == 0)
-            return; // full: drop rather than block
+        if (isAudioThread())
+        {
+            if (audioParamCount < audioParamQueue.size())
+                audioParamQueue[audioParamCount++] = { p.getClapId(), p.getCookie(), plainValue };
+            changesWaiting.store (true, std::memory_order_relaxed);
+            return;
+        }
 
-        paramFifo.write (1).forEach (
-            [&] (int index)
-            { paramQueue[static_cast<size_t> (index)] = { p.getClapId(), p.getCookie(), plainValue }; });
+        {
+            const std::scoped_lock writeLock (paramWriteLock);
+            if (paramFifo.getFreeSpace() == 0)
+                return; // full: drop rather than block
+
+            paramFifo.write (1).forEach (
+                [&] (int index)
+                { paramQueue[static_cast<size_t> (index)] = { p.getClapId(), p.getCookie(), plainValue }; });
+        }
         changesWaiting.store (true, std::memory_order_relaxed);
 
-        if (! active && paramsExt != nullptr && juce::MessageManager::existsAndIsCurrentThread())
+        if (! active.load (std::memory_order_acquire) && paramsExt != nullptr &&
+            juce::MessageManager::existsAndIsCurrentThread())
             flushParametersWhileInactive();
     }
 
@@ -696,10 +723,10 @@ private:
         host.version = versionString;
         host.get_extension = [] (const clap_host_t* h, const char* id) { return self (h)->getHostExtension (id); };
         host.request_restart = [] (const clap_host_t* h)
-        { self (h)->onMainThread ([] (ClapPluginInstance& p) { p.restart(); }); };
+        { self (h)->pendingRestart.store (true, std::memory_order_release); };
         host.request_process = [] (const clap_host_t*) {};
         host.request_callback = [] (const clap_host_t* h)
-        { self (h)->onMainThread ([] (ClapPluginInstance& p) { p.plugin->on_main_thread (p.plugin); }); };
+        { self (h)->pendingCallback.store (true, std::memory_order_release); };
 
         outputEvents.ctx = this;
         outputEvents.try_push = [] (const clap_output_events_t* list, const clap_event_header_t* e)
@@ -1086,16 +1113,17 @@ private:
     /** applyPendingChanges() without an audio thread: this thread stands in for it (busy is held). */
     void processSilenceHere()
     {
-        const bool wasActive = active, wasProcessing = processing;
-        if (! active)
-            prepareToPlay (getSampleRate() > 0.0 ? getSampleRate() : 48000.0,
-                           getBlockSize() > 0 ? getBlockSize() : 512);
-        if (active)
+        const bool wasActive = active.load (std::memory_order_acquire);
+        const bool wasProcessing = processing.load (std::memory_order_acquire);
+        if (! wasActive)
+            prepareToPlayLocked (getSampleRate() > 0.0 ? getSampleRate() : 48000.0,
+                                 getBlockSize() > 0 ? getBlockSize() : 512);
+        if (active.load (std::memory_order_acquire))
         {
             standingInForAudioThread = true;
-            if (! processing)
-                processing = plugin->start_processing (plugin);
-            if (processing)
+            if (! processing.load (std::memory_order_acquire))
+                processing.store (plugin->start_processing (plugin), std::memory_order_release);
+            if (processing.load (std::memory_order_acquire))
             {
                 juce::AudioBuffer<float> silence (
                     juce::jmax (1, getTotalNumInputChannels(), getTotalNumOutputChannels()),
@@ -1110,13 +1138,13 @@ private:
                 if (! wasProcessing)
                 {
                     plugin->stop_processing (plugin);
-                    processing = false;
+                    processing.store (false, std::memory_order_release);
                 }
             }
             standingInForAudioThread = false;
         }
         if (! wasActive)
-            releaseResources();
+            releaseResourcesLocked();
     }
 
     void refreshLatency()
@@ -1155,6 +1183,12 @@ private:
                     const auto& change = paramQueue[static_cast<size_t> (index)];
                     inputEvents.addParam (0, change.id, change.cookie, change.value);
                 });
+        for (size_t i = 0; i < audioParamCount; ++i)
+        {
+            const auto& change = audioParamQueue[i];
+            inputEvents.addParam (0, change.id, change.cookie, change.value);
+        }
+        audioParamCount = 0;
     }
 
     void processChunk (juce::AudioBuffer<float>& buffer, const juce::MidiBuffer& midi, int start,
@@ -1192,7 +1226,7 @@ private:
         fillInputEvents (midi, start, numSamples);
 
         clap_event_transport_t transport {};
-        const bool hasTransport = start == 0 && fillTransport (transport);
+        const bool hasTransport = fillTransport (transport, start);
 
         clap_process_t process {};
         process.steady_time = steadyTime;
@@ -1267,7 +1301,7 @@ private:
             inputEvents.addExpression (time, CLAP_NOTE_EXPRESSION_BRIGHTNESS, channel, key, v.timbre);
     }
 
-    bool fillTransport (clap_event_transport_t& t) const noexcept
+    bool fillTransport (clap_event_transport_t& t, int sampleOffset) const noexcept
     {
         auto* currentPlayHead = getPlayHead();
 
@@ -1281,22 +1315,28 @@ private:
 
         t.header = { sizeof (clap_event_transport_t), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0 };
 
-        if (pos->getIsPlaying())
+        const bool isPlaying = pos->getIsPlaying();
+        if (isPlaying)
             t.flags |= CLAP_TRANSPORT_IS_PLAYING;
 
         if (pos->getIsRecording())
             t.flags |= CLAP_TRANSPORT_IS_RECORDING;
 
+        const double rate = getSampleRate() > 0.0 ? getSampleRate() : 48000.0;
+        const double offsetSeconds = isPlaying ? (double)sampleOffset / rate : 0.0;
+        double bpmValue = 0.0;
         if (auto bpm = pos->getBpm())
         {
             t.flags |= CLAP_TRANSPORT_HAS_TEMPO;
             t.tempo = *bpm;
+            bpmValue = *bpm;
         }
 
         if (auto ppq = pos->getPpqPosition())
         {
             t.flags |= CLAP_TRANSPORT_HAS_BEATS_TIMELINE;
-            t.song_pos_beats = (clap_beattime)std::llround (*ppq * (double)CLAP_BEATTIME_FACTOR);
+            const double offsetBeats = bpmValue > 0.0 ? offsetSeconds * (bpmValue / 60.0) : 0.0;
+            t.song_pos_beats = (clap_beattime)std::llround ((*ppq + offsetBeats) * (double)CLAP_BEATTIME_FACTOR);
 
             if (auto barStart = pos->getPpqPositionOfLastBarStart())
                 t.bar_start = (clap_beattime)std::llround (*barStart * (double)CLAP_BEATTIME_FACTOR);
@@ -1308,7 +1348,7 @@ private:
         if (auto seconds = pos->getTimeInSeconds())
         {
             t.flags |= CLAP_TRANSPORT_HAS_SECONDS_TIMELINE;
-            t.song_pos_seconds = (clap_sectime)std::llround (*seconds * (double)CLAP_SECTIME_FACTOR);
+            t.song_pos_seconds = (clap_sectime)std::llround ((*seconds + offsetSeconds) * (double)CLAP_SECTIME_FACTOR);
         }
 
         if (auto sig = pos->getTimeSignature())
@@ -1374,6 +1414,15 @@ private:
     {
         fromPluginFifo.read (fromPluginFifo.getNumReady())
             .forEach ([this] (int index) { passOn (fromPlugin[static_cast<size_t> (index)]); });
+        if (pendingCallback.exchange (false, std::memory_order_acq_rel) && plugin != nullptr)
+            plugin->on_main_thread (plugin);
+        if (pendingFlush.exchange (false, std::memory_order_acq_rel) && ! active.load (std::memory_order_acquire) &&
+            paramsExt != nullptr)
+            flushParametersWhileInactive();
+        if (pendingLatency.exchange (false, std::memory_order_acq_rel))
+            refreshLatency();
+        if (pendingRestart.exchange (false, std::memory_order_acq_rel))
+            restart();
     }
 
     void passOn (const FromPlugin& message)
@@ -1453,7 +1502,10 @@ private:
     clap_host_log_t logExt { [] (const clap_host_t*, clap_log_severity severity, const char* msg)
                              {
                                  juce::ignoreUnused (severity, msg);
-                                 DBG ("CLAP [" << (int)severity << "] " << msg);
+                                 if (juce::MessageManager::existsAndIsCurrentThread() && msg != nullptr)
+                                 {
+                                     DBG ("CLAP [" << (int)severity << "] " << msg);
+                                 }
                              } };
 
     clap_host_params_t hostParamsExt {
@@ -1465,15 +1517,7 @@ private:
                 self (h)->onMainThread ([] (ClapPluginInstance& p) { p.refreshParameterInfo(); });
         },
         [] (const clap_host_t*, clap_id, clap_param_clear_flags) {},
-        [] (const clap_host_t* h)
-        {
-            self (h)->onMainThread (
-                [] (ClapPluginInstance& p)
-                {
-                    if (! p.active && p.paramsExt != nullptr)
-                        p.flushParametersWhileInactive();
-                });
-        }
+        [] (const clap_host_t* h) { self (h)->pendingFlush.store (true, std::memory_order_release); }
     };
 
     juce::String presetError; // set by the plugin while a preset loads
@@ -1486,9 +1530,8 @@ private:
 
     clap_host_state_t hostStateExt { [] (const clap_host_t* h) { self (h)->updateHostDisplay(); } };
 
-    clap_host_latency_t hostLatencyExt {
-        [] (const clap_host_t* h) { self (h)->onMainThread ([] (ClapPluginInstance& p) { p.refreshLatency(); }); }
-    };
+    clap_host_latency_t hostLatencyExt { [] (const clap_host_t* h)
+                                         { self (h)->pendingLatency.store (true, std::memory_order_release); } };
 
     //==============================================================================
     // Plugin windows (clap.gui) and the main-thread services most Linux GUIs need: timers and file
@@ -1634,9 +1677,23 @@ private:
     juce::AbstractFifo fromPluginFifo { 1024 };
     std::array<FromPlugin, 1024> fromPlugin {};
     std::unique_ptr<FromPluginTimer> fromPluginTimer;
+    struct ScopedBusy
+    {
+        explicit ScopedBusy (std::atomic<bool>& flag) noexcept : busyFlag (flag)
+        {
+            while (busyFlag.exchange (true, std::memory_order_acquire))
+                std::this_thread::yield();
+        }
+        ~ScopedBusy() noexcept { busyFlag.store (false, std::memory_order_release); }
+        std::atomic<bool>& busyFlag;
+    };
+
+    std::mutex paramWriteLock; // non-audio producers only; audio thread never touches this
     juce::AbstractFifo paramFifo { 1024 };
     std::map<clap_id, ParamChange> changedWhileInactive; // sent again on activation (message thread)
     std::vector<ParamChange> paramQueue;
+    std::array<ParamChange, 1024> audioParamQueue {}; // audio-thread-only parameter updates (automation)
+    size_t audioParamCount = 0;
 
     InputEventList inputEvents;
     clap_output_events_t outputEvents {};
@@ -1648,8 +1705,12 @@ private:
     uint32_t extraInputChannels = 0;
     std::vector<clap_audio_buffer_t> inputBuffers, outputBuffers;
 
-    bool active = false;
+    std::atomic<bool> active { false };
     std::atomic<bool> processing { false };
+    std::atomic<bool> pendingCallback { false };
+    std::atomic<bool> pendingFlush { false };
+    std::atomic<bool> pendingLatency { false };
+    std::atomic<bool> pendingRestart { false };
     std::atomic<bool> stoppingOnThisThread { false };
     std::atomic<bool> startingOnThisThread { false };
     std::atomic<bool> standingInForAudioThread { false }; // applyPendingChanges() processing on the message thread

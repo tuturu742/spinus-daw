@@ -23,7 +23,7 @@ float CompressorEngine::autoMakeupDb (const CompressorSettings& s) noexcept { re
 
 void CompressorEngine::prepare (double newSampleRate)
 {
-    sampleRate = newSampleRate;
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
     rmsCoefficient = coefficient (10.0f, sampleRate);
     makeup.reset (sampleRate, 0.02);
     mix.reset (sampleRate, 0.02);

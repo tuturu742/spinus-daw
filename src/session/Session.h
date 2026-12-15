@@ -333,11 +333,18 @@ private:
     std::optional<LoopRegion> patternLoop, songLoop;
 
     /** Notes which plugin control changed (any thread); the message thread turns it into a target. */
-    struct ControlWatcher final : tracktion::ParameterChangeHandler::Listener, juce::AsyncUpdater
+    struct ControlWatcher final : tracktion::ParameterChangeHandler::Listener, private juce::Timer
     {
-        explicit ControlWatcher (Session& s) : session (s) {}
+        explicit ControlWatcher (Session& s) : session (s) { startTimerHz (30); }
+        ~ControlWatcher() override { stopTimer(); }
+        void stop()
+        {
+            stopTimer();
+            changed.store (nullptr, std::memory_order_release);
+        }
         void pluginParameterChanged (tracktion::AutomatableParameter&, bool isFollowingAutomation) override;
-        void handleAsyncUpdate() override;
+        void timerCallback() override { drain(); }
+        void drain();
         Session& session;
         std::atomic<tracktion::AutomatableParameter*> changed { nullptr };
     };

@@ -22,7 +22,11 @@ PitchTrack PitchTrack::fromJson (const juce::var& track)
     PitchTrack result;
     const auto* times = track["times"].getArray();
     if (times != nullptr && times->size() > 1)
-        result.frameSeconds = (double)times->getReference (1) - (double)times->getReference (0);
+    {
+        const auto step = (double)times->getReference (1) - (double)times->getReference (0);
+        if (std::isfinite (step) && step > 0.0)
+            result.frameSeconds = step;
+    }
     if (auto* hz = track["hz"].getArray())
         for (auto& v : *hz)
             result.hz.push_back ((float)(double)v);
@@ -31,6 +35,8 @@ PitchTrack PitchTrack::fromJson (const juce::var& track)
 
 std::optional<float> PitchTrack::pitchAt (double seconds) const
 {
+    if (! std::isfinite (frameSeconds) || frameSeconds <= 0.0)
+        return std::nullopt;
     const auto frame = seconds / frameSeconds;
     const auto i = (int)std::floor (frame);
     if (i < 0 || i + 1 >= (int)hz.size())
@@ -105,8 +111,9 @@ double TimeMap::toSource (double output) const { return interpolate (points, out
 std::vector<float> TuneRender::corrections (const PitchTrack& track, const std::vector<model::TuneNote>& notes,
                                             double seconds)
 {
-    const auto step = track.frameSeconds;
-    std::vector<float> result ((size_t)std::ceil (seconds / step) + 1, 0.0f);
+    const auto step = (std::isfinite (track.frameSeconds) && track.frameSeconds > 0.0) ? track.frameSeconds : 0.01;
+    const auto duration = (std::isfinite (seconds) && seconds > 0.0) ? seconds : 0.0;
+    std::vector<float> result ((size_t)std::ceil (duration / step) + 1, 0.0f);
     const auto half = juce::jmax (1, (int)std::round (slowWindowSeconds / step / 2.0));
 
     for (auto& note : notes)
@@ -146,17 +153,19 @@ std::vector<float> TuneRender::corrections (const PitchTrack& track, const std::
 
 TuneRender::Shaping TuneRender::shaping (const std::vector<model::TuneNote>& notes, double step, double seconds)
 {
-    const auto frames = (size_t)std::ceil (seconds / step) + 1;
+    const auto safeStep = (std::isfinite (step) && step > 0.0) ? step : 0.01;
+    const auto duration = (std::isfinite (seconds) && seconds > 0.0) ? seconds : 0.0;
+    const auto frames = (size_t)std::ceil (duration / safeStep) + 1;
     Shaping result { std::vector<float> (frames, 0.0f), std::vector<float> (frames, 0.0f) };
     for (auto& note : notes)
     {
         if (juce::exactlyEqual (note.gainDb, 0.0f) && juce::exactlyEqual (note.formant, 0.0f))
             continue;
-        const auto first = juce::jmax (0, (int)std::floor (note.start / step));
-        const auto last = juce::jmin ((int)frames - 1, (int)std::ceil (note.end / step));
+        const auto first = juce::jmax (0, (int)std::floor (note.start / safeStep));
+        const auto last = juce::jmin ((int)frames - 1, (int)std::ceil (note.end / safeStep));
         for (int f = first; f <= last; ++f)
         {
-            const auto t = f * step;
+            const auto t = f * safeStep;
             const auto edge = (float)juce::jlimit (0.0, 1.0, juce::jmin (t - note.start, note.end - t) / edgeSeconds);
             result.gainDb[(size_t)f] = edge * note.gainDb;
             result.formant[(size_t)f] = edge * note.formant;
@@ -176,15 +185,19 @@ juce::Result TuneRender::render (const juce::File& source, const PitchTrack& tra
         return juce::Result::fail ("Cannot read " + source.getFullPathName());
 
     const auto rate = reader->sampleRate;
+    if (! std::isfinite (rate) || rate <= 0.0)
+        return juce::Result::fail ("Invalid sample rate in " + source.getFullPathName());
+    const auto frameSeconds =
+        (std::isfinite (track.frameSeconds) && track.frameSeconds > 0.0) ? track.frameSeconds : 0.01;
     const auto channels = (int)juce::jlimit (1u, 2u, reader->numChannels);
     const auto length = (int64_t)reader->lengthInSamples;
     const auto correction = corrections (track, notes, (double)length / rate);
-    const auto shape = shaping (notes, track.frameSeconds, (double)length / rate);
+    const auto shape = shaping (notes, frameSeconds, (double)length / rate);
     const auto timing = TimeMap::of (notes, (double)length / rate);
     auto frameAt = [&] (double samples)
     {
         return (size_t)juce::jlimit<int64_t> (0, (int64_t)correction.size() - 1,
-                                              (int64_t)std::llround (samples / rate / track.frameSeconds));
+                                              (int64_t)std::llround (samples / rate / frameSeconds));
     };
 
     using Stretcher = RubberBand::RubberBandStretcher;

@@ -14,7 +14,7 @@ float coefficient (double seconds, double sampleRate) { return (float)std::exp (
 
 void DuckerEngine::prepare (double newSampleRate)
 {
-    sampleRate = newSampleRate;
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
     fastAttack = coefficient (0.0005, sampleRate);
     fastRelease = coefficient (0.01, sampleRate);
     slowAttack = coefficient (0.02, sampleRate);
@@ -111,10 +111,10 @@ void DuckerEngine::process (juce::AudioBuffer<float>& main, const juce::AudioBuf
         }
         else if (songBeats >= 0.0)
         {
-            // A new beat (or half beat, or two) has started. Starting playback on one counts too.
+            // A new beat (or half beat, or two) has started. Starting playback or looping back onto one counts too.
             const auto position = (songBeats + i * beatsPerSample) / period;
             const auto index = std::floor (position);
-            hit = lastBeatIndex < 0.0 ? position - index < 0.02 : index > lastBeatIndex;
+            hit = (lastBeatIndex < 0.0 || index < lastBeatIndex) ? position - index < 0.02 : index > lastBeatIndex;
             lastBeatIndex = index;
         }
 

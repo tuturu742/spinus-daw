@@ -67,6 +67,7 @@ public:
 private:
     struct Voice
     {
+        const SampleSet* set = nullptr;
         const SampleZone* zone = nullptr;
         int note = -1, channel = 1;
         double position = 0.0, increment = 1.0;

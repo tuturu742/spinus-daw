@@ -252,7 +252,7 @@ double EqEngine::responseAt (const EqSettings& s, double hz, double sampleRate) 
 
 void EqEngine::prepare (double newSampleRate, int)
 {
-    sampleRate = newSampleRate;
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
     for (auto& b : bands)
         for (auto* s : { &b.logFrequency, &b.gainDb, &b.q, &b.wet })
             s->reset (sampleRate, glideSeconds);

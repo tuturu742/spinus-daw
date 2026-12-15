@@ -136,6 +136,24 @@ TEST_CASE ("Beat triggers dip in time with the song, without a sidechain", "[dsp
     CHECK (engine.getNumTriggers() == 0);
 }
 
+TEST_CASE ("Beat triggers still fire on beat 0 after looping back", "[dsp][ducker]")
+{
+    DuckerEngine engine;
+    engine.prepare (rate);
+    DuckerSettings s;
+    s.trigger = DuckerSettings::Trigger::everyBeat;
+    s.amount = 1.0f;
+    s.release = 0.1f;
+
+    gains (engine, s, {}, 2.0, 0.0); // plays beats 0..4
+    REQUIRE (engine.getNumTriggers() == 4);
+
+    // Loop back to beat 0 without resetting the engine: beat 0 must trigger again.
+    const auto afterWrap = gains (engine, s, {}, 0.5, 0.0);
+    CHECK (engine.getNumTriggers() == 5);
+    CHECK (at (afterWrap, 0.004) < 0.05f);
+}
+
 TEST_CASE ("The Ducker's state holds its settings", "[dsp][ducker]")
 {
     DuckerProcessor a;

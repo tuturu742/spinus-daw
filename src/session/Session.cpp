@@ -111,13 +111,14 @@ void Session::ControlWatcher::pluginParameterChanged (te::AutomatableParameter& 
 {
     if (isFollowingAutomation)
         return;
-    changed = &parameter; // only the pointer here: this may be the audio thread
-    triggerAsyncUpdate();
+    changed.store (&parameter, std::memory_order_release); // only an atomic pointer here: this may be the audio thread
+    if (juce::MessageManager::existsAndIsCurrentThread())
+        drain();
 }
 
-void Session::ControlWatcher::handleAsyncUpdate()
+void Session::ControlWatcher::drain()
 {
-    auto* parameter = changed.exchange (nullptr);
+    auto* parameter = changed.exchange (nullptr, std::memory_order_acquire);
     if (parameter == nullptr)
         return;
     // Still one of the project's plugins? (It may have been removed meanwhile.)
@@ -166,7 +167,7 @@ Session::~Session()
     commands::clearPluginForText (this);
     commands::clearPresetLoader (this);
     edit->getParameterChangeHandler().removeListener (*controlWatcher);
-    controlWatcher->cancelPendingUpdate();
+    controlWatcher->stop();
     history.removeListener (historyListener);
     edit->getTransport().stop (false, true);
     soundIndex.play = nullptr;

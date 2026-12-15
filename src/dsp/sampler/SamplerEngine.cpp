@@ -107,6 +107,7 @@ void SamplerEngine::startVoice (int note, int velocity, int channel, const Sampl
     }
 
     auto& v = *target;
+    v.set = &set;
     v.zone = zone;
     v.note = note;
     v.channel = channel;
@@ -174,6 +175,12 @@ void SamplerEngine::renderVoice (Voice& v, juce::AudioBuffer<float>& out, int st
     const auto& audio = *v.zone->audio;
     const auto sourceChannels = audio.getNumChannels();
     const auto outChannels = juce::jmin (2, out.getNumChannels());
+    if (sourceChannels <= 0 || outChannels <= 0)
+    {
+        v.zone = nullptr;
+        v.set = nullptr;
+        return;
+    }
     const auto end = (double)v.zone->end;
     const bool loop = v.zone->loop && v.zone->loopEnd > v.zone->loopStart;
     const auto loopStart = (double)v.zone->loopStart, loopEnd = (double)v.zone->loopEnd;
@@ -251,13 +258,20 @@ void SamplerEngine::renderVoice (Voice& v, juce::AudioBuffer<float>& out, int st
 
 void SamplerEngine::useSet (const SampleSet* set, int maxFade) noexcept
 {
-    // A new set: the voices' zones belong to the old one, which the owner may free after the next
-    // block. Stop them within it.
-    if (set == lastSet)
-        return;
+    // A new set (or a shorter block after handleNow() already saw it): voices from an older set belong to
+    // memory the owner may free after this block, so every voice not in `set` must finish within maxFade.
     for (auto& v : voices)
-        if (v.isActive())
-            v.fadeOut = juce::jmin (v.fadeOut > 0 ? v.fadeOut : fadeSamples, juce::jmax (1, maxFade));
+        if (v.isActive() && v.set != set)
+        {
+            if (maxFade <= 0)
+            {
+                v.zone = nullptr;
+                v.set = nullptr;
+                v.fadeOut = 0;
+            }
+            else
+                v.fadeOut = juce::jmin (v.fadeOut > 0 ? v.fadeOut : fadeSamples, maxFade);
+        }
     lastSet = set;
 }
 

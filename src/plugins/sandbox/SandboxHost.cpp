@@ -206,6 +206,12 @@ private:
             processed = shared->get().posted.load();
             shared->get().done.store (processed, std::memory_order_release); // nothing older is still coming
             midi.ensureSize ((size_t)maxMidiEvents * 8);
+            const int numChannels = juce::jlimit (1, maxChannels, shared->get().numChannels);
+            const int wanted =
+                juce::jmax (numChannels, instance->getTotalNumInputChannels(), instance->getTotalNumOutputChannels());
+            if (wanted > numChannels)
+                spare.setSize (wanted - numChannels, maxBlock, false, true, false);
+            channels.resize ((size_t)wanted);
             startThread (juce::Thread::Priority::highest);
             return object ({ { "latency", instance->getLatencySamples() } });
         }
@@ -220,12 +226,21 @@ private:
             // export's test note, may still be waiting. Reset before it, the plugin played that note's end
             // into the start of the export.
             finishPendingBlocks();
+            const bool wasRunning = isThreadRunning();
+            stopProcessing();
             instance->reset();
+            if (wasRunning)
+                startThread (juce::Thread::Priority::highest);
             return object ({});
         }
         if (op == "offline")
         {
+            finishPendingBlocks();
+            const bool wasRunning = isThreadRunning();
+            stopProcessing();
             instance->setNonRealtime ((bool)request["offline"]);
+            if (wasRunning)
+                startThread (juce::Thread::Priority::highest);
             return object ({});
         }
         if (op == "release")
@@ -403,18 +418,17 @@ private:
 
     void run() override
     {
+        juce::ScopedNoDenormals noDenormals;
         auto& s = shared->get();
         juce::AudioBuffer<float> buffer;
-        // The plugin gets all its channels: those past what the shared memory holds play into spare ones.
-        juce::AudioBuffer<float> spare;
-        std::vector<float*> channels;
         const auto params = instance->getParameters();
 
-        while (! threadShouldExit())
+        while (! threadShouldExit() && s.quit.load (std::memory_order_acquire) == 0)
         {
             shared->waitForWork (100);
 
-            while (! threadShouldExit() && processed != s.posted.load (std::memory_order_acquire))
+            while (! threadShouldExit() && s.quit.load (std::memory_order_acquire) == 0 &&
+                   processed != s.posted.load (std::memory_order_acquire))
             {
                 auto& slot = s.slots[processed % slotCount];
                 if (slot.reset != 0)
@@ -432,11 +446,9 @@ private:
                     midi.addEvent (slot.midi[i].bytes, slot.midi[i].size, slot.midi[i].sample);
 
                 const int numChannels = juce::jlimit (1, maxChannels, s.numChannels);
-                const int wanted = juce::jmax (numChannels, instance->getTotalNumInputChannels(),
-                                               instance->getTotalNumOutputChannels());
-                if (spare.getNumChannels() < wanted - numChannels)
-                    spare.setSize (wanted - numChannels, maxBlock); // once, when the plugin is set up
-                channels.resize ((size_t)wanted);
+                const int wanted =
+                    juce::jmin ((int)channels.size(), juce::jmax (numChannels, instance->getTotalNumInputChannels(),
+                                                                  instance->getTotalNumOutputChannels()));
                 for (int c = 0; c < wanted; ++c)
                     channels[(size_t)c] = c < numChannels ? slot.audio[c] : spare.getWritePointer (c - numChannels);
                 for (int c = numChannels; c < wanted; ++c)
@@ -455,7 +467,15 @@ private:
     void parameterValueChanged (int index, float value) override
     {
         // From the plugin's own window (or the plugin itself): Spinus collects these on its message thread.
-        const std::scoped_lock lock (ringLock);
+        // Never block the audio thread on ringLock.
+        std::unique_lock lock (ringLock, std::defer_lock);
+        if (juce::Thread::getCurrentThread() == this)
+        {
+            if (! lock.try_lock())
+                return;
+        }
+        else
+            lock.lock();
         auto& s = shared->get();
         const auto write = s.ringWrite.load (std::memory_order_relaxed);
         if (write - s.ringRead.load (std::memory_order_acquire) >= (uint32_t)ringSize)
@@ -500,6 +520,8 @@ private:
     std::unique_ptr<ExternalEditorHolder> externalEditor;      // a window of the plugin's own
     std::unique_ptr<juce::AudioProcessorEditor> unshownEditor; // made by createEditor, for openEditor to embed
     juce::MidiBuffer midi;
+    juce::AudioBuffer<float> spare; // preallocated in prepare() for channels beyond shared memory
+    std::vector<float*> channels;
     uint32_t processed = 0;
     std::mutex ringLock;
 };

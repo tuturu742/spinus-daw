@@ -7,7 +7,7 @@ namespace spinus::dsp
 
 void GateEngine::prepare (double newSampleRate)
 {
-    sampleRate = newSampleRate;
+    sampleRate = newSampleRate > 0.0 ? newSampleRate : 44100.0;
     envelopeRelease = CompressorEngine::coefficient (10.0f, sampleRate); // the level detector's fall
     reset();
 }

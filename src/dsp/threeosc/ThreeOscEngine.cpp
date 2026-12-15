@@ -309,7 +309,8 @@ void ThreeOscEngine::renderVoice (Voice& v, juce::AudioBuffer<float>& out, int s
             right = v.filters[1].processSample (0, right);
         }
 
-        out.addSample (0, start + n, left * env * gain);
+        if (channels > 0)
+            out.addSample (0, start + n, left * env * gain);
         if (channels > 1)
             out.addSample (1, start + n, right * env * gain);
     }

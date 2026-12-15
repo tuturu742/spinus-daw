@@ -155,7 +155,8 @@ void SamplePreview::mixFile (float* const* outputs, int numChannels, int numSamp
             if (current != nullptr)
             {
                 const auto scope = retiredFifo.write (1);
-                retired[(size_t)(scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)] = current;
+                if (scope.blockSize1 > 0 || scope.blockSize2 > 0)
+                    retired[(size_t)(scope.blockSize1 > 0 ? scope.startIndex1 : scope.startIndex2)] = current;
             }
             current = next;
             position = 0;
@@ -167,8 +168,8 @@ void SamplePreview::mixFile (float* const* outputs, int numChannels, int numSamp
     const auto count = juce::jmin (numSamples, current->audio.getNumSamples() - position);
     for (int ch = 0; ch < numChannels; ++ch)
         if (outputs[ch] != nullptr)
-            juce::FloatVectorOperations::copy (outputs[ch],
-                                               current->audio.getReadPointer (juce::jmin (ch, 1), position), count);
+            juce::FloatVectorOperations::add (outputs[ch], current->audio.getReadPointer (juce::jmin (ch, 1), position),
+                                              count);
     position += count;
     if (position >= current->audio.getNumSamples())
         playing.store (false);

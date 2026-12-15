@@ -81,6 +81,26 @@ TEST_CASE ("The sample preview plays a file once, at the device's rate, and stop
     CHECK (! preview.play (t.root.getChildFile ("Broken.wav"), formats));
 }
 
+TEST_CASE ("The sample preview mixes into existing song output without overwriting it", "[samples]")
+{
+    Temp t;
+    engine::SamplePreview preview;
+    preview.setSampleRate (48000.0);
+    auto& formats = dsp::SamplerProcessor::getFormats();
+
+    REQUIRE (preview.play (writeTone (t.root.getChildFile ("Tone.wav"), 0.05), formats));
+    juce::AudioBuffer<float> block (2, 256);
+    for (int ch = 0; ch < 2; ++ch)
+        juce::FloatVectorOperations::fill (block.getWritePointer (ch), 0.25f, 256);
+
+    preview.mix (block.getArrayOfWritePointers(), 2, 256);
+    // The preview tone oscillates around zero, so the mean stays near the existing 0.25 song DC offset.
+    double sum = 0.0;
+    for (int i = 0; i < 256; ++i)
+        sum += block.getSample (0, i);
+    CHECK (std::abs (sum / 256.0 - 0.25) < 0.05);
+}
+
 TEST_CASE ("Sample folders: added, listed, searched, remembered and removed", "[ui][samples]")
 {
     Temp t;

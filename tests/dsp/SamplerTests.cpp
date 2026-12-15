@@ -110,6 +110,50 @@ struct TempFolder
 };
 } // namespace
 
+TEST_CASE ("SamplerEngine finishes retired-set voices on short split blocks and 0-sample blocks", "[dsp][sampler]")
+{
+    SamplerEngine engine;
+    engine.prepare (rate, 512);
+
+    auto makeSet = []()
+    {
+        auto set = std::make_unique<SampleSet>();
+        auto audio = std::make_shared<juce::AudioBuffer<float>> (1, 1024);
+        juce::FloatVectorOperations::fill (audio->getWritePointer (0), 0.5f, 1024);
+        SampleZone z;
+        z.audio = audio;
+        z.sampleRate = rate;
+        z.end = 1024;
+        set->zones.push_back (z);
+        return set;
+    };
+
+    const std::array<SamplerSettings, 1> settings {};
+    auto setA = makeSet();
+    auto setB = makeSet();
+    juce::AudioBuffer<float> out (2, 64);
+    juce::MidiBuffer midi;
+    midi.addEvent (juce::MidiMessage::noteOn (1, 60, (juce::uint8)100), 0);
+    engine.render (out, midi, setA.get(), settings, 0, 64);
+    REQUIRE (engine.getNumActiveVoices() == 1);
+
+    // Audition on setB (sets fadeOut = 64 and updates lastSet = setB), then render a shorter 16-sample block.
+    // The old setA voice must finish inside that 16-sample block so setA can be freed safely afterwards.
+    engine.handleNow (juce::MidiMessage::noteOn (1, 62, (juce::uint8)100), setB.get(), settings);
+    juce::MidiBuffer empty;
+    engine.render (out, empty, setB.get(), settings, 0, 16);
+    setA.reset(); // old set freed: only the new setB voice may remain active
+    CHECK (engine.getNumActiveVoices() == 1);
+    engine.render (out, empty, setB.get(), settings, 0, 16); // must not touch freed setA
+
+    // Switching to setC on a 0-sample block must immediately drop setB voices too.
+    auto setC = makeSet();
+    engine.render (out, empty, setC.get(), settings, 0, 0);
+    setB.reset();
+    CHECK (engine.getNumActiveVoices() == 0);
+    engine.render (out, empty, setC.get(), settings, 0, 16);
+}
+
 TEST_CASE ("Note names in file names, FL style", "[dsp][sampler]")
 {
     CHECK (noteFromFileName ("Piano_C5") == 60);

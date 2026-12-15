@@ -88,8 +88,20 @@ public:
         sendMessageToWorker (juce::MemoryBlock (text.toRawUTF8(), text.getNumBytesAsUTF8()));
     }
 
-    std::function<void (const juce::var&)> onMessage; // unsolicited messages, on the connection's thread
-    std::function<void()> onLost;
+    void setCallbacks (std::function<void (const juce::var&)> messageFn, std::function<void()> lostFn)
+    {
+        const juce::ScopedLock sl (callbackLock);
+        onMessage = std::move (messageFn);
+        onLost = std::move (lostFn);
+    }
+
+    void clearCallbacks()
+    {
+        const juce::ScopedLock sl (callbackLock);
+        onMessage = nullptr;
+        onLost = nullptr;
+    }
+
     std::atomic<bool> lost { false };
 
 private:
@@ -106,16 +118,29 @@ private:
                 pendings.erase (it);
             }
         }
-        else if (onMessage)
-            onMessage (json);
+        else
+        {
+            std::function<void (const juce::var&)> cb;
+            {
+                const juce::ScopedLock sl (callbackLock);
+                cb = onMessage;
+            }
+            if (cb)
+                cb (json);
+        }
     }
 
     void handleConnectionLost() override
     {
         lost = true;
         wakeAll();
-        if (onLost)
-            onLost();
+        std::function<void()> cb;
+        {
+            const juce::ScopedLock sl (callbackLock);
+            cb = onLost;
+        }
+        if (cb)
+            cb();
     }
 
     void wakeAll()
@@ -127,6 +152,9 @@ private:
     }
 
     juce::CriticalSection lock;
+    juce::CriticalSection callbackLock;
+    std::function<void (const juce::var&)> onMessage; // unsolicited messages, on the connection's thread
+    std::function<void()> onLost;
     int nextId = 0;
     std::map<int, std::shared_ptr<Pending>> pendings;
 };
@@ -263,20 +291,27 @@ public:
             changed[i] = false;
         memory->get().numChannels = juce::jlimit (1, maxChannels, juce::jmax (numIn, numOut));
 
-        connection->onMessage = [this] (const juce::var& message) { fromHost (message); };
-        connection->onLost = [this]
-        {
-            if (failure == Failure::none)
-                failure = Failure::crashed;
-        };
+        connection->setCallbacks (
+            [this, token = alive] (const juce::var& message)
+            {
+                if (token->load (std::memory_order_acquire))
+                    fromHost (message);
+            },
+            [this, token = alive]
+            {
+                if (! token->load (std::memory_order_acquire))
+                    return;
+                auto expected = Failure::none;
+                failure.compare_exchange_strong (expected, Failure::crashed, std::memory_order_acq_rel);
+            });
         startTimerHz (30);
     }
 
     ~RemoteInstance() override
     {
         stopTimer();
-        connection->onMessage = nullptr;
-        connection->onLost = nullptr;
+        alive->store (false, std::memory_order_release);
+        connection->clearCallbacks();
         memory->get().quit = 1;
         connection = nullptr; // ends the host
     }
@@ -774,27 +809,28 @@ private:
 
     void fromHost (const juce::var& message)
     {
-        // On the connection's thread: hand over to the message thread.
+        // On the connection's thread: hand over to the message thread (guarded by atomic alive token, not
+        // WeakReference).
         juce::MessageManager::callAsync (
-            [weak = juce::WeakReference<RemoteInstance> (this), message]
+            [this, token = alive, message]
             {
-                if (weak == nullptr)
+                if (! token->load (std::memory_order_acquire))
                     return;
                 const auto op = message["op"].toString();
                 if (op == "gesture")
                 {
-                    if (auto* p = weak->getParameters()[(int)message["index"]])
+                    if (auto* p = getParameters()[(int)message["index"]])
                         (bool)message["begin"] ? p->beginChangeGesture() : p->endChangeGesture();
                 }
                 else if (op == "latency")
                 {
-                    weak->pluginLatency = (int)message["samples"];
-                    weak->setLatencySamples (weak->pluginLatency + weak->bufferedLatency);
+                    pluginLatency = (int)message["samples"];
+                    setLatencySamples (pluginLatency + bufferedLatency);
                 }
-                else if (op == "editorSize" && weak->onEditorSize)
-                    weak->onEditorSize ((int)message["width"], (int)message["height"]);
-                else if (op == "editorClosed" && weak->onEditorClosed)
-                    weak->onEditorClosed();
+                else if (op == "editorSize" && onEditorSize)
+                    onEditorSize ((int)message["width"], (int)message["height"]);
+                else if (op == "editorClosed" && onEditorClosed)
+                    onEditorClosed();
             });
     }
 
@@ -883,6 +919,7 @@ private:
     size_t changedCount = 0;
     std::atomic<bool> anyChanged { false };
     std::atomic<bool> resetWanted { false }; // reset(): told with the next block
+    std::shared_ptr<std::atomic<bool>> alive = std::make_shared<std::atomic<bool>> (true);
 
     JUCE_DECLARE_WEAK_REFERENCEABLE (RemoteInstance)
 };
