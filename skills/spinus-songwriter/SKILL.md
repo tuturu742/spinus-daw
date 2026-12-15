@@ -275,9 +275,7 @@ After every big piece:
 - With `--stems`, one render writes the mix and a file per mixer insert, `NN <insert>.<ext>`, into the
   stems folder. Every file reports `soundingSeconds`, the time it actually plays.
 - If you can analyze audio (ffmpeg, Python with numpy), also check:
-  - the loudness per section: Spinus has no per-section meter, so measure the render, for example
-    `ffmpeg -i mix.opus -ss <start> -to <end> -af ebur128 -f null -` per section, using your markers'
-    times. It should follow your energy curve;
+  - the loudness per section (the connected `render` tool reports per-section LUFS directly; for CLI `--render`, measure with `ffmpeg -i mix.opus -ss <start> -to <end> -af ebur128 -f null -` per section using your markers' times). It should follow your energy curve;
   - the low end: the kick and bass together and nothing else below about 120 Hz;
   - clipping;
   - long silences you didn't intend.
@@ -346,7 +344,7 @@ everything you did is ordinary Spinus channels, patterns and clips.
 - Instruments and effects in commands are `{"kind": "stock", "stockType": "spinus.3x-osc"}`.
 - Audio files for `loadSamples` or audio clips: give absolute paths. They're copied into the project's
   `audio` folder when it's saved. A single file in a Sampler plays at its own pitch on C5 (60).
-- `text` in automation points works in `--run` scripts only (the schema itself lists `value`).
+- `text` in automation points works in `--run` scripts and MCP `run_commands` (the raw JSON schema lists `value`).
 - An automation value stays where its clip left it after the clip ends: add a point back to the resting
   value if the sweep shouldn't last.
 - The pitch wheel is automation too, and it stays where its curve left it: end every bend back at the centre

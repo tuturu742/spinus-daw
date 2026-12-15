@@ -74,7 +74,7 @@ off or making a new token. Several agents can be connected at once, each in its 
     part.
   - `"$1.channel"` uses step 1's result; a step with `"as": "bass"` can be named as `"$bass.channel"`.
   - Automation points may take `text` ("-12 dB").
-  - No `action` steps (`loadKit`, `loadSamples`): kits and samples are loaded by the user in Spinus.
+  - `run_commands` runs project commands only; use the dedicated `load_sounds` tool to load kits and samples into Drum Machine and Sampler channels.
 - `command_help`: one command's parameters, or the list of commands.
 - `list_devices`: instruments and effects that can be added, found by words. Each comes with the device object
   that `channel.add` and `insert.addEffect` take.

@@ -10,12 +10,13 @@ When you add, upgrade or remove a dependency, update this file in the same pull 
 
 | Component | Version / pin | License | Used for | Notes |
 |---|---|---|---|---|
-| [JUCE](https://github.com/juce-framework/JUCE) | 9.0.3 (`be29c81`) | AGPLv3 / commercial | App framework, audio devices, plugin hosting, UI | Used under AGPLv3 |
+| [JUCE](https://github.com/juce-framework/JUCE) | 9.0.3 (`be29c81`) | AGPLv3 / commercial | App framework, audio devices, plugin hosting, UI | Used under AGPLv3. Spinus builds against generated patched copies of a few files (LV2/VST3 hosting, X11 close, Windows MIDI): see `cmake/SpinusJuce.cmake` |
 | [Tracktion Engine](https://github.com/Tracktion/tracktion_engine) | `develop` @ `e42d82f` (2026-10-08) | GPLv3-or-later / commercial | Playback engine | Pinned to a `develop` commit because the latest release (v3.2.0) predates JUCE 9. Spinus applies small fixes to it when building: see `cmake/SpinusTracktionPatches.cmake` (recheck each on every Tracktion upgrade). GPLv3 code may be combined with AGPLv3 code (GPLv3 §13) |
 | [ASIO SDK](https://www.steinberg.net/developers/) headers (`asio.h`, `asiosys.h`, `iasiodrv.h`), inside JUCE | 2.3.4 (2025-10-15), as bundled in the pinned JUCE | GPL-3.0 (dual: GPLv3 or Steinberg ASIO License; Spinus uses GPLv3) | ASIO sound cards in the Windows build (`JUCE_ASIO`) | Identical to the files in Steinberg's official `ASIO-SDK_2.3.4_2025-10-15.zip` (SHA-256 `d5ebf0c20dd2c5f43771fd0c1418f4b361bf52434ee670097cfa6b3a335e2eca`, download.steinberg.net). GPLv3 code may be combined with AGPLv3 code (GPLv3 §13). Spinus does not use the ASIO name or logo as a trademark |
 | [Catch2](https://github.com/catchorg/Catch2) | v3.16.1 (`0809213`) | BSL-1.0 | Unit tests only (not shipped) | |
 | [CLAP SDK](https://github.com/free-audio/clap) | 1.2.10 (`195b42a`) | MIT | CLAP plugin hosting (headers only) | Spinus's own CLAP host |
-| [FST](https://git.iem.at/zmoelnig/FST) | v0.177.0 (`30f49e6`) | GPL-3.0-or-later | VST2 interface header for JUCE's VST2 host | Reverse-engineered without the VST2 SDK. Compiled from a generated copy with one layout fix |
+| [FST](https://git.iem.at/zmoelnig/FST) | v0.177.0 (`30f49e6`) | GPL-3.0-or-later | VST2 interface header for JUCE's VST2 host | Reverse-engineered without the VST2 SDK. Compiled from a generated copy with two layout fixes (`cmake/SpinusJuce.cmake`) |
+| [Rubber Band](https://breakfastquay.com/rubberband/) | v4.0.0 (`1d95888`) | GPL-2.0-or-later | Time-stretching and pitch-shifting (Windows single-file build; Linux uses the system library) | Usable under GPLv3 / AGPLv3 terms (`cmake/SpinusRubberBand.cmake`) |
 | [Surge XT](https://github.com/surge-synthesizer/surge) | 1.3.4 (the Surge project's release archives) | GPLv3 | Development builds only: downloaded for tests; not shipped (users download Surge XT, see below) | The same archives and SHA-256 hashes users get (`cmake/SpinusSurge.cmake`) |
 
 ### Code bundled inside Surge XT
@@ -184,7 +185,7 @@ from source for pluginval and the plugin tests. Not installed by the package.
 
 | Component | Version / pin | License | Notes |
 |---|---|---|---|
-| [pluginval](https://github.com/Tracktion/pluginval) | v1.0.4 Linux binary (SHA-256 `c01c49d8…b55352`) | GPL-3.0 | Downloaded at configure time by `cmake/SpinusPluginval.cmake`; runs in CTest |
+| [pluginval](https://github.com/Tracktion/pluginval) | v1.0.4 Linux (`c01c49d8…b55352`) and Windows (`c08e61ce…ec715ab`) binaries | GPL-3.0 | Downloaded at configure time by `cmake/SpinusPluginval.cmake`; runs in CTest |
 
 ### Code that comes with JUCE
 
@@ -197,14 +198,6 @@ Compiled into Spinus (and into the standalone Spinus Sampler plugin) from JUCE's
 | libFLAC | BSD-3-Clause | The Sampler keeps its samples FLAC-compressed in its saved state, so a project or preset carries its sounds; reading FLAC files; dropped MP3, Ogg and Opus files are turned into FLAC; FLAC export |
 | Ogg Vorbis (libogg, libvorbis) | BSD-3-Clause | Reading Ogg files |
 | Opus (libopus, opusfile, libopusenc) | BSD-3-Clause | Reading Opus files; Opus export |
-
-## Planned (not yet added)
-
-Each gets a row above when it is actually added.
-
-| Component | License | Notes |
-|---|---|---|
-| yabridge | GPLv3+ | Bundled as a separate program |
 
 ## AI models
 
