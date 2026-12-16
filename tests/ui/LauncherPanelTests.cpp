@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "WaitForAudioImports.h"
 
 #include "commands/CommandRegistry.h"
 #include "engine/BundledDevices.h"
@@ -157,11 +158,23 @@ TEST_CASE ("Launcher panel: put patterns and audio in slots, move, loop, rename,
     const auto at = launcher.getGrid().localPointToGlobal (f.slot (1, 0).toInt());
     launcher.filesDropped ({ tone.getFullPathName(), tone.getFullPathName() }, launcher.getLocalPoint (nullptr, at).x,
                            launcher.getLocalPoint (nullptr, at).y);
+    CHECK (launcher.getClip (1, 0) == nullptr);
+    test::waitForAudioImports (*f.session);
     REQUIRE (launcher.getClip (1, 0) != nullptr);
     REQUIRE (launcher.getClip (1, 1) != nullptr); // the second file goes below
     CHECK (launcher.getClip (1, 0)->length == 3840);
     CHECK (project.findChannel (std::get<model::AudioClip> (launcher.getClip (1, 0)->content).channel)->name ==
            "Pad Loop");
+
+    // A replacement in progress must respect edits made since the drop.
+    const auto audioId = launcher.getClip (1, 0)->id;
+    launcher.filesDropped ({ tone.getFullPathName() }, launcher.getLocalPoint (nullptr, at).x,
+                           launcher.getLocalPoint (nullptr, at).y);
+    REQUIRE (launcher.setLoop (audioId, false));
+    test::waitForAudioImports (*f.session);
+    REQUIRE (launcher.getClip (1, 0) != nullptr);
+    CHECK (launcher.getClip (1, 0)->id == audioId);
+    CHECK_FALSE (launcher.getClip (1, 0)->loop);
 
     // Names, quantising, removing.
     REQUIRE (launcher.renameTrack (0, "Keys"));

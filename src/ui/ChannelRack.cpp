@@ -2,6 +2,7 @@
 #include "AskForName.h"
 #include "ColourMenu.h"
 #include "project/AudioImport.h"
+#include "session/AudioImports.h"
 #include "engine/Beats.h"
 
 #include <set>
@@ -1092,14 +1093,37 @@ void ChannelRack::filesDropped (const juce::StringArray& files, int, int)
     // Short samples become Sampler channels for patterns; long audio (vocals, stems) audio tracks,
     // unless Shift is held while dropping.
     const bool keepInRack = juce::ModifierKeys::currentModifiers.isShiftDown();
-    juce::StringArray longFiles;
-    for (auto& f : files)
-        if (onLongAudio && ! keepInRack && project::isImportableAudio (juce::File (f)) && isLongAudio (juce::File (f)))
-            longFiles.add (f);
-        else
-            addSamplerChannel (juce::File (f));
-    if (! longFiles.isEmpty())
-        onLongAudio (longFiles);
+    if (onImportMessage)
+        onImportMessage ("Importing samples...");
+    session.getAudioImports().samples (
+        files, onLongAudio && ! keepInRack ? longAudioSeconds : 0.0,
+        [safe = juce::Component::SafePointer<ChannelRack> (this), longFiles = juce::StringArray(),
+         error = juce::String()] (const AudioImports::Item& item, bool last) mutable
+        {
+            if (safe == nullptr)
+                return;
+            if (item.error.isNotEmpty())
+                error = item.error;
+            else if (item.sendToTracks)
+                longFiles.add (item.source.getFullPathName());
+            else if (item.sample && safe->addChannel ("spinus.sampler", item.source.getFileNameWithoutExtension()))
+            {
+                auto& song = safe->session;
+                if (auto* sampler = instrumentOf<dsp::SamplerProcessor> (song, song.getSelectedChannel()))
+                    sampler->setZones ({ *item.sample });
+                else
+                    error = "Could not open the Sampler.";
+            }
+            else
+                error = "Could not add " + item.source.getFileName() + " to the Channel Rack.";
+            if (last)
+            {
+                if (! item.cancelled && ! longFiles.isEmpty() && safe->onLongAudio)
+                    safe->onLongAudio (longFiles);
+                if (safe->onImportMessage && (longFiles.isEmpty() || error.isNotEmpty()))
+                    safe->onImportMessage (error.isEmpty() ? "Samples imported." : error);
+            }
+        });
 }
 
 bool ChannelRack::isInterestedInDragSource (const SourceDetails& details)

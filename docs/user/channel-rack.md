@@ -19,6 +19,9 @@ the first one (**+ Add channel**, or drag an instrument in from the [Browser](br
 | Audio | Vocals, stems and other audio on the Playlist are not here: they have their own [Audio tracks](audio-tracks.md) panel. |
 | **+ Add channel** | Add a channel with an instrument (the Sampler, the Drum Machine, 3x Osc, the Beat Slicer, [Surge XT](surge-xt.md), or an installed plugin), or an empty one. You can also drag an instrument from the [Browser](browser.md) onto the Channel Rack, or audio files from your file manager: each becomes a [Sampler](sampler.md) channel. A file longer than 20 seconds (a vocal, a song) becomes an [audio track](audio-tracks.md) instead; hold **Shift** while dropping to make it a Sampler channel all the same. |
 
+Dropped files load in the background. You can keep working while the channels appear.
+Spinus checks whether you held **Shift** at the moment you dropped the files.
+
 ## Groups
 
 With many channels, sort them into groups (FL's filter groups): right-click a channel › **Group** › **New

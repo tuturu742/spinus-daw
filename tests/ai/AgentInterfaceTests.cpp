@@ -2432,6 +2432,19 @@ TEST_CASE ("Agents find sounds in the sound index and read an audio file's lengt
     CHECK ((double)info["tempo"] == Catch::Approx (120.0));
     CHECK (info["tempoFrom"].toString() == "name");
 
+    // The background import returns a path ready for either clip command, without placing anything.
+    const auto source = f.openFolder.getChildFile ("Verse.wav");
+    REQUIRE (loop.copyFileTo (source));
+    CHECK ((bool)f.call (id, "import_audio", object ({ { "file", "Verse.wav" } }))["isError"]);
+    f.session.setProjectFolder (f.openFolder);
+    const auto imported = answer ("import_audio", object ({ { "file", "Verse.wav" } }));
+    CHECK (imported["file"].toString() == "Verse.wav");
+    CHECK ((int)imported["ticksAtSongTempo"] == 2880);
+    CHECK (source.hasIdenticalContentTo (f.openFolder.getChildFile ("audio/Verse.wav")));
+    CHECK (f.session.getProject().playlist.clips.empty());
+    CHECK ((bool)f.call (id, "import_audio", object ({ { "file", "../outside.wav" } }))["isError"]);
+    CHECK ((bool)f.call (id, "import_audio", object ({ { "file", "missing.wav" } }))["isError"]);
+
     // Only where agents may look.
     const auto outside = f.call (id, "audio_file_info", object ({ { "file", "/etc/passwd" } }));
     CHECK ((bool)outside["isError"]);

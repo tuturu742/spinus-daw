@@ -155,9 +155,8 @@ public:
     bool useTake (model::ClipId);
     /** True if other clips of the clip's audio track play at the same time (takes to choose from). */
     bool hasOtherTakes (model::ClipId) const;
-    /** Adds the files as audio clips on consecutive tracks from `row`, all at `start`. Returns how many
-        were added. */
-    int addAudioFiles (const juce::StringArray&, int row, model::Ticks start);
+    /** Import in drop order. A negative row appends below the last used lane. */
+    void addAudioFiles (const juce::StringArray&, int row, model::Ticks start, std::function<void (int)> done = {});
     /** The audio files the project's clips play that are not there (session/MissingAudio). */
     juce::StringArray getMissingAudioFiles() const;
     /** Looks for the missing audio files in `folder` and the folders inside it, copies those found into the
@@ -272,6 +271,8 @@ private:
     bool placeCopies (std::vector<model::Clip>, const juce::String& description);
     /** Brings the file into the project (audio/ folder, FLAC when needed): its path there and its length in
         seconds. */
+    bool placeAudio (int row, model::Ticks start, const juce::File&, model::Ticks offset, const juce::String& path,
+                     double seconds);
     bool importAudio (const juce::File&, juce::String& path, double& seconds);
     /** How long a clip from `start` is that plays the file from `offset` to its end. */
     model::Ticks clipLength (model::Ticks start, model::Ticks offset, double seconds) const;

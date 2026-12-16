@@ -228,6 +228,8 @@ add_library (spinus_core STATIC
     session/LiveExport.cpp
     session/LiveExport.h
     session/Freezer.h
+    session/AudioImports.cpp
+    session/AudioImports.h
     session/AudioRecorder.cpp
     session/BuiltInPresets.cpp
     session/BuiltInPresets.h

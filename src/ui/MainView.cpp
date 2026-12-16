@@ -638,6 +638,7 @@ MainView::MainView (Session& s, ProjectDocument* d) : session (s), document (d),
 
     auto rack = std::make_unique<ChannelRack> (session);
     rack->onOpenPianoRoll = [this] { workspace.showPanel ("pianoRoll"); };
+    rack->onImportMessage = [this] (const juce::String& message) { hintBar.showMessage (message); };
     rack->onLongAudio = [this] (const juce::StringArray& files) { addAudioTracks (files, true); };
     workspace.addPanel (std::move (rack));
     {
@@ -1413,16 +1414,19 @@ void MainView::addAudioTracks (const juce::StringArray& files, bool fromRack)
     auto* playlist = dynamic_cast<Playlist*> (workspace.getPanel ("playlist"));
     if (playlist == nullptr)
         return;
-    const auto added = playlist->addAudioFiles (files, playlist->getFirstFreeRow(), 0);
-    if (added == 0)
-        return;
-    workspace.showPanel ("playlist");
-    workspace.showPanel ("audioTracks");
-    const auto what =
-        added == 1 ? juce::File (files[0]).getFileNameWithoutExtension() + " is" : juce::String (added) + " files are";
-    hintBar.showMessage (fromRack ? what + " longer than a sample: added as an audio track on the Playlist (see Audio "
-                                           "tracks). To make a Sampler channel instead, hold Shift while dropping"
-                                  : what + " on the Playlist from the song's start, each on its own audio track");
+    playlist->addAudioFiles (
+        files, -1, 0,
+        [safe = juce::Component::SafePointer<MainView> (this), fromRack] (int added)
+        {
+            if (safe == nullptr || added == 0)
+                return;
+            safe->workspace.showPanel ("playlist");
+            safe->workspace.showPanel ("audioTracks");
+            const auto what = juce::String (added) + (added == 1 ? " file added" : " files added");
+            safe->hintBar.showMessage (
+                what + (fromRack ? " as long audio on the Playlist. Hold Shift to use the Sampler instead."
+                                 : " to the Playlist from the start, each on its own audio track."));
+        });
 }
 
 bool MainView::openInBeatSlicer (const juce::File& file)

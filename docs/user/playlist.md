@@ -76,6 +76,11 @@ Drag audio files (WAV, AIFF, FLAC, Ogg, MP3, Opus, and with ffmpeg installed (`s
 also M4A/AAC, WebM, WMA and more) from your file manager onto the Playlist. Each becomes an **audio clip**
 where you dropped it, showing its waveform; several files go on tracks one below the other.
 
+Spinus loads files in the background in drop order. You can keep editing. If a file fails, Spinus skips
+it and reports the problem in the hint bar. Wait for the clips to appear before saving or exporting.
+Opening another project, starting a new one or changing the project folder stops pending imports.
+Clips already placed stay in the project where you added them.
+
 - Compressed files (everything but WAV, AIFF and FLAC) are turned into a FLAC file first, which takes a
   second or two for a song. The FLAC is the same sound and is what the project keeps; it is larger than
   an MP3, but plays reliably.
@@ -129,7 +134,7 @@ example **Vocal +5 ×1.5** or **◀** when reversed. Each change is one undo ste
 - Exports sound the same.
 
 **Your audio stays with the project.** In a saved project, a dropped file is copied into the project's
-`audio` folder at once. In a project you have not saved yet, the file is used where it is and copied when
+`audio` folder during import. In a project you have not saved yet, the file is used where it is and copied when
 you first save. If a file is missing (for example, deleted outside Spinus, or a project copied from another
 computer without its audio), its clip turns red and says "Missing", and opening the project says how many are
 missing.

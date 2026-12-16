@@ -335,6 +335,10 @@ These work with Spinus's AI off too:
   or class (kick, snare, loop...). Each preset comes with the instrument to add for it and its name to load;
   each sample with its file, and its tempo and key when Spinus found them. When the index is empty, the agent
   is told to ask you to update it.
+- `import_audio` prepares one `file` in a saved project's `audio` folder in the background. Use a project-relative
+  path or a full path inside the project, a configured sample folder or the starter pack. Wait for the result.
+  It includes `file` relative to the audio folder, `seconds` and `ticksAtSongTempo`. To place the audio, pass
+  the returned `file` to `clip.addAudio` or `launcher.addAudio` and use the tick count for `length`.
 - `audio_file_info`: an audio file's length (in seconds and in ticks at the song's tempo), sample rate and
   channels, and for a file up to a minute long what Spinus hears in it: one-shot or loop, its class, a loop's
   tempo and bars, and its key. Only files in the project's folder, your sample folders and the starter pack.

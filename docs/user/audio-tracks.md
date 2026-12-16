@@ -17,6 +17,8 @@ tracks**, or **Shift+F6**.
   playing in patterns. M4A and other files that need ffmpeg count as long. To put a long file in the
   Channel Rack as a Sampler anyway, hold **Shift** while dropping it there.
 
+Files load in the background. Wait for all the clips to appear on the Playlist before saving or exporting.
+
 ## Recording audio
 
 Record a microphone, a guitar or anything else plugged into your sound card:
