@@ -5,6 +5,8 @@
 #include "core/ChildProcess.h"
 #include "RealtimeRunner.h"
 #include "TestDevices.h"
+#include "ProgramsTestPlugin.h"
+#include "plugins/DeviceList.h"
 #include "engine/EngineHost.h"
 #include "engine/BundledDevices.h"
 #include "engine/DeviceFactory.h"
@@ -1299,4 +1301,83 @@ TEST_CASE ("The export's tail lasts until echoes and reverbs have died away, and
     setNotes (R"({"start": 0, "length": 240, "pitch": 60, "velocity": 0.8})");
     CHECK (measure (exportSong ("Plain", false)[0]).seconds == Catch::Approx (2.0 + 2.0).margin (0.01));
     folder.deleteRecursively();
+}
+
+TEST_CASE ("Offline export compensates an LV2 effect that first reports latency while processing", "[engine][export]")
+{
+    struct Delayed : test::ProgramsTestPlugin
+    {
+        Delayed()
+            : ProgramsTestPlugin (BusesProperties()
+                                      .withInput ("In", juce::AudioChannelSet::stereo())
+                                      .withOutput ("Out", juce::AudioChannelSet::stereo()))
+        {
+        }
+        void fillInPluginDescription (juce::PluginDescription& d) const override
+        {
+            d = describe();
+            d.pluginFormatName = "LV2";
+            d.fileOrIdentifier = "urn:spinus:test:latency";
+            d.isInstrument = false;
+            d.numInputChannels = 2;
+        }
+        bool acceptsMidi() const override { return false; }
+        using ProgramsTestPlugin::processBlock;
+        void processBlock (juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) override
+        {
+            if (getLatencySamples() == 0)
+                setLatencySamples (240);
+            for (int i = 0; i < buffer.getNumSamples(); ++i)
+            {
+                for (int c = 0; c < 2; ++c)
+                    std::swap (buffer.getWritePointer (c)[i], delay.getWritePointer (c)[position]);
+                position = (position + 1) % 240;
+            }
+        }
+        void prepareToPlay (double, int) override
+        {
+            delay.clear();
+            position = 0;
+        }
+        juce::AudioBuffer<float> delay { 2, 240 };
+        int position = 0;
+    };
+    Fixture f;
+    auto& manager = f.host.getEngine().getPluginManager();
+    const auto description = Delayed().getPluginDescription();
+    manager.knownPluginList.addType (description);
+    manager.createPluginInstance = [] (const juce::PluginDescription&, double, int, juce::String&)
+    { return std::make_unique<Delayed>(); };
+    const auto folder = f.folder.getFile();
+    REQUIRE (folder.createDirectory());
+    const auto input = folder.getChildFile ("input.wav");
+    {
+        juce::AudioBuffer<float> audio (1, 44100);
+        audio.clear();
+        audio.setSample (0, 10000, 0.5f);
+        std::unique_ptr<juce::OutputStream> stream = input.createOutputStream();
+        auto writer = juce::WavAudioFormat().createWriterFor (
+            stream, juce::AudioFormatWriterOptions().withSampleRate (44100).withNumChannels (1).withBitsPerSample (16));
+        REQUIRE (writer != nullptr);
+        REQUIRE (writer->writeFromAudioSampleBuffer (audio, 0, audio.getNumSamples()));
+    }
+    auto song = makeSong();
+    song.channels.resize (1);
+    song.channels.front().instrument.reset();
+    AudioClip clip;
+    clip.file = input.getFullPathName();
+    clip.channel = song.channels.front().id;
+    song.playlist.clips.front().content = clip;
+    auto effect = plugins::DeviceList::makeDevice (description);
+    effect.id = song.allocateId<DeviceId>();
+    song.mixer.inserts.front().effects.push_back ({ effect, 1.0f });
+    ExportSettings settings;
+    settings.sampleRate = 44100;
+    settings.failOnMissingDevices = true;
+    const auto result = f.run (song, folder.getChildFile ("Impulse"), settings);
+    INFO (result.error);
+    REQUIRE (result.ok);
+    const auto audio = readAll (result.files.front());
+    CHECK (audio.getSample (0, 10000) > 0.1f);
+    CHECK (std::abs (audio.getSample (0, 10240)) < 0.001f);
 }

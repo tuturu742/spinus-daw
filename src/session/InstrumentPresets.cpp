@@ -104,6 +104,41 @@ std::vector<InstrumentPreset> findDiscovered (juce::AudioPluginInstance& instanc
     }
     return found;
 }
+
+// The SDK checks the component class ID and applies both component and controller state.
+// Validate offsets before letting it create streams over the supplied chunks.
+bool validVst3Chunks (const juce::MemoryBlock& file)
+{
+    const auto* data = static_cast<const char*> (file.getData());
+    const auto size = file.getSize();
+    if (size < 56 || std::memcmp (data, "VST3", 4) != 0 || juce::ByteOrder::littleEndianInt (data + 4) != 1)
+        return false;
+    for (int i = 8; i < 40; ++i)
+        if (juce::CharacterFunctions::getHexDigitValue ((unsigned char)data[i]) < 0)
+            return false;
+    const auto offset = juce::ByteOrder::littleEndianInt64 (data + 40);
+    if (offset < 48 || offset > size - 8 || std::memcmp (data + offset, "List", 4) != 0)
+        return false;
+    const auto count = juce::ByteOrder::littleEndianInt (data + offset + 4);
+    if (count > (size - offset - 8) / 20)
+        return false;
+    bool component = false;
+    for (size_t i = 0; i < count; ++i)
+    {
+        const auto* entry = data + offset + 8 + 20 * i;
+        const auto start = juce::ByteOrder::littleEndianInt64 (entry + 4);
+        const auto length = juce::ByteOrder::littleEndianInt64 (entry + 12);
+        if (start < 48 || start > offset || length > offset - start)
+            return false;
+        if (std::memcmp (entry, "Comp", 4) == 0)
+        {
+            if (component || length == 0)
+                return false;
+            component = true;
+        }
+    }
+    return component;
+}
 } // namespace
 
 juce::String InstrumentPresets::libraryOf (const model::Device& device)
@@ -182,10 +217,28 @@ juce::Result InstrumentPresets::load (juce::AudioPluginInstance& instance, const
         instance.setStateInformation (preset.state.getData(), (int)preset.state.getSize());
         return juce::Result::ok();
     case InstrumentPreset::Kind::program:
-        if (! juce::isPositiveAndBelow (preset.program, instance.getNumPrograms()))
-            return juce::Result::fail (instance.getName() + " has no program " + juce::String (preset.program) + ".");
-        instance.setCurrentProgram (preset.program);
+    {
+        const auto count = instance.getNumPrograms();
+        int index = preset.program;
+        // LV2 enumeration order can change between the listing and the playing instance.
+        if (instance.getPluginDescription().pluginFormatName == "LV2" && preset.name.isNotEmpty())
+        {
+            index = -1;
+            for (int i = 0; i < count; ++i)
+                if (instance.getProgramName (i).trim() == preset.name)
+                {
+                    if (index >= 0)
+                        return juce::Result::fail ("More than one LV2 program is called " + preset.name + ".");
+                    index = i;
+                }
+            if (index < 0)
+                return juce::Result::fail (instance.getName() + " has no program named " + preset.name + ".");
+        }
+        if (! juce::isPositiveAndBelow (index, count))
+            return juce::Result::fail (instance.getName() + " has no program " + juce::String (index) + ".");
+        instance.setCurrentProgram (index);
         return juce::Result::ok();
+    }
     case InstrumentPreset::Kind::discovered:
         return plugins::ClapPluginFormat::loadPreset (instance, preset.discovered);
     case InstrumentPreset::Kind::stateFile:
@@ -193,6 +246,16 @@ juce::Result InstrumentPresets::load (juce::AudioPluginInstance& instance, const
         juce::MemoryBlock data;
         if (! preset.file.loadFileAsData (data) || data.isEmpty())
             return juce::Result::fail ("The preset file " + preset.file.getFileName() + " could not be read.");
+        if (preset.file.hasFileExtension ("vstpreset"))
+        {
+            if (! validVst3Chunks (data))
+                return juce::Result::fail ("Invalid VST3 preset file " + preset.file.getFileName() + ".");
+            auto* client = instance.getVST3Client();
+            if (client == nullptr || ! client->setPreset (data))
+                return juce::Result::fail (instance.getName() + " could not load " + preset.file.getFileName() +
+                                           ". Check that it is a preset for this VST3 plugin.");
+            return juce::Result::ok();
+        }
         const auto state = stateFromFile (instance, data);
         if (state.isEmpty())
             return juce::Result::fail (instance.getName() + " can't take a preset file as its state.");
@@ -229,6 +292,7 @@ std::vector<InstrumentPreset> InstrumentPresets::findPrograms (juce::AudioPlugin
     if (count < 2)
         return found;
     std::set<juce::String> seen;
+    const bool lv2 = instance.getPluginDescription().pluginFormatName == "LV2";
     for (int i = 0; i < count && (int)found.size() < most; ++i)
     {
         const auto name = instance.getProgramName (i).trim();
@@ -238,7 +302,8 @@ std::vector<InstrumentPreset> InstrumentPresets::findPrograms (juce::AudioPlugin
         preset.name = name;
         preset.kind = InstrumentPreset::Kind::program;
         preset.program = i;
-        preset.id = "program:" + juce::String (i) + ":" + name;
+        // The sound index must also survive a different LV2 program order.
+        preset.id = lv2 ? "program:lv2:" + name : "program:" + juce::String (i) + ":" + name;
         preset.version = version;
         found.push_back (std::move (preset));
     }
@@ -436,6 +501,8 @@ std::vector<InstrumentPreset> InstrumentPresets::findStateFiles (const juce::Arr
             preset.category = f.getParentDirectory() == folder ? juce::String() : inside.replaceCharacter ('\\', '/');
             preset.id = "file:" + where + "/" + f.getRelativePathFrom (folder).replaceCharacter ('\\', '/');
             preset.version = fileVersion (f);
+            if (f.hasFileExtension ("vstpreset"))
+                preset.version += ":vst3"; // Remeasure files previously treated as raw state.
             found.push_back (std::move (preset));
         }
     }
@@ -462,7 +529,7 @@ juce::MemoryBlock InstrumentPresets::stateFromFile (juce::AudioPluginInstance& i
             return size;
         };
         const auto chunk = find ("CcnK", size);
-        const auto at = std::memcmp (bytes, "VC2!", 4) == 0 && size > 8 ? size_t {}
+        const auto at = size > 8 && std::memcmp (bytes, "VC2!", 4) == 0 ? size_t {}
                         : chunk < size                                  ? find ("VC2!", size)
                                                                         : size;
         auto xml = at < size ? juce::parseXML (file.toString()) : nullptr;

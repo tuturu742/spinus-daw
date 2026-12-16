@@ -8,6 +8,9 @@ Spinus suggests the project's name for the file, in the project's folder. A proj
 is suggested as `Untitled`, in your Music folder. If there is nothing to export (the playlist is empty,
 or the pattern is), the window says so before asking for a file name.
 
+During offline export, Spinus checks the processing delay of LV2 effects before the song starts
+so tracks and stems stay in time. This happens automatically.
+
 ![Export audio](images/export.png)
 
 | Setting | Choices |
