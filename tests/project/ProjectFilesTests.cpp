@@ -10,6 +10,7 @@
 #include "model/Validation.h"
 #include "project/AudioImport.h"
 #include "project/ProjectFiles.h"
+#include "project/SaveJournal.h"
 #if ! JUCE_WINDOWS
 #include <csignal>
 #include <sys/resource.h>
@@ -641,3 +642,56 @@ TEST_CASE ("A third-party plugin's settings survive save and load", "[project][e
     CHECK (std::abs (plugin->getAudioPluginInstance()->getParameters()[2]->getValue() - value) < 1.0e-3f);
 }
 #endif
+
+TEST_CASE ("Opening after interrupted replacements restores the previous save", "[project][save-safety]")
+{
+    TempFolder temp;
+    const auto folder = temp.root.getChildFile ("Song");
+    const auto data = exampleData();
+    requireOk (saveProject (folder, data));
+    const auto original = folder.getChildFile ("audio/old.wav");
+    REQUIRE (original.replaceWithText ("previous take"));
+    requireOk (Checkpoints (folder).create ("Keep this", data));
+    const auto added = folder.getChildFile ("audio/new.wav");
+    {
+        SaveJournal journal (folder);
+        requireOk (journal.prepareCheckpoints ({}));
+        juce::TemporaryFile state (folder.getChildFile ("plugin-states/3.bin")), take (original), extra (added),
+            modelFile (findProjectFile (folder));
+        for (auto* file : { &state, &take, &extra, &modelFile })
+        {
+            REQUIRE (file->getFile().replaceWithText ("replacement"));
+            requireOk (journal.protect (*file));
+        }
+        requireOk (journal.begin());
+        REQUIRE (take.overwriteTargetFileWithTemporary());
+        REQUIRE (extra.overwriteTargetFileWithTemporary());
+        REQUIRE (state.overwriteTargetFileWithTemporary());
+        REQUIRE (modelFile.overwriteTargetFileWithTemporary());
+        // The process ends after the final rename but before the journal has been retired.
+    }
+    REQUIRE (Checkpoints (folder).list().empty());
+    ProjectData loaded;
+    requireOk (loadProject (folder, loaded));
+    CHECK (loaded.project == data.project);
+    CHECK (loaded.deviceStates == data.deviceStates);
+    CHECK (original.loadFileAsString() == "previous take");
+    CHECK_FALSE (added.exists());
+    CHECK (Checkpoints (folder).find ("Keep this").has_value());
+    CHECK_FALSE (folder.getChildFile (".spinus-rollback").exists());
+    requireOk (loadProject (folder, loaded));
+    CHECK (loaded.deviceStates == data.deviceStates);
+}
+
+TEST_CASE ("An unreadable save journal never falls through to salvage", "[project][save-safety]")
+{
+    TempFolder temp;
+    const auto data = exampleData();
+    requireOk (saveProject (temp.root, data));
+    REQUIRE (temp.root.getChildFile (".spinus-rollback").replaceWithText ("foreign file"));
+    OpenReport report;
+    ProjectData result;
+    REQUIRE (loadProject (temp.root, result, report).failed());
+    REQUIRE (saveProject (temp.root, data).failed());
+    CHECK (temp.root.getChildFile (".spinus-rollback").loadFileAsString() == "foreign file");
+}

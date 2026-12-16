@@ -259,6 +259,11 @@ Each change is one undo step, and Spinus renders the tuned vocal in the backgrou
   until the project is saved. Opening and starting aren't undo steps, like File › Open and
   File › New.
 
+An agent can check when Spinus last made a recovery copy and explain an autosave warning
+(`autosave_status`). After you fix the problem, ask it to try again (`retry_autosave`).
+A successful retry leaves your edits marked as unsaved. Ask the agent to save the project
+(`save_project`) to keep them in the project file.
+
 ## Checkpoints
 
 An agent can use [checkpoints](projects.md#checkpoints) as you do: "keep this as Mix A", "make a second mix

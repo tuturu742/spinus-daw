@@ -60,6 +60,8 @@ public:
 
     /** Saves an autosave now if anything changed since the last save or autosave. */
     juce::Result autosave();
+    const juce::String& getAutosaveError() const noexcept { return autosaveError; }
+    juce::Time getLastAutosave() const noexcept { return lastAutosave; }
 
     /** Opening a damaged project opens what can be read of it, or its newest autosave (project::loadProject),
         with unsaved changes: the damaged file stays as it is until the user saves. What happened, until then. */
@@ -139,6 +141,7 @@ public:
 
 private:
     void timerCallback() override;
+    juce::Result writeAutosave();
     void historyChanged();
     void addToRecent (const juce::File&);
     void closeCurrent(); // releases the lock and drops an untitled project's autosaves
@@ -162,6 +165,8 @@ private:
     uint64_t savedStateId = 0, autosavedStateId = 0;
     std::map<model::DeviceId, juce::MemoryBlock> savedStates, autosavedStates;
     bool lastNotifiedUnsaved = false;
+    juce::String autosaveError;
+    juce::Time lastAutosave;
 
     mutable std::optional<std::vector<project::Checkpoint>> checkpointList; // as last read from the folder
     juce::String currentCheckpoint, previousCheckpoint;                     // ids; empty for none

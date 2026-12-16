@@ -1,5 +1,6 @@
 #include "ProjectFiles.h"
 #include "ProjectSave.h"
+#include "SaveJournal.h"
 
 #if JUCE_WINDOWS
 #define WIN32_LEAN_AND_MEAN
@@ -72,14 +73,22 @@ public:
     }
 
     /** Renames every file into place, in the order written. */
-    juce::Result commit()
+    juce::Result commit (SaveJournal* journal)
     {
+        if (journal != nullptr)
+        {
+            for (const auto& file : files)
+                if (auto r = journal->protect (*file); r.failed())
+                    return r;
+            if (auto r = journal->begin(); r.failed())
+                return r;
+        }
         for (auto& temp : files)
             if (! temp->overwriteTargetFileWithTemporary())
                 return juce::Result::fail ("Spinus could not replace " + temp->getTargetFile().getFullPathName() +
                                            describeWriteProblem (temp->getTargetFile()));
         files.clear();
-        return juce::Result::ok();
+        return journal != nullptr ? journal->finish() : juce::Result::ok();
     }
 
 private:
@@ -89,7 +98,7 @@ private:
 juce::String stateFileName (model::DeviceId id) { return juce::String (id.value) + ".bin"; }
 
 juce::Result writeModelAndStates (const juce::File& folder, const juce::File& modelFile, const ProjectData& data,
-                                  bool removeStaleStates, PendingFiles pending = {})
+                                  bool removeStaleStates, PendingFiles pending = {}, SaveJournal* journal = nullptr)
 {
     const auto states = folder.getChildFile (statesFolder);
 
@@ -104,7 +113,7 @@ juce::Result writeModelAndStates (const juce::File& folder, const juce::File& mo
     if (auto r = pending.write (modelFile, json.toRawUTF8(), json.getNumBytesAsUTF8()); r.failed())
         return r;
 
-    if (auto r = pending.commit(); r.failed())
+    if (auto r = pending.commit (journal); r.failed())
         return r;
 
     if (removeStaleStates)
@@ -217,8 +226,14 @@ juce::Result saveProject (const juce::File& folder, const ProjectData& data)
     return ProjectSave (folder).write (data);
 }
 
-void ProjectSave::includeAudioFrom (const juce::File& original)
+void ProjectSave::includeProject (const juce::File& original)
 {
+    if (original == juce::File())
+    {
+        checkpoints = juce::File();
+        return;
+    }
+    checkpoints = original.getChildFile (checkpointsFolder);
     const auto oldAudio = original.getChildFile (audioFolder);
     for (const auto& file : oldAudio.findChildFiles (juce::File::findFiles, true))
     {
@@ -252,11 +267,45 @@ juce::String ProjectSave::collect (const juce::File& source)
 
 juce::Result ProjectSave::write (const ProjectData& data) const
 {
+    // Build a new project beside its destination. On failure the user can retry with the same name.
+    if (checkpoints && ! folder.exists())
+    {
+        const auto stage = folder.getSiblingFile (".spinus-new-" + juce::Uuid().toString());
+        const juce::ScopeGuard cleanup { [&] { stage.deleteRecursively(); } };
+        ProjectSave next (stage.getChildFile (folder.getFileName()));
+        next.checkpoints = checkpoints;
+        for (const auto& [target, source] : copies)
+            next.copies.emplace (next.folder.getChildFile (target.getRelativePathFrom (folder)), source);
+        if (auto r = next.writeHere (data); r.failed())
+            return r;
+        return SaveJournal::installNew (next.folder, folder);
+    }
+    const bool emptyDestination =
+        checkpoints && folder.isDirectory() && folder.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0;
+    const auto result = writeHere (data);
+    if (emptyDestination && result.failed())
+    {
+        // Leave a user-created empty folder reusable. Only remove empty directories we created.
+        for (const auto* name : { audioFolder, statesFolder })
+        {
+            const auto directory = folder.getChildFile (name);
+            if (directory.isDirectory() && ! directory.isSymbolicLink())
+                directory.deleteFile();
+        }
+    }
+    return result;
+}
+
+juce::Result ProjectSave::writeHere (const ProjectData& data) const
+{
     if (! folder.createDirectory())
         return juce::Result::fail ("Spinus could not create the folder " + folder.getFullPathName() +
                                    describeWriteProblem (folder));
 
-    folder.getChildFile (audioFolder).createDirectory();
+    if (auto r = SaveJournal::recover (folder); r.failed())
+        return r;
+    if (auto r = folder.getChildFile (audioFolder).createDirectory(); r.failed())
+        return r;
 
     // Keep the .spn file's name if the folder was renamed; an older project gets a .spn in place of
     // its project.json, removed once the .spn is written.
@@ -264,12 +313,20 @@ juce::Result ProjectSave::write (const ProjectData& data) const
     if (! modelFile.hasFileExtension (projectFileExtension))
         modelFile = folder.getChildFile (projectName (folder) + projectFileExtension);
 
+    SaveJournal journal (folder);
+    if (checkpoints)
+        if (auto r = journal.prepareCheckpoints (*checkpoints); r.failed())
+            return r;
     PendingFiles pending;
     for (const auto& [target, source] : copies)
         if (auto r = pending.copy (source, target); r.failed())
             return r;
-    if (auto r = writeModelAndStates (folder, modelFile, data, true, std::move (pending)); r.failed())
+    if (auto r = writeModelAndStates (folder, modelFile, data, true, std::move (pending), &journal); r.failed())
+    {
+        if (auto rollback = journal.rollback(); rollback.failed())
+            return juce::Result::fail (r.getErrorMessage() + ". Recovery is pending. " + rollback.getErrorMessage());
         return r;
+    }
 
     folder.getChildFile (legacyProjectJson).deleteFile();
     return juce::Result::ok();
@@ -280,6 +337,8 @@ juce::Result loadProject (const juce::File& folder, ProjectData& result)
     if (! folder.isDirectory())
         return juce::Result::fail (folder.getFullPathName() + " is not a project folder");
 
+    if (auto r = SaveJournal::recover (folder); r.failed())
+        return r;
     return readModelAndStates (folder, result);
 }
 
@@ -288,7 +347,8 @@ juce::Result loadProject (const juce::File& folder, ProjectData& result, OpenRep
     report = {};
     auto strict = loadProject (folder, result);
     const auto file = findProjectFile (folder);
-    if (strict.wasOk() || ! folder.isDirectory() || ! file.existsAsFile())
+    if (strict.wasOk() || folder.getChildFile (".spinus-rollback").exists() || ! folder.isDirectory() ||
+        ! file.existsAsFile())
         return strict;
 
     // Damaged. First what the file itself still holds, if it is a project at all.

@@ -5,6 +5,7 @@
 #include "commands/CommandRegistry.h"
 #include "core/Log.h"
 #include "project/ProjectSave.h"
+#include "project/SaveJournal.h"
 
 #include <set>
 
@@ -70,6 +71,7 @@ bool ProjectDocument::hasUnsavedChanges() const
 
 void ProjectDocument::markSaved()
 {
+    autosaveError.clear();
     savedStateId = autosavedStateId = session.getHistory().getStateId();
     savedStates = autosavedStates = session.getAdapter().captureDeviceStates();
     lastNotifiedUnsaved = false;
@@ -87,6 +89,8 @@ void ProjectDocument::historyChanged()
 
 void ProjectDocument::closeCurrent()
 {
+    autosaveError.clear();
+    lastAutosave = {};
     lock = nullptr;
     if (untitledFolder != juce::File())
         untitledFolder.deleteRecursively();
@@ -165,9 +169,11 @@ juce::Result ProjectDocument::openFolder (const juce::File& projectFolder)
 
 juce::Result ProjectDocument::saveWithAudio (const juce::File& projectFolder)
 {
+    if (auto r = project::SaveJournal::recover (projectFolder); r.failed())
+        return r;
     project::ProjectSave save (projectFolder);
-    if (! isUntitled() && folder != projectFolder)
-        save.includeAudioFrom (folder);
+    if (folder != projectFolder)
+        save.includeProject (folder);
 
     auto data = session.captureProjectData();
     std::set<juce::String> sources;
@@ -260,6 +266,8 @@ juce::Result ProjectDocument::saveAs (juce::File newFolder)
     if (newFolder == folder)
         return save();
 
+    if (! isUntitled() && (newFolder.isAChildOf (folder) || folder.isAChildOf (newFolder)))
+        return juce::Result::fail ("Choose a separate folder for the copy, outside the current project.");
     const auto started = now();
     return noted ("Saved as", "save as", newFolder, started, saveIntoNewFolder (newFolder));
 }
@@ -285,13 +293,6 @@ juce::Result ProjectDocument::saveIntoNewFolder (juce::File newFolder)
     const auto current = currentCheckpoint, previous = previousCheckpoint;
     const auto checkpointId = checkpointStateId;
     auto states = std::move (checkpointStates);
-    const auto newCheckpoints = project::Checkpoints (newFolder).getFolder();
-    newCheckpoints.deleteRecursively();
-    if (! isUntitled())
-        if (const auto old = project::Checkpoints (folder).getFolder(); old.isDirectory())
-            if (! old.copyDirectoryTo (newCheckpoints))
-                core::Logs::warning ("project", "Could not copy the checkpoints to " + newFolder.getFullPathName());
-
     closeCurrent();
     currentCheckpoint = current;
     previousCheckpoint = previous;
@@ -309,6 +310,17 @@ juce::Result ProjectDocument::saveIntoNewFolder (juce::File newFolder)
 //==============================================================================
 juce::Result ProjectDocument::autosave()
 {
+    const auto result = writeAutosave();
+    if (autosaveError != result.getErrorMessage())
+    {
+        autosaveError = result.getErrorMessage();
+        sendChangeMessage();
+    }
+    return result;
+}
+
+juce::Result ProjectDocument::writeAutosave()
+{
     const auto stateId = session.getHistory().getStateId();
     auto data = session.captureProjectData();
     if (stateId == autosavedStateId && data.deviceStates == autosavedStates)
@@ -318,12 +330,13 @@ juce::Result ProjectDocument::autosave()
     if (isUntitled() && untitledFolder == juce::File())
     {
         const auto now = juce::Time::getCurrentTime();
-        untitledFolder =
+        const auto candidate =
             getUnsavedRoot().getChildFile (now.formatted ("Untitled %Y%m%d-%H%M%S")).getNonexistentSibling (true);
-        if (! untitledFolder.createDirectory())
-            return noted ("Autosaved", "autosave", untitledFolder, started,
-                          juce::Result::fail ("Spinus could not create the folder " + untitledFolder.getFullPathName() +
-                                              project::describeWriteProblem (untitledFolder)));
+        if (! candidate.createDirectory())
+            return noted ("Autosaved", "autosave", candidate, started,
+                          juce::Result::fail ("Spinus could not create the folder " + candidate.getFullPathName() +
+                                              project::describeWriteProblem (candidate)));
+        untitledFolder = candidate;
         lock = std::make_unique<project::SessionLock> (untitledFolder);
     }
 
@@ -332,6 +345,7 @@ juce::Result ProjectDocument::autosave()
     if (auto r = project::Autosaves (where).save (data); r.failed())
         return noted ("Autosaved", "autosave", where, started, r);
 
+    lastAutosave = juce::Time::getCurrentTime();
     autosavedStateId = stateId;
     autosavedStates = std::move (states);
     return noted ("Autosaved", "autosave", where, started, juce::Result::ok());
@@ -339,9 +353,8 @@ juce::Result ProjectDocument::autosave()
 
 void ProjectDocument::timerCallback()
 {
-    // A failed autosave is retried next time; the user's own saves report their problems.
-    [[maybe_unused]] const auto result = autosave();
-    jassert (result.wasOk());
+    // The warning stays visible until a retry or a manual save succeeds.
+    juce::ignoreUnused (autosave());
 }
 
 juce::String ProjectDocument::describeDamage() const
@@ -380,6 +393,12 @@ std::optional<ProjectDocument::Recovery> ProjectDocument::findRecovery (const ju
     if (! project::SessionLock::previousSessionCrashed (projectFolder))
         return std::nullopt;
 
+    // A replacement .spn can be newer than the recovery copy until the interrupted save is undone.
+    if (auto result = project::SaveJournal::recover (projectFolder); result.failed())
+    {
+        core::Logs::warning ("project", result.getErrorMessage());
+        return std::nullopt;
+    }
     const project::Autosaves autosaves (projectFolder);
     const auto all = autosaves.list();
     const auto newest =
@@ -423,6 +442,10 @@ std::vector<ProjectDocument::Recovery> ProjectDocument::findRecoveries() const
 
 juce::Result ProjectDocument::recover (const Recovery& recovery)
 {
+    if (project::SessionLock::getState (recovery.projectFolder) == project::SessionLock::State::openInSpinus)
+        return juce::Result::fail ("This project is already open in Spinus.");
+    if (auto r = project::SaveJournal::recover (recovery.projectFolder); r.failed())
+        return r;
     project::ProjectData data;
     if (auto r = project::loadProject (recovery.autosave, data); r.failed())
         return noted ("Recovered", "recover", recovery.autosave, now(), r);
@@ -576,6 +599,7 @@ juce::Result ProjectDocument::switchToCheckpoint (const project::Checkpoint& che
     const bool wasPlaying = session.isPlaying();
 
     session.loadProject (std::move (data));
+    autosaveError.clear();
     autosavedStateId = session.getHistory().getStateId();
     autosavedStates = session.getAdapter().captureDeviceStates();
     markAtCheckpoint (checkpoint.getId());
