@@ -394,6 +394,9 @@ private:
 private:
     Workspace workspace;
     HintBar hintBar;
+    void updateAutosaveWarning();
+    juce::Label autosaveWarning, autosaveReason;
+    juce::TextButton retryAutosave { "Retry" }, saveElsewhere { "Save As..." };
     LoadingOverlay loadingOverlay; // while a project opens
     TypingKeyboard typingKeyboard { [this] (int note, bool down)
                                     { session.getRecorder().playComputerKey (note, down); } };

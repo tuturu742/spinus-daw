@@ -68,11 +68,22 @@ before closing.
 If Spinus runs out of space while writing a save, it keeps the previously saved files in place.
 Free some space or use **Save as...** to save somewhere else. If **Save as...** fails, you can keep
 working in the original project with the same audio paths and undo and redo history.
+Choose a separate folder for the copy, such as a new folder beside the original project.
+If Spinus closes partway through replacing a saved project, it restores the previous save when you
+next open it. This includes the destination's checkpoints. Leave any hidden `.spinus-rollback`
+folder in place so Spinus can finish recovery.
 
 ## Autosave and recovery
 
 Every 2 minutes, if anything changed, Spinus saves a copy of your work in the project's `.autosave`
 folder and keeps the newest 10 copies. A project that was never saved is autosaved too.
+
+If a copy fails, **Autosave failed** stays at the bottom of the window with the time of the last
+successful autosave in this session, if any. Hover over the message for details. Fix the problem
+and click **Retry** to make a recovery copy, or use **Save As...** to save somewhere else.
+After a successful retry, use **Save** as usual to keep your changes in the project.
+
+![Autosave warning with Retry and Save As buttons](images/autosave-warning.png)
 
 If Spinus closes unexpectedly (a crash, a power cut), it offers your autosaved work the next time you
 start it, or when you open that project again:

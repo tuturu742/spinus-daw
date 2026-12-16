@@ -651,3 +651,48 @@ TEST_CASE ("Work that waits for a window to be on the screen still runs without 
     juce::MessageManager::getInstance()->runDispatchLoopUntil (400);
     CHECK (! ranForGone);
 }
+
+TEST_CASE ("An autosave warning stays until Retry or Save As succeeds", "[ui][document][save-safety]")
+{
+    Ui ui;
+    ui.view.setSize (1100, 690);
+    const auto folder = ui.root.getChildFile ("Song");
+    REQUIRE (ui.document.saveAs (folder).wasOk());
+    ui.edit();
+    REQUIRE (ui.document.autosave().wasOk());
+    const auto previous = ui.document.getLastAutosave();
+    const auto blocked = folder.getChildFile (".autosave");
+    REQUIRE (blocked.moveFileTo (folder.getChildFile ("earlier")));
+    REQUIRE (blocked.replaceWithText ("blocked"));
+    ui.edit();
+    REQUIRE (ui.document.autosave().failed());
+    ui.document.dispatchPendingMessages();
+    auto* warning = dynamic_cast<juce::Label*> (ui.view.findChildWithID ("autosaveWarning"));
+    REQUIRE (warning != nullptr);
+    CHECK (warning->isVisible());
+    CHECK (warning->getText().contains (previous.formatted ("%H:%M:%S")));
+    ui.view.getHintBar().showMessage ("Hover over the warning for the full file path.");
+    CHECK (warning->isVisible());
+    SECTION ("retry")
+    {
+        auto* button = dynamic_cast<juce::TextButton*> (ui.view.findChildWithID ("retryAutosave"));
+        REQUIRE (button != nullptr);
+        button->onClick();
+        CHECK (warning->isVisible());
+        REQUIRE (blocked.deleteFile());
+        button->onClick();
+        CHECK (ui.document.hasUnsavedEdits());
+    }
+    SECTION ("save elsewhere")
+    {
+        auto* button = dynamic_cast<juce::TextButton*> (ui.view.findChildWithID ("autosaveSaveAs"));
+        REQUIRE (button != nullptr);
+        ui.chosenFile = ui.root.getChildFile ("Elsewhere");
+        button->onClick();
+        CHECK (ui.document.getFolder() == ui.chosenFile);
+        CHECK_FALSE (ui.document.hasUnsavedEdits());
+    }
+    ui.document.dispatchPendingMessages();
+    CHECK_FALSE (warning->isVisible());
+    CHECK (ui.document.getAutosaveError().isEmpty());
+}

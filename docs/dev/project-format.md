@@ -21,10 +21,19 @@ the format cannot change by accident.
 On Save and Save As, `ProjectSave` reserves names for external files from the Playlist and Launcher.
 Save As also brings along the original project's whole audio folder, including recordings used only by
 checkpoints. Spinus stages the audio, plugin states and model in temporary files beside their destinations.
-If a write fails, the previous files stay in place. Once all writes succeed, Spinus renames the files one
-at a time, with the `.spn` file last, then removes stale states. Each rename is atomic. An interruption
-between renames can leave files from different saves. The open session adopts the new paths after the
-save succeeds, through one `project.relocateAudio` command.
+For a new destination, Save As builds the project under a hidden sibling and renames it into place.
+
+Before replacement, `SaveJournal` prepares a hidden staging directory. It keeps previous files in
+`old/` and copies of newly added files in `added/`, using hard links where possible. Save As also
+stages the incoming checkpoints in `next/`. Renaming the directory to `.spinus-rollback` activates
+recovery. Spinus moves any previous checkpoints into the journal before installing their replacements,
+then replaces files with the `.spn` last. Renaming the journal away commits the save. Cleanup removes
+the retired journal and stale states. The session adopts new paths through one `project.relocateAudio`
+command after success.
+
+On failure or process interruption, Spinus restores the previous files and checkpoints and removes
+matching additions before opening or saving again. If recovery fails, the journal stays in place for
+another attempt. This handles process interruptions and assumes the filesystem retains completed writes.
 
 ## Rules
 

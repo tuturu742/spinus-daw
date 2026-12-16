@@ -3052,3 +3052,25 @@ TEST_CASE ("problem_plugins lists the plugins that did not load, with why, and t
         }
     CHECK (listed);
 }
+
+TEST_CASE ("An agent can check and retry a failed autosave with AI off", "[ai][agents][save-safety]")
+{
+    Fixture f (false);
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    const auto settings = f.folder.root.getChildFile ("settings");
+    f.document = std::make_unique<ProjectDocument> (f.session, settings);
+    REQUIRE (settings.createDirectory());
+    const auto blocked = settings.getChildFile ("Unsaved");
+    REQUIRE (blocked.replaceWithText ("blocked"));
+    REQUIRE_FALSE ((bool)f.call (id, "run_commands", tempo (145))["isError"]);
+    REQUIRE ((bool)f.call (id, "retry_autosave", none())["isError"]);
+    const auto status = juce::JSON::parse (said (f.call (id, "autosave_status", none())));
+    CHECK (status["error"].toString().isNotEmpty());
+    CHECK (status["lastAutosave"].toString().isEmpty());
+    REQUIRE (blocked.deleteFile());
+    const auto ok = juce::JSON::parse (said (f.call (id, "retry_autosave", none())));
+    CHECK (ok["error"].toString().isEmpty());
+    CHECK (ok["lastAutosave"].toString().isNotEmpty());
+    CHECK (f.document->hasUnsavedEdits());
+}

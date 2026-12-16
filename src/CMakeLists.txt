@@ -210,6 +210,8 @@ add_library (spinus_core STATIC
     project/ProjectFiles.cpp
     project/ProjectFiles.h
     project/ProjectSave.h
+    project/SaveJournal.cpp
+    project/SaveJournal.h
     session/SelfTest.cpp
     session/TextLocale.cpp
     session/TextLocale.h

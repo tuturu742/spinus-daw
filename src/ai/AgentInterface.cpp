@@ -1514,6 +1514,12 @@ juce::var AgentInterface::nativeTools() const
         Does::reads));
     if (host.document)
     {
+        tools.add (tool ("autosave_status", "The last successful autosave this session and any current failure.",
+                         noInput, Does::reads));
+        tools.add (tool ("retry_autosave",
+                         "Retry the recovery copy now if the open project has changed. "
+                         "Does not replace the saved project.",
+                         noInput, Does::adds));
         const auto which = property ("string", "The checkpoint's name, as list_checkpoints shows it");
         tools.add (tool ("list_checkpoints",
                          "The open project's checkpoints (Edit > Checkpoints): named copies of the whole project "
@@ -2292,6 +2298,19 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
         if (auto* document = host.document ? host.document() : nullptr)
             document->getCheckpointAudio().stop(); // a checkpoint being listened to (play_checkpoint)
         return reply (text ("Stopped."));
+    }
+    if (name == "autosave_status" || name == "retry_autosave")
+    {
+        auto* document = host.document ? host.document() : nullptr;
+        if (document == nullptr)
+            return reply (text ("No project document is available.", true));
+        if (name == "retry_autosave")
+            if (auto result = document->autosave(); result.failed())
+                return reply (text (result.getErrorMessage(), true));
+        const auto last = document->getLastAutosave();
+        return reply (text (juce::JSON::toString (
+            object ({ { "lastAutosave", last == juce::Time() ? juce::String() : last.toISO8601 (true) },
+                      { "error", document->getAutosaveError() } }))));
     }
     if (name == "compare_checkpoints" && (bool)arguments["sound"])
         return compareCheckpointSound (arguments, reply);

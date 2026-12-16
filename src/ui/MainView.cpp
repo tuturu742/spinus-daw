@@ -617,6 +617,19 @@ MainView::MainView (Session& s, ProjectDocument* d) : session (s), document (d),
     addChildComponent (*assistant);
     addAndMakeVisible (workspace);
     addAndMakeVisible (hintBar);
+    addChildComponent (autosaveWarning);
+    addChildComponent (autosaveReason);
+    addChildComponent (retryAutosave);
+    addChildComponent (saveElsewhere);
+    autosaveWarning.setComponentID ("autosaveWarning");
+    retryAutosave.setComponentID ("retryAutosave");
+    saveElsewhere.setComponentID ("autosaveSaveAs");
+    retryAutosave.onClick = [this]
+    {
+        if (document != nullptr)
+            hintBar.showMessage (document->autosave().wasOk() ? "Autosave up to date" : document->getAutosaveError());
+    };
+    saveElsewhere.onClick = [this] { saveAsThen ({}); };
     addChildComponent (assistantResizer);
     addChildComponent (loadingOverlay);
     session.onLoadProgress = [this] (int done, int total, const juce::String& what)
@@ -741,6 +754,7 @@ MainView::MainView (Session& s, ProjectDocument* d) : session (s), document (d),
     if (document != nullptr)
     {
         document->addChangeListener (this);
+        updateAutosaveWarning();
         listOpenProject();
     }
 
@@ -1059,8 +1073,40 @@ juce::Array<juce::File> MainView::getDemoSongs() const
     return demoBundled != juce::File() ? demo::listDemos (demoBundled) : demo::findBundledDemos();
 }
 
+void MainView::updateAutosaveWarning()
+{
+    const bool show = document != nullptr && document->getAutosaveError().isNotEmpty();
+    if (show)
+    {
+        const auto last = document->getLastAutosave();
+        const auto when = last == juce::Time() ? juce::String ("No autosave yet this session")
+                                               : "Last autosave " + last.formatted ("%Y-%m-%d %H:%M:%S");
+        autosaveWarning.setText ("Autosave failed    " + when, juce::dontSendNotification);
+        autosaveWarning.setColour (juce::Label::textColourId, lookAndFeel.getTheme().get ("dangerText"));
+        const auto& error = document->getAutosaveError();
+        auto reason = error;
+        if (error.endsWith (" is a file, not a folder"))
+            reason = "A file blocks the autosave folder. Move the file or save the project elsewhere.";
+        else if (error.endsWith ("the disk is full"))
+            reason = "The disk is full. Free up space or save the project elsewhere.";
+        else if (error.contains ("no permission to write") || error.contains ("read-only"))
+            reason = "Spinus needs write access. Check permissions or save the project elsewhere.";
+        autosaveReason.setText (reason, juce::dontSendNotification);
+        autosaveReason.setTooltip (error);
+        autosaveReason.setHelpText (error);
+    }
+    if (show == autosaveWarning.isVisible())
+        return;
+    autosaveWarning.setVisible (show);
+    autosaveReason.setVisible (show);
+    retryAutosave.setVisible (show);
+    saveElsewhere.setVisible (show);
+    resized();
+}
+
 void MainView::changeListenerCallback (juce::ChangeBroadcaster*)
 {
+    updateAutosaveWarning();
     listOpenProject();
     updateTitle();
     commandManager.commandStatusChanged();
@@ -2182,6 +2228,14 @@ void MainView::resized()
     menuBar.setBounds (area.removeFromTop (menuBarHeight));
     topBar->setBounds (area.removeFromTop (topBarHeight));
     hintBar.setBounds (area.removeFromBottom (hintBarHeight));
+    if (autosaveWarning.isVisible())
+    {
+        auto bar = area.removeFromBottom (52).reduced (6, 4);
+        saveElsewhere.setBounds (bar.removeFromRight (100).reduced (3, 7));
+        retryAutosave.setBounds (bar.removeFromRight (76).reduced (3, 7));
+        autosaveWarning.setBounds (bar.removeFromTop (22));
+        autosaveReason.setBounds (bar);
+    }
 
     browser->setVisible (browserVisible);
     browserResizer.setVisible (browserVisible);

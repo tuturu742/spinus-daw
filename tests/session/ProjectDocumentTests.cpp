@@ -4,6 +4,7 @@
 #include "../model/ExampleProject.h"
 #include "commands/CommandRegistry.h"
 #include "engine/EngineHost.h"
+#include "project/SaveJournal.h"
 #include "session/ProjectDocument.h"
 
 using namespace spinus;
@@ -312,6 +313,20 @@ TEST_CASE ("After a crash, a saved project's autosave can be recovered", "[sessi
     const auto unsaved = f.session.getProject();
     requireOk (f.document->autosave());
 
+    SECTION ("after replacing the project file during a save")
+    {
+        project::SaveJournal journal (folder);
+        juce::TemporaryFile modelFile (project::findProjectFile (folder));
+        // Even a save with unchanged model contents can give the file a newer timestamp.
+        REQUIRE (project::findProjectFile (folder).copyFileTo (modelFile.getFile()));
+        REQUIRE (
+            modelFile.getFile().setLastModificationTime (juce::Time::getCurrentTime() + juce::RelativeTime::hours (1)));
+        requireOk (journal.protect (modelFile));
+        requireOk (journal.begin());
+        REQUIRE (modelFile.overwriteTargetFileWithTemporary());
+    }
+    SECTION ("during editing") {}
+
     // The session "crashes": the lock stays behind, naming a process that is gone.
     f.document = nullptr;
     Fixture::simulateCrash (folder);
@@ -485,4 +500,60 @@ TEST_CASE ("Checkpoints: create, change, switch between them and back, with the 
     CHECK (f.document->getCheckpoints().size() == 1);
     CHECK (volume() == -90);
     CHECK (f.document->hasChangesSinceCheckpoint());
+}
+
+TEST_CASE ("An untitled project gets a lock when its first autosave is retried", "[session][document][save-safety]")
+{
+    Fixture f;
+    const auto settings = f.temp.root.getChildFile ("settings");
+    REQUIRE (settings.createDirectory());
+    const auto unsaved = settings.getChildFile ("Unsaved");
+    REQUIRE (unsaved.replaceWithText ("blocked"));
+    f.addPattern();
+    REQUIRE (f.document->autosave().failed());
+    CHECK (f.document->getAutosaveError().isNotEmpty());
+    CHECK (f.document->getLastAutosave() == juce::Time());
+    REQUIRE (unsaved.deleteFile());
+    requireOk (f.document->autosave());
+    CHECK (f.document->getAutosaveError().isEmpty());
+    CHECK (f.document->getLastAutosave() != juce::Time());
+    const auto folders = unsaved.findChildFiles (juce::File::findDirectories, false);
+    REQUIRE (folders.size() == 1);
+    CHECK (project::SessionLock::getState (folders[0]) == project::SessionLock::State::openInSpinus);
+    CHECK (f.document->hasUnsavedEdits());
+    f.document->newProject();
+    CHECK (f.document->getLastAutosave() == juce::Time());
+}
+
+TEST_CASE ("Save As protects the old checkpoints and allows retry", "[session][document][save-safety]")
+{
+    Fixture f;
+    const auto old = f.temp.root.getChildFile ("Old");
+    const auto song = f.temp.root.getChildFile ("New");
+    requireOk (f.document->saveAs (old));
+    requireOk (f.document->createCheckpoint ("Original mix"));
+    f.document->newProject();
+    f.addPattern();
+    requireOk (f.document->saveAs (song));
+    const auto blocked = song.getChildFile ("checkpoints");
+    REQUIRE (blocked.deleteRecursively());
+    REQUIRE (blocked.replaceWithText ("cannot copy a file as a checkpoint folder"));
+    const auto original = project::findProjectFile (old).loadFileAsString();
+    REQUIRE (f.document->saveAs (old).failed());
+    CHECK (f.document->getFolder() == song);
+    CHECK (project::findProjectFile (old).loadFileAsString() == original);
+    CHECK (project::Checkpoints (old).find ("Original mix").has_value());
+    const auto copy = f.temp.root.getChildFile ("Copy");
+    REQUIRE (f.document->saveAs (copy).failed());
+    CHECK_FALSE (copy.exists());
+    REQUIRE (copy.createDirectory());
+    REQUIRE (f.document->saveAs (copy).failed());
+    CHECK (copy.getNumberOfChildFiles (juce::File::findFilesAndDirectories) == 0);
+    REQUIRE (blocked.deleteFile());
+    requireOk (f.document->createCheckpoint ("New mix"));
+    requireOk (f.document->saveAs (copy));
+    CHECK (project::Checkpoints (copy).find ("New mix").has_value());
+    requireOk (f.document->saveAs (old));
+    CHECK (project::Checkpoints (old).find ("New mix").has_value());
+    CHECK_FALSE (project::Checkpoints (old).find ("Original mix").has_value());
 }

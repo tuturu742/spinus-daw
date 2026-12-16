@@ -153,6 +153,9 @@ off or making a new token. Several agents can be connected at once, each in its 
   2 to 15 seconds; `cut` stops exactly at the end; `loop` is exactly as long as the song with the ring-out
   mixed into the start. Use `loop` with `wav` or `flac` whenever the music is meant to repeat (a game, a menu).
   Allow as long as the song takes to render before the answer comes.
+- `autosave_status` returns `lastAutosave` (ISO time, empty before the first successful autosave this
+  session) and `error` (empty when clear). After fixing a failure, `retry_autosave` writes a recovery
+  copy if anything changed and returns the status or the write error. Edits remain unsaved.
 - `save_project`: saves the open project. An untitled one needs `name`: it's saved as a new project of that name
   in the first of the user's folders of projects, or in `folder`: one of those folders or a folder inside one,
   made if it isn't there (`"Album/Act 1"` is inside the first). Keep an album's songs together that way.
