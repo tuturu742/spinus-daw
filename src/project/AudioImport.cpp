@@ -74,7 +74,21 @@ juce::File getDecodedAudioFolder()
     return juce::File::getSpecialLocation (juce::File::tempDirectory).getChildFile ("spinus-decoded-audio");
 }
 
-juce::Result makePlayable (const juce::File& source, const juce::File& folder, juce::File& playable)
+namespace
+{
+juce::File markerFor (const juce::File& file) { return file.getSiblingFile ("." + file.getFileName() + ".decoded"); }
+
+std::unique_ptr<juce::TemporaryFile> stage (const juce::File& target, const juce::File& projectFolder)
+{
+    // Save As copies audio/ recursively. Keep unfinished imports outside it on the same volume.
+    const auto parent = projectFolder == juce::File() ? target.getParentDirectory() : projectFolder;
+    return std::make_unique<juce::TemporaryFile> (
+        target, parent.getChildFile (".spinus-import-" + juce::Uuid().toString() + target.getFileExtension()));
+}
+
+juce::Result preparePlayable (const juce::File& source, const juce::File& folder, juce::File& playable,
+                              std::unique_ptr<juce::TemporaryFile>& staged, juce::String& marker,
+                              const juce::File& projectFolder = {})
 {
     if (! source.existsAsFile())
         return juce::Result::fail (source.getFullPathName() + " does not exist");
@@ -97,8 +111,6 @@ juce::Result makePlayable (const juce::File& source, const juce::File& folder, j
 
     const auto name = source.getFileNameWithoutExtension();
     auto target = folder.getChildFile (name + ".flac");
-    auto markerFor = [] (const juce::File& file)
-    { return file.getSiblingFile ("." + file.getFileName() + ".decoded"); };
     for (int n = 2; target.exists(); ++n)
     {
         const auto stamp = markerFor (target).loadFileAsString();
@@ -111,7 +123,8 @@ juce::Result makePlayable (const juce::File& source, const juce::File& folder, j
         target = folder.getChildFile (name + "(" + juce::String (n) + ").flac");
     }
 
-    const auto partial = target.getSiblingFile (target.getFileName() + ".part");
+    staged = stage (target, projectFolder);
+    const auto& partial = staged->getFile();
     // Spinus's own decoder first; ffmpeg for what it cannot read (all of); and as a last resort, as much
     // as Spinus could read.
     auto result = juce::Result::fail ({});
@@ -119,18 +132,86 @@ juce::Result makePlayable (const juce::File& source, const juce::File& folder, j
         result = decodeWithSpinus (source, partial, false);
     if (result.failed())
     {
-        auto withFfmpeg = decodeWithFfmpeg (source, partial);
-        result = withFfmpeg.wasOk() || ! source.hasFileExtension (ownAudioFormats)
-                     ? withFfmpeg
-                     : decodeWithSpinus (source, partial, true);
+        result = decodeWithFfmpeg (source, partial);
+        if (result.failed() && source.hasFileExtension (ownAudioFormats))
+        {
+            partial.deleteFile(); // FileOutputStream appends to existing files
+            result = decodeWithSpinus (source, partial, true);
+        }
     }
-    if (result.failed() || ! partial.moveFileTo (target))
-    {
-        partial.deleteFile();
-        return result.failed() ? result : juce::Result::fail ("cannot write " + target.getFullPathName());
-    }
-    markerFor (target).replaceWithText (hash + " " + juce::SHA256 (target).toHexString());
+    if (result.failed())
+        return result;
+    marker = hash + " " + juce::SHA256 (partial).toHexString();
     playable = std::move (target);
+    return juce::Result::ok();
+}
+
+juce::Result publish (const juce::TemporaryFile& staged, const juce::String& marker)
+{
+    const auto& target = staged.getTargetFile();
+    if (target.exists() || target.isSymbolicLink() || ! staged.overwriteTargetFileWithTemporary())
+        return juce::Result::fail ("Spinus could not put the imported audio at " + target.getFullPathName());
+    if (marker.isNotEmpty())
+        markerFor (target).replaceWithText (marker);
+    return juce::Result::ok();
+}
+} // namespace
+
+juce::Result makePlayable (const juce::File& source, const juce::File& folder, juce::File& playable)
+{
+    std::unique_ptr<juce::TemporaryFile> staged;
+    juce::String marker;
+    auto result = preparePlayable (source, folder, playable, staged, marker);
+    return result.wasOk() && staged ? publish (*staged, marker) : result;
+}
+
+juce::Result PendingAudio::prepare (const juce::File& source, const juce::File& projectFolder)
+{
+    if (! isImportableAudio (source))
+        return juce::Result::fail ("Unsupported audio file " + source.getFileName());
+    folder = projectFolder;
+    const auto audio = folder == juce::File() ? getDecodedAudioFolder() : folder.getChildFile ("audio");
+    if (auto result = preparePlayable (source, audio, target, staged, marker, folder); result.failed())
+        return result;
+
+    if (folder != juce::File() && ! target.isAChildOf (audio))
+    {
+        if (auto result = audio.createDirectory(); result.failed())
+            return result;
+        target = audio.getChildFile (source.getFileName());
+        if (! target.existsAsFile() || ! target.hasIdenticalContentTo (source))
+        {
+            if (target.exists())
+                target = target.getNonexistentSibling (true);
+            staged = stage (target, projectFolder);
+            if (! source.copyFileTo (staged->getFile()))
+                return juce::Result::fail ("Spinus could not copy " + source.getFileName() +
+                                           describeWriteProblem (target));
+        }
+    }
+
+    const auto& file = staged ? staged->getFile() : target;
+    std::unique_ptr<juce::AudioFormatReader> reader (dsp::getAudioFormats().createReaderFor (file));
+    if (reader == nullptr || reader->sampleRate <= 0.0 || reader->lengthInSamples <= 0)
+        return juce::Result::fail ("Spinus cannot read " + source.getFileName() + " as audio.");
+    seconds = (double)reader->lengthInSamples / reader->sampleRate;
+    modified = file.getLastModificationTime();
+    size = file.getSize();
+    return juce::Result::ok();
+}
+
+juce::Result PendingAudio::finish (juce::String& path)
+{
+    if (staged)
+    {
+        if (auto result = publish (*staged, marker); result.failed())
+            return result;
+    }
+    else if (! target.existsAsFile() || target.getLastModificationTime() != modified || target.getSize() != size)
+        return juce::Result::fail (target.getFileName() + " changed during import. Try again.");
+    path = folder == juce::File() ? target.getFullPathName()
+                                  : target.getRelativePathFrom (folder.getChildFile ("audio"))
+                                        .replaceCharacter (juce::File::getSeparatorChar(), '/');
     return juce::Result::ok();
 }
 

@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "AudioChecks.h"
+#include "WaitForAudioImports.h"
 #include "RealtimeRunner.h"
 #include "dsp/NoteExpression.h"
 #include "dsp/SpinusPluginFormat.h"
@@ -476,6 +477,8 @@ TEST_CASE ("Dropping audio files on the Channel Rack adds Sampler channels", "[d
         { kick.getFullPathName(), temp.root.getChildFile ("readme.txt").getFullPathName(), hat.getFullPathName() }, 0,
         0);
 
+    CHECK (session.getProject().channels.empty());
+    test::waitForAudioImports (session);
     const auto& channels = session.getProject().channels;
     REQUIRE (channels.size() == 2);
     CHECK (channels[0].name == "Kick");

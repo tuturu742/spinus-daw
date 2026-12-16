@@ -2,6 +2,7 @@
 
 #include "project/ProjectCompare.h"
 #include "project/ProjectFiles.h"
+#include "session/AudioImports.h"
 #include "session/CheckpointAudio.h"
 #include "session/ProjectDocument.h"
 #include "session/MixMeasure.h"
@@ -1504,6 +1505,13 @@ juce::var AgentInterface::nativeTools() const
                 {}),
         Does::reads));
     tools.add (tool (
+        "import_audio",
+        "Copy one audio file into the saved project's audio folder in the background, decoding to FLAC if needed. "
+        "Returns file and duration for clip.addAudio or launcher.addAudio. Does not place a clip. "
+        "Only the project, sample folders or starter pack.",
+        schema ({ { "file", property ("string", "A full path, or a path in the project's folder") } }, { "file" }),
+        Does::adds));
+    tools.add (tool (
         "audio_file_info",
         "An audio file's length (in seconds, and in ticks at the song's tempo, as clip.addAudio's 'length' takes "
         "it), sample rate and channels; and for a file up to a minute long, what Spinus hears in it as the sound "
@@ -2694,6 +2702,39 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
                                                                 juce::String (matching) +
                                                                 ": give more words, a role or a kind to narrow them");
         return reply (text (juce::JSON::toString (answer)));
+    }
+    if (name == "import_audio")
+    {
+        if (! arguments["file"].isString() || arguments["file"].toString().isEmpty())
+            return reply (text ("Give import_audio one file.", true));
+        if (auto e = checkPaths (arguments); e.isNotEmpty())
+            return reply (text (e + ".", true));
+        const auto folder = session.getProjectFolder();
+        if (folder == juce::File() || ! host.projectFolder || folder != host.projectFolder())
+            return reply (text ("Save the project before importing audio into its folder.", true));
+        const auto given = arguments["file"].toString();
+        const auto file = juce::File::isAbsolutePath (given) ? juce::File (given) : folder.getChildFile (given);
+        session.getAudioImports().clips (
+            { file.getFullPathName() },
+            [this, stillAlive = alive, reply] (const AudioImports::Item& item, bool)
+            {
+                if (! *stillAlive)
+                    return;
+                if (item.error.isNotEmpty())
+                    return reply (text (item.error, true));
+                const auto bpm = session.getProject().settings.tempoBpm;
+                return reply (text (juce::JSON::toString (object (
+                    { { "file", item.path },
+                      { "seconds", item.seconds },
+                      { "ticksAtSongTempo",
+                        (juce::int64)std::llround (item.seconds * bpm / 60.0 * model::ticksPerQuarterNote) } }))));
+            },
+            [this, stillAlive = alive, sessionId, folder]
+            {
+                return *stillAlive && isEnabled() && findSession (sessionId) != nullptr &&
+                       host.projectFolder() == folder;
+            });
+        return;
     }
     if (name == "audio_file_info")
     {

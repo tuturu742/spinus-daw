@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "WaitForAudioImports.h"
 
 #include "commands/CommandRegistry.h"
 #include "engine/BundledDevices.h"
@@ -143,6 +144,8 @@ TEST_CASE ("Long audio dropped on the Channel Rack goes to audio tracks; short s
     juce::StringArray toTracks;
     f.rack.onLongAudio = [&] (const juce::StringArray& files) { toTracks.addArray (files); };
     f.rack.filesDropped ({ shortSample.getFullPathName(), longVocal.getFullPathName() }, 0, 0);
+    CHECK (f.session.getProject().channels.empty());
+    test::waitForAudioImports (f.session);
     CHECK (toTracks == juce::StringArray { longVocal.getFullPathName() });
     REQUIRE (f.session.getProject().channels.size() == 1);
     CHECK (f.session.getProject().channels[0].name == "Snare");
@@ -151,7 +154,10 @@ TEST_CASE ("Long audio dropped on the Channel Rack goes to audio tracks; short s
     CHECK (f.playlist.getFirstFreeRow() == 0);
     REQUIRE (f.playlist.addAudioFile (2, 0, writeTone (f.root.getChildFile ("Pad.wav"), 1.0)));
     CHECK (f.playlist.getFirstFreeRow() == 3);
-    CHECK (f.playlist.addAudioFiles (toTracks, f.playlist.getFirstFreeRow(), 0) == 1);
+    int added = 0;
+    f.playlist.addAudioFiles (toTracks, -1, 0, [&] (int count) { added = count; });
+    test::waitForAudioImports (f.session);
+    REQUIRE (added == 1);
     const auto& clip = f.session.getProject().playlist.clips.back();
     CHECK (clip.lane == f.session.getProject().playlist.lanes[3].id);
     CHECK (clip.start == 0);
@@ -168,6 +174,7 @@ TEST_CASE ("Shift while dropping keeps long audio in the Channel Rack", "[ui][au
     juce::ModifierKeys::currentModifiers = juce::ModifierKeys (juce::ModifierKeys::shiftModifier);
     f.rack.filesDropped ({ longVocal.getFullPathName() }, 0, 0);
     juce::ModifierKeys::currentModifiers = before;
+    test::waitForAudioImports (f.session);
 
     CHECK (toTracks.isEmpty());
     REQUIRE (f.session.getProject().channels.size() == 1);

@@ -35,6 +35,23 @@ juce::Result importAudio (const juce::File& source, const juce::File& projectFol
     decoded from it into `folder` (reused when it is already there). */
 juce::Result makePlayable (const juce::File& source, const juce::File& folder, juce::File& playable);
 
+/** Prepare file data and measure it on a worker. Finish only if the destination is still
+    current. Dropping this object instead discards any staged file. */
+class PendingAudio
+{
+public:
+    juce::Result prepare (const juce::File& source, const juce::File& projectFolder);
+    juce::Result finish (juce::String& path);
+    double seconds = 0.0;
+
+private:
+    juce::File folder, target;
+    std::unique_ptr<juce::TemporaryFile> staged;
+    juce::String marker;
+    juce::Time modified;
+    juce::int64 size = 0;
+};
+
 /** Where decoded files go while a project is untitled. */
 juce::File getDecodedAudioFolder();
 

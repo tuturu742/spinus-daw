@@ -7,6 +7,7 @@
 #include "commands/CommandRegistry.h"
 #include "dsp/sampler/SamplerProcessor.h"
 #include "project/AudioImport.h"
+#include "session/AudioImports.h"
 #include "project/ProjectFiles.h"
 
 namespace spinus::ui
@@ -447,27 +448,9 @@ bool Launcher::placePattern (int column, int row, model::PatternId pattern)
         object ({ { "track", (int)track.value }, { "scene", (int)scene.value }, { "pattern", (int)pattern.value } }));
 }
 
-bool Launcher::addAudioFile (int column, int row, const juce::File& file)
+bool Launcher::placeAudio (int column, int row, const juce::String& path, double seconds)
 {
-    // Into the project first (decoded to FLAC if the engine cannot play it as it is).
-    juce::String path;
-    const auto folder = session.getProjectFolder();
-    if (! project::isImportableAudio (file))
-        return false;
-    if (auto result = project::importAudio (file, folder, path); result.failed())
-    {
-        say (result.getErrorMessage());
-        return false;
-    }
-    const auto imported = folder != juce::File() && ! juce::File::isAbsolutePath (path)
-                              ? folder.getChildFile ("audio").getChildFile (path)
-                              : juce::File (path);
-    std::unique_ptr<juce::AudioFormatReader> reader (dsp::SamplerProcessor::getFormats().createReaderFor (imported));
-    if (reader == nullptr || reader->sampleRate <= 0.0)
-        return false;
-
-    // One pass: the file's length at the project tempo, to the nearest beat so loops stay in time.
-    const auto seconds = (double)reader->lengthInSamples / reader->sampleRate;
+    // One pass to the nearest beat so loops stay in time.
     const auto beat = session.getProject().settings.timeSignature.beatTicks();
     const auto ticks = seconds * session.getProject().settings.tempoBpm / 60.0 * (double)model::ticksPerQuarterNote;
     const auto length = juce::jmax<model::Ticks> (beat, (model::Ticks)std::llround (ticks / (double)beat) * beat);
@@ -659,19 +642,60 @@ void Launcher::filesDropped (const juce::StringArray& files, int x, int y)
     // Several files go down the column, one per scene.
     const auto p = grid->getLocalPoint (this, juce::Point<int> (x, y));
     const int column = juce::jmax (0, (p.x - sceneWidth) / cellWidth);
-    int row = juce::jmax (0, (p.y - headerHeight) / cellHeight);
-    int added = 0;
-    say ({});
-    juce::MouseCursor::showWaitCursor(); // MP3s, Opus and others are decoded first: a second or two each
-    for (auto& f : files)
-        if (addAudioFile (column, row, juce::File (f)))
+    const int row = juce::jmax (0, (p.y - headerHeight) / cellHeight);
+    if (files.isEmpty())
+        return;
+    say ("Importing audio...");
+    // Dropping on an occupied slot deliberately replaces it. Don't replace a clip the user
+    // put there, or edited, while the file was being prepared.
+    const auto safe = juce::Component::SafePointer<Launcher> (this);
+    const auto next = std::make_shared<int> (row);
+    const auto& gridState = session.getProject().launcher;
+    const auto track =
+        column < (int)gridState.tracks.size() ? gridState.tracks[(size_t)column].id : model::LauncherTrackId();
+    struct Slot
+    {
+        model::SceneId scene;
+        std::optional<model::LauncherClip> clip;
+    };
+    std::vector<Slot> slots;
+    for (int i = row; i < row + files.size(); ++i)
+    {
+        const auto* clip = getClip (column, i);
+        slots.push_back ({ i < (int)gridState.scenes.size() ? gridState.scenes[(size_t)i].id : model::SceneId(),
+                           clip != nullptr ? std::optional (*clip) : std::nullopt });
+    }
+    session.getAudioImports().clips (
+        files,
+        [safe, column, row, next, error = juce::String()] (const AudioImports::Item& item, bool last) mutable
         {
-            ++added;
-            ++row;
-        }
-    juce::MouseCursor::hideWaitCursor();
-    if (added == 0 && status.getText().isEmpty())
-        say ("Spinus cannot read that as audio.");
+            if (safe == nullptr)
+                return;
+            if (item.error.isNotEmpty())
+                error = item.error;
+            else if (safe->placeAudio (column, *next, item.path, item.seconds))
+                ++*next;
+            else
+                error = "Could not add " + item.source.getFileName() + " to the Launcher.";
+            if (last)
+                safe->say (error.isNotEmpty() ? error
+                                              : "Imported " + juce::String (*next - row) +
+                                                    (*next - row == 1 ? " audio clip." : " audio clips."));
+        },
+        [safe, column, row, next, track, slots = std::move (slots)]
+        {
+            if (safe == nullptr)
+                return false;
+            const auto& state = safe->session.getProject().launcher;
+            const auto& slot = slots[(size_t)(*next - row)];
+            if (track.isValid() && (column >= (int)state.tracks.size() || state.tracks[(size_t)column].id != track))
+                return false;
+            if (slot.scene.isValid() &&
+                (*next >= (int)state.scenes.size() || state.scenes[(size_t)*next].id != slot.scene))
+                return false;
+            const auto* clip = safe->getClip (column, *next);
+            return clip != nullptr ? slot.clip && *slot.clip == *clip : ! slot.clip;
+        });
 }
 
 //==============================================================================

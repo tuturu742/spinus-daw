@@ -386,6 +386,25 @@ TEST_CASE ("A renamed folder keeps its .spn file, and an older project.json beco
     CHECK (! old.getChildFile ("project.json").exists());
 }
 
+TEST_CASE ("A background copy respects files created before it finishes", "[project][audio-import]")
+{
+    TempFolder temp;
+    const auto folder = temp.root.getChildFile ("Song");
+    REQUIRE (folder.createDirectory());
+    const auto source = writeWav (temp.root.getChildFile ("kick.wav"), 100.0f);
+    PendingAudio pending;
+    requireOk (pending.prepare (source, folder));
+    const auto destination = folder.getChildFile ("audio/kick.wav");
+    CHECK_FALSE (destination.exists());
+    writeWav (destination, 200.0f);
+    juce::MemoryBlock before, after;
+    REQUIRE (destination.loadFileAsData (before));
+    juce::String path;
+    CHECK (pending.finish (path).failed());
+    REQUIRE (destination.loadFileAsData (after));
+    CHECK (after == before);
+}
+
 TEST_CASE ("Import keeps the path of a file already under audio", "[project][audio-import]")
 {
     TempFolder temp;

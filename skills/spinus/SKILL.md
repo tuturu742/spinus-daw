@@ -136,6 +136,10 @@ off or making a new token. Several agents can be connected at once, each in its 
   save what Spinus knows of an instrument as a file to share, or read such a file into an instrument (modes
   it lacks are added, what is empty is filled, the user's keys stay). The file is in the project's folder (or
   a full path in it or in the user's sample folders).
+- `import_audio` prepares one `file` in a saved project's `audio` folder in the background. Use a project-relative
+  path or a full path inside the project, a configured sample folder or the starter pack. Wait for the result.
+  It includes `file` relative to the audio folder, `seconds` and `ticksAtSongTempo`. To place the audio, pass
+  the returned `file` to `clip.addAudio` or `launcher.addAudio` and use the tick count for `length`.
 - `find_sounds`: searches the sound index (the presets of the user's instruments and the samples in their
   folders) by words and `role`; each result names the instrument to add and the preset to load, or the file
   for `load_sounds`. Search several times with different words before choosing a sound.

@@ -1,4 +1,5 @@
 #include <catch2/catch_test_macros.hpp>
+#include "WaitForAudioImports.h"
 #include <catch2/catch_approx.hpp>
 
 #include "core/ChildProcess.h"
@@ -92,6 +93,8 @@ TEST_CASE ("An audio file becomes an audio clip on its own channel", "[ui][playl
     const auto clips = p.playlist.clips.size();
     f.playlist->filesDropped ({ file.getFullPathName(), second.getFullPathName() }, Playlist::headerWidth + 10,
                               Playlist::rulerHeight + 5);
+    CHECK (p.playlist.clips.size() == clips);
+    test::waitForAudioImports (*f.session);
     REQUIRE (p.playlist.clips.size() == clips + 2);
     CHECK (p.playlist.clips[clips].lane != p.playlist.clips[clips + 1].lane);
     CHECK (p.playlist.clips[clips].start == p.playlist.clips[clips + 1].start);
@@ -271,7 +274,9 @@ TEST_CASE ("Compressed audio files arrive as FLAC and play", "[ui][playlist][aud
         REQUIRE (writer != nullptr);
         REQUIRE (writer->writeFromAudioReader (*reader, 0, reader->lengthInSamples));
     }
-    REQUIRE (f.playlist->addAudioFile (0, 0, ogg));
+    f.playlist->addAudioFiles ({ ogg.getFullPathName() }, 0, 0);
+    test::waitForAudioImports (*f.session);
+    REQUIRE_FALSE (f.session->getProject().playlist.clips.empty());
     CHECK (f.lastAudio().file == "Tone.flac");
     CHECK (f.root.getChildFile ("Song/audio/Tone.flac").existsAsFile());
     CHECK (f.lastClip().length == 3840); // 2 s at 120 BPM
@@ -567,4 +572,55 @@ TEST_CASE ("Recording into a track stacks takes; Alt+click chooses which plays w
     REQUIRE (f.playlist->addRecordedTake (writeTone (f.root.getChildFile ("Recording 3.wav"), 1.0), 6.0, channel));
     CHECK (project.playlist.lanes.size() == lanes);
     CHECK (f.lastClip().lane == first.lane);
+}
+
+TEST_CASE ("Background audio imports keep order and skip unreadable files", "[ui][audio-import]")
+{
+    Fixture f;
+    f.makeSession();
+    const auto folder = f.root.getChildFile ("Song");
+    REQUIRE (folder.createDirectory());
+    f.session->setProjectFolder (folder);
+    const auto a = writeTone (f.root.getChildFile ("a/Loop.wav"), 1.0);
+    const auto b = writeTone (f.root.getChildFile ("b/Loop.wav"), 2.0);
+    const auto broken = f.root.getChildFile ("Broken.wav");
+    REQUIRE (broken.replaceWithText ("invalid"));
+    int added = 0;
+    juce::String message;
+    f.playlist->onProblem = [&] (const juce::String& text) { message = text; };
+    f.playlist->addAudioFiles ({ a.getFullPathName(), broken.getFullPathName(), b.getFullPathName() }, 0, 960,
+                               [&] (int count) { added = count; });
+    CHECK (f.session->getProject().playlist.clips.empty());
+    CHECK (f.session->getAudioImports().busy());
+    test::waitForAudioImports (*f.session);
+    REQUIRE (added == 2);
+    const auto& clips = f.session->getProject().playlist.clips;
+    REQUIRE (clips.size() == 2);
+    CHECK (clips[0].start == 960);
+    CHECK (clips[1].start == 960);
+    CHECK (clips[0].lane != clips[1].lane);
+    CHECK (f.session->resolveAudioFile (std::get<model::AudioClip> (clips[0].content).file).hasIdenticalContentTo (a));
+    CHECK (f.session->resolveAudioFile (std::get<model::AudioClip> (clips[1].content).file).hasIdenticalContentTo (b));
+    CHECK (message.contains ("Broken.wav"));
+    CHECK_FALSE (folder.getChildFile ("audio/Broken.wav").exists());
+    REQUIRE (f.session->getHistory().undo());
+    CHECK (f.session->getProject().playlist.clips.size() == 1);
+}
+
+TEST_CASE ("An import cannot follow a project switch or Save As", "[ui][audio-import]")
+{
+    Fixture f;
+    f.makeSession();
+    const auto folder = f.root.getChildFile ("Song");
+    REQUIRE (folder.createDirectory());
+    f.session->setProjectFolder (folder);
+    const auto file = writeTone (f.root.getChildFile ("Bass.wav"), 1.0);
+    f.playlist->addAudioFiles ({ file.getFullPathName(), file.getFullPathName() }, 0, 0);
+    SECTION ("another project in the same folder") { f.session->loadProject ({}); }
+    SECTION ("closed Playlist") { f.playlist = nullptr; }
+    SECTION ("Save As") { f.session->setProjectFolder (f.root.getChildFile ("Other")); }
+    test::waitForAudioImports (*f.session);
+    CHECK (f.session->getProject().playlist.clips.empty());
+    CHECK_FALSE (folder.getChildFile ("audio/Bass.wav").exists());
+    CHECK (folder.findChildFiles (juce::File::findFiles, false, ".spinus-import-*").isEmpty());
 }

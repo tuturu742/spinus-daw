@@ -1,4 +1,5 @@
 #include "Session.h"
+#include "AudioImports.h"
 #include "engine/MidiControlPlugin.h"
 #include "engine/Beats.h"
 
@@ -161,8 +162,16 @@ juce::String Session::describeLastMovedControl() const
     return {};
 }
 
+AudioImports& Session::getAudioImports()
+{
+    if (! audioImports)
+        audioImports = std::make_unique<AudioImports> (*this);
+    return *audioImports;
+}
+
 Session::~Session()
 {
+    audioImports = nullptr;
     commands::clearPluginForText (this);
     commands::clearPresetLoader (this);
     edit->getParameterChangeHandler().removeListener (*controlWatcher);
@@ -338,6 +347,7 @@ project::ProjectData Session::captureProjectData() const { return { getProject()
 
 void Session::loadProject (project::ProjectData data)
 {
+    ++projectLoads; // Invalidate queued imports before plugin loading can dispatch messages.
     devicesShown.clear();
     auto& transport = edit->getTransport();
     transport.stop (false, true);
@@ -380,7 +390,6 @@ void Session::loadProject (project::ProjectData data)
     selectedChannel = getProject().channels.empty() ? model::ChannelId() : getProject().channels.front().id;
     syncAdapter();
     recorder->updateRouting();
-    ++projectLoads;
     sendChangeMessage();
 }
 

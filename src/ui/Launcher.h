@@ -41,9 +41,6 @@ public:
     //==============================================================================
     // Editing (the mouse, the keyboard and tests). Each call is one undo step.
     bool placePattern (int column, int row, model::PatternId);
-    /** The file plays through a new channel named after it; a saved project gets a copy in its audio/
-        folder, as on the Playlist. One pass is the file's length, to the nearest beat. */
-    bool addAudioFile (int column, int row, const juce::File&);
     bool moveClip (model::ClipId, int column, int row);
     bool removeClip (model::ClipId);
     bool setLoop (model::ClipId, bool);
@@ -87,6 +84,7 @@ public:
 private:
     class Grid;
 
+    bool placeAudio (int column, int row, const juce::String& path, double seconds);
     bool perform (const juce::String& command, const juce::var& parameters);
     model::LauncherTrackId ensureTrack (int column);
     model::SceneId ensureScene (int row);

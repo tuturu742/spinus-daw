@@ -20,6 +20,7 @@
 
 namespace spinus
 {
+class AudioImports;
 
 /** One open project in a running Spinus: its command history, the Tracktion Edit that plays it (kept in
     step by the Engine Adapter), and session state that is not part of the project: transport, play mode
@@ -85,6 +86,7 @@ public:
     juce::File getProjectFolder() const noexcept { return projectFolder; }
     /** Counts loadProject calls: a panel that keeps something per project sees another project came in. */
     int getProjectLoadCount() const noexcept { return projectLoads; }
+    AudioImports& getAudioImports();
     juce::File resolveAudioFile (const juce::String& path) const { return adapter->resolveAudioFile (path); }
 
     //==============================================================================
@@ -326,6 +328,7 @@ private:
     } loading = Loading::no;
     juce::File projectFolder;
     int projectLoads = 0;
+    std::unique_ptr<AudioImports> audioImports;
     int lastRecorded = 0, lastLauncherRecorded = 0;
     plugins::SandboxList* sandboxList = nullptr;
 

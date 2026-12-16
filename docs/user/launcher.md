@@ -15,7 +15,8 @@ works: try which parts go together, jam, or play a live set. It works alongside 
 - **Click an empty slot** to put the current pattern there (the one the Channel Rack shows).
 - **Drop audio files** from the file manager onto a slot. Each file gets its own channel, as on the
   Playlist; several files go down the column, one per scene. A saved project keeps a copy in its
-  `audio` folder.
+  `audio` folder. Files load in the background. If you change a destination clip while it loads,
+  Spinus stops the remaining imports from that drop to preserve your edit.
 - **Drag a clip** to another slot to move it. A clip dropped on a full slot replaces the clip there.
 - **Clicking** a pattern clip launches it and also makes its pattern the current one (the top bar's
   pattern list shows it), to edit it in the Piano Roll or Channel Rack.

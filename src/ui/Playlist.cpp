@@ -10,6 +10,7 @@
 #include "model/ModelJson.h"
 #include "model/Tempo.h"
 #include "project/AudioImport.h"
+#include "session/AudioImports.h"
 #include "session/MissingAudio.h"
 #include "project/ProjectFiles.h"
 
@@ -1814,6 +1815,12 @@ bool Playlist::addAudioFile (int row, model::Ticks start, const juce::File& file
     if (! importAudio (file, path, seconds))
         return false;
 
+    return placeAudio (row, start, file, offset, path, seconds);
+}
+
+bool Playlist::placeAudio (int row, model::Ticks start, const juce::File& file, model::Ticks offset,
+                           const juce::String& path, double seconds)
+{
     const auto lane = ensureLane (row);
     if (! lane.isValid())
         return false;
@@ -1913,15 +1920,56 @@ void Playlist::itemDropped (const SourceDetails& details)
         filesDropped ({ sample->getFullPathName() }, details.localPosition.x, details.localPosition.y);
 }
 
-int Playlist::addAudioFiles (const juce::StringArray& files, int row, model::Ticks start)
+void Playlist::addAudioFiles (const juce::StringArray& files, int row, model::Ticks start,
+                              std::function<void (int)> done)
 {
-    int added = 0;
-    juce::MouseCursor::showWaitCursor(); // MP3s, Opus and others are decoded first: a second or two each
-    for (auto& f : files)
-        if (addAudioFile (row + added, start, juce::File (f)))
-            ++added;
-    juce::MouseCursor::hideWaitCursor();
-    return added;
+    if (files.isEmpty())
+        return;
+    if (onProblem)
+        onProblem ("Importing " + juce::File (files[0]).getFileName() + "...");
+    const auto safe = juce::Component::SafePointer<Playlist> (this);
+    const auto added = std::make_shared<int> (0);
+    std::vector<model::LaneId> lanesAtDrop;
+    if (row >= 0)
+    {
+        const auto visible = getVisibleLanes();
+        for (int i = row; i < (int)visible.size() && i < row + files.size(); ++i)
+            lanesAtDrop.push_back (session.getProject().playlist.lanes[(size_t)visible[(size_t)i]].id);
+    }
+    session.getAudioImports().clips (
+        files,
+        [safe, row, start, done = std::move (done), added, error = juce::String()] (const AudioImports::Item& item,
+                                                                                    bool last) mutable
+        {
+            if (safe == nullptr)
+                return;
+            if (item.error.isNotEmpty())
+                error = item.error;
+            else if (safe->placeAudio (row < 0 ? safe->getFirstFreeRow() : row + *added, start, item.source, 0,
+                                       item.path, item.seconds))
+                ++*added;
+            else
+                error = "Could not place " + item.source.getFileName() + " on the Playlist.";
+            if (last)
+            {
+                if (done && ! item.cancelled)
+                    done (*added);
+                if (safe != nullptr && safe->onProblem && (error.isNotEmpty() || ! done))
+                    safe->onProblem (error.isNotEmpty() ? error
+                                                        : "Imported " + juce::String (*added) +
+                                                              (*added == 1 ? " audio clip." : " audio clips."));
+            }
+        },
+        [safe, row, added, lanesAtDrop = std::move (lanesAtDrop)]
+        {
+            if (safe == nullptr)
+                return false;
+            if (*added >= (int)lanesAtDrop.size())
+                return true;
+            const auto index = safe->laneIndexOfRow (row + *added);
+            const auto& existing = safe->session.getProject().playlist.lanes;
+            return index < (int)existing.size() && existing[(size_t)index].id == lanesAtDrop[(size_t)*added];
+        });
 }
 
 int Playlist::getFirstFreeRow() const

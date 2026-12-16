@@ -1,6 +1,7 @@
 # Helpers for tests: a real-time paced engine runner and audio checks.
 add_library (spinus_test_support STATIC
     AudioChecks.h
+    WaitForAudioImports.h
     FakeSoundCard.cpp
     FakeSoundCard.h
     ProgramsTestPlugin.h

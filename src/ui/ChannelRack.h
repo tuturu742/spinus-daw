@@ -58,6 +58,7 @@ public:
     /** Called with long audio files dropped on the rack (MainView adds them as audio tracks). Holding
         Shift while dropping makes them Sampler channels all the same. */
     std::function<void (const juce::StringArray&)> onLongAudio;
+    std::function<void (const juce::String&)> onImportMessage;
 
     // Audio files dropped from the file manager become Sampler channels.
     bool isInterestedInFileDrag (const juce::StringArray&) override;
