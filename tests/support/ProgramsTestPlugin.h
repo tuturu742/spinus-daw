@@ -63,8 +63,9 @@ public:
         };
     }
 
-    ProgramsTestPlugin()
-        : juce::AudioPluginInstance (BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+    explicit ProgramsTestPlugin (
+        const BusesProperties& layout = BusesProperties().withOutput ("Output", juce::AudioChannelSet::stereo(), true))
+        : juce::AudioPluginInstance (layout)
     {
     }
 

@@ -360,7 +360,9 @@ It doesn't change the song.
 
 When a plugin's presets are files in a folder of its own, an agent can tell Spinus where with `preset_folders`
 (the Channel Rack's **Preset files**, see [Channel Rack](channel-rack.md#preset-files)): `list_presets` and
-`device.loadPreset` then offer them. It is kept for the plugin on this computer, not in the song.
+`device.loadPreset` then offer them. Spinus remembers the folder for that plugin on this computer.
+For VST3, use the matching plugin's `.vstpreset` files. LV2 programs are selected by name even
+if the plugin changes their order. A missing or ambiguous LV2 name gives an error.
 
 An agent can also write down what it worked out about an instrument with `teach_instrument`: how to play it
 and what is possible, in its own words (playing techniques, which switch keys to combine and when, what the
@@ -406,7 +408,8 @@ An agent exports the song with `export_audio`, as **File › Export** does: the 
 WAV (16, 24 or 32-bit), FLAC, MP3, Opus or AAC, with reverbs and echoes ringing out, and with stems if asked
 (a file per mixer track). It can also stop exactly at the song's end, or make a
 [loop](export.md#music-that-repeats-loops) for music that repeats (`ending`). The file goes in the project's folder, so the project must be saved first; a file
-already there is replaced only when the agent says so. This works with Spinus's AI off.
+already there is replaced only when the agent says so. Offline exports automatically account for
+the delay LV2 effects report on their first block. This works with Spinus's AI off.
 
 ## What an agent can't do
 

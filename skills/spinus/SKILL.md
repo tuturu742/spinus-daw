@@ -89,7 +89,9 @@ off or making a new token. Several agents can be connected at once, each in its 
   devices other than 3x Osc have none: change their settings with `device.setParameters`.
 - `preset_folders`: where a plugin keeps its own preset files. When `list_presets` finds none for a plugin that
   ships with presets, look for its folder of preset files (often a "Presets" folder under the user's Documents)
-  and give it with `add` (the full path): its files are then presets for `list_presets` and `device.loadPreset`.
+  and give it with `add` (the full path). Its files are then presets for `list_presets` and `device.loadPreset`.
+  Use the matching plugin's `.vstpreset` folder for VST3. For LV2 use the exact listed name. If it is
+  missing or ambiguous, report the error and ask which other sound to use.
   It is kept for the plugin on this computer, not in the song.
 - `problem_plugins`: the installed plugins Spinus could not load, each with why in plain words (`reason`) and
   the full message (`details`). When the user says a plugin is missing from `list_devices`, look here. `retry`
@@ -149,7 +151,8 @@ off or making a new token. Several agents can be connected at once, each in its 
   the user to hear, looped. It sets the song's loop region and song mode. `stop` stops it.
 - `export_audio`: writes the song (or one `pattern`) into the project's folder as File > Export does: `name`,
   `format` (`wav16`, `wav24`, `wav32`, `flac`, `mp3`, `opus`, `aac`), `stems`, `replace`. The project must be
-  saved. `ending` says what happens where the song ends: `ringOut` (the default) lets reverbs die away,
+  saved. Spinus checks LV2 effect latency before rendering.
+  `ending` says what happens where the song ends: `ringOut` (the default) lets reverbs die away,
   2 to 15 seconds; `cut` stops exactly at the end; `loop` is exactly as long as the song with the ring-out
   mixed into the start. Use `loop` with `wav` or `flac` whenever the music is meant to repeat (a game, a menu).
   Allow as long as the song takes to render before the answer comes.

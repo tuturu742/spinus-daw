@@ -680,3 +680,89 @@ TEST_CASE ("A plugin's preset loads by name with device.loadPreset, as one undo 
     CHECK (wrong.getErrorMessage().contains ("Warm Sine"));
     CHECK (program() == 2);
 }
+
+TEST_CASE ("LV2 program selection follows the name on the playing instance", "[session][presets]")
+{
+    struct Lv2 : test::ProgramsTestPlugin
+    {
+        void fillInPluginDescription (juce::PluginDescription& d) const override
+        {
+            d = describe();
+            d.pluginFormatName = "LV2";
+        }
+        const juce::String getProgramName (int index) override
+        {
+            if (index == 1)
+                return "Bright Saw";
+            if (index == 2)
+                return duplicate ? "Bright Saw" : " Warm Sine ";
+            return ProgramsTestPlugin::getProgramName (index);
+        }
+        bool duplicate = false;
+    } playing;
+    test::ProgramsTestPlugin listing;
+    const auto programs = InstrumentPresets::findPrograms (listing);
+    REQUIRE (programs.size() >= 2);
+    REQUIRE (programs[0].name == "Warm Sine");
+    const auto reordered = InstrumentPresets::findPrograms (playing);
+    REQUIRE (reordered.size() >= 2);
+    CHECK (reordered[1].id == "program:lv2:Warm Sine");
+    REQUIRE (InstrumentPresets::load (playing, programs[0]).wasOk());
+    CHECK (playing.getCurrentProgram() == 2);
+    playing.duplicate = true;
+    CHECK (InstrumentPresets::load (playing, programs[0]).failed());
+    CHECK (InstrumentPresets::load (playing, programs[1]).failed());
+    CHECK (playing.getCurrentProgram() == 2);
+}
+
+TEST_CASE ("VST3 preset files use the native loader and reject malformed chunks", "[session][presets]")
+{
+    struct Native : test::ProgramsTestPlugin, juce::AudioPluginExtensions::VST3Client
+    {
+        VST3Client* getVST3Client() override { return this; }
+        const VST3Client* getVST3Client() const override { return this; }
+        Steinberg::Vst::IComponent* getIComponentPtr() const noexcept override { return nullptr; }
+        juce::MemoryBlock getPreset() const override { return received; }
+        bool setPreset (const juce::MemoryBlock& data) override
+        {
+            received = data;
+            return accepts;
+        }
+        juce::MemoryBlock received;
+        bool accepts = true;
+    } plugin;
+    TempFolder temp;
+    InstrumentPreset preset;
+    preset.kind = InstrumentPreset::Kind::stateFile;
+    REQUIRE (temp.root.createDirectory());
+    preset.file = temp.root.getChildFile ("Lead.vstpreset");
+    juce::MemoryOutputStream file;
+    file.write ("VST3", 4);
+    file.writeInt (1);
+    file.write ("0123456789ABCDEF0123456789ABCDEF", 32);
+    file.writeInt64 (52);
+    file.write ("toneList", 8);
+    file.writeInt (1);
+    file.write ("Comp", 4);
+    file.writeInt64 (48);
+    file.writeInt64 (4);
+    const auto load = [&] (const juce::MemoryBlock& bytes)
+    {
+        REQUIRE (preset.file.replaceWithData (bytes.getData(), bytes.getSize()));
+        return InstrumentPresets::load (plugin, preset);
+    };
+    REQUIRE (load (file.getMemoryBlock()).wasOk());
+    CHECK (plugin.received == file.getMemoryBlock());
+    plugin.accepts = false;
+    CHECK (load (file.getMemoryBlock()).failed());
+    plugin.received.reset();
+    for (const int offset : { 0, 4, 8, 40, 52, 56, 60, 64, 72 })
+    {
+        auto bad = file.getMemoryBlock();
+        bad[offset] = (char)0xff;
+        CHECK (load (bad).failed());
+        CHECK (plugin.received.isEmpty());
+    }
+    CHECK (load (juce::MemoryBlock ("VST3", 4)).failed());
+    CHECK (plugin.received.isEmpty());
+}

@@ -156,6 +156,10 @@ files aren't the instrument's own settings, the sound index shows them as "(not 
 **Stop using** a folder in the same menu. It is there for plugins, but not VST2 plugins, which keep their sound in
 a format Spinus can't write: use the instrument's VST3 version.
 
+For a VST3 instrument, choose its folder of `.vstpreset` files. Spinus checks that each file belongs
+to the plugin before loading it. For LV2, Spinus looks up the program by name each time it loads a
+sound. If that name is missing or appears twice, the load fails and the current sound stays in place.
+
 A coding agent does the same with the `preset_folders` tool ([agents](agents.md)): it lists the folders chosen for
 a plugin, adds one or removes one.
 

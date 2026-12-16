@@ -28,6 +28,30 @@ using namespace spinus::model;
 
 namespace
 {
+// JUCE reads the LV2 latency output only after run(). Give the export's own effect
+// one silent block on the message thread before Tracktion builds the render graph.
+void prepareEffectLatency (juce::AudioPluginInstance& instance, const juce::PluginDescription& description, double rate,
+                           int block)
+{
+    using Sandbox = plugins::sandbox::SandboxPluginFormat;
+    const auto format = description.pluginFormatName == Sandbox::formatName
+                            ? Sandbox::realFormatAndFile (description).first
+                            : description.pluginFormatName;
+    if (format != "LV2")
+        return;
+
+    instance.setNonRealtime (true);
+    instance.prepareToPlay (rate, block);
+    juce::AudioBuffer<float> silence (
+        std::max ({ 2, instance.getTotalNumInputChannels(), instance.getTotalNumOutputChannels() }), block);
+    silence.clear();
+    juce::MidiBuffer midi;
+    instance.processBlock (silence, midi);
+    instance.reset();
+    Sandbox::refreshLatency (instance);
+    instance.setNonRealtime (false);
+}
+
 /** Instruments that load their sounds in the background after they open (big sample libraries, often Windows plugins
     through Wine) play silence at first, and an export makes fresh ones and renders faster than real time. Every
     plugin instrument is prepared first, so they all load at once; then each is played a few notes until it sounds,
@@ -37,18 +61,25 @@ namespace
     offline, as the render plays them: a plugin in a separate process then answers each block before the next (it
     may be slow while it loads), instead of being taken for hung by blocks coming faster than real time. Message
     thread. */
-void waitUntilAudible (te::Edit& edit, const EngineAdapter& adapter, const Project& project,
+void prepareForRender (te::Edit& edit, const EngineAdapter& adapter, const Project& project, double rate,
                        std::chrono::milliseconds perInstrument, std::chrono::milliseconds total)
 {
     using clock = std::chrono::steady_clock;
-    constexpr double rate = 48000.0;
     constexpr int block = 512;
     std::vector<juce::AudioPluginInstance*> instances;
     for (auto* plugin : te::getAllPlugins (edit, false))
     {
         auto* external = dynamic_cast<te::ExternalPlugin*> (plugin);
-        auto* instance = external != nullptr && external->isSynth() ? external->getAudioPluginInstance() : nullptr;
-        if (instance == nullptr || instance->getPluginDescription().pluginFormatName == "Spinus")
+        auto* instance = external != nullptr ? external->getAudioPluginInstance() : nullptr;
+        if (instance == nullptr)
+            continue;
+        const auto description = instance->getPluginDescription();
+        if (! external->isSynth())
+        {
+            prepareEffectLatency (*instance, description, rate, block);
+            continue;
+        }
+        if (description.pluginFormatName == "Spinus")
             continue;
         const auto id = adapter.findDevice (*plugin);
         const auto* device = id ? project.findDevice (*id) : nullptr;
@@ -304,7 +335,8 @@ void ExportJob::renderStep()
         return finish ({ false, false, "Missing plugin: " + names.joinIntoString (", "), {}, {} });
     }
 
-    waitUntilAudible (*edit, *adapter, step.project, std::chrono::seconds (45), std::chrono::seconds (90));
+    prepareForRender (*edit, *adapter, step.project, settings.sampleRate, std::chrono::seconds (45),
+                      std::chrono::seconds (90));
     waitForClipRenders (0);
 }
 
