@@ -49,6 +49,21 @@ OB-Xf, Odin 2, Six Sines) come with what it knows of them: every key plays, with
 The Drum Machine and the Beat Slicer don't: you choose which key plays each pad or slice, and they tell Spinus
 the names themselves.
 
+**Wingfret Guitars and Wingfret Bass** come with playing instructions for the CLAP and VST3 plugins.
+Choose a model in the learning window to see its open strings, range, factory sounds and playing tips.
+Choose **Strummer** to see the extra stroke keys. Changing this view leaves the plugin alone.
+Pick the sound in Wingfret or load a preset from the channel menu.
+
+For example, load **Noctule DI** and play MIDI 25. That note is below Wren's range. With the default
+switches, tap MIDI 1 before a riff for palm mute and MIDI 0 to return to normal. If an older song uses
+base key 24, MIDI 25 switches to palm mute instead. Set **Keyswitch Base Key** to 0 in Wingfret to free
+the low notes. With **Keyboard** input and the strummer on, hold a chord and tap 10 for a downstroke,
+11 for an upstroke, 12 for a chuck or 13 to mute.
+
+The learning window shows the factory maps. Song checks and agents read the current channel's model,
+capo and switch settings when the plugin exposes them. A profile you apply yourself takes priority.
+To restore the built-in profile, click **Forget this instrument** and then **Save**.
+
 The window in full:
 
 - **The keyboard.** All 128 keys. Drag across keys to select them, then mark them **Plays** (sounds as a note),

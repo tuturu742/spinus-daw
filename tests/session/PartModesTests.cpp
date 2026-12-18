@@ -1,6 +1,8 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include "session/PartModes.h"
+#include "session/InstrumentPresets.h"
+#include "session/Wingfret.h"
 
 using namespace spinus;
 using Job = InstrumentProfiles::Job;
@@ -539,4 +541,76 @@ TEST_CASE ("Instrument profiles: a bass that sounds an octave under its keys kee
     CHECK_FALSE (InstrumentProfiles::describeForAgents ({ { all }, {} }).isVoid());
     all.octaves = 0;
     CHECK (InstrumentProfiles::describeForAgents ({ { all }, {} }).isVoid());
+}
+
+TEST_CASE ("Wingfret profiles keep the libraries separate and cover every neck", "[instruments][profiles][wingfret]")
+{
+    InstrumentProfiles profiles (juce::File::createTempFile ("index"));
+    model::Device d;
+    d.kind = model::Device::Kind::plugin;
+    d.plugin = { "CLAP", "Wingfret Guitars", "Wingfret", "custom/Wingfret Guitars.clap" };
+    const auto guitarKey = InstrumentPresets::libraryOf (d);
+    auto guitars = profiles.get (guitarKey).value_or (Profile {});
+    REQUIRE (guitars.modes.size() == 7);
+    d.plugin.name = "Wingfret Bass";
+    auto bass = profiles.get (InstrumentPresets::libraryOf (d)).value_or (Profile {});
+    REQUIRE (bass.modes.size() == 4);
+    d.plugin.format = "VST3";
+    d.plugin.fileOrIdentifier = "somewhere/Wingfret Guitars.vst3";
+    CHECK (profiles.get (InstrumentPresets::libraryOf (d)) == bass);
+    d.plugin.name = "Wingfret Guitars";
+    const auto vst = InstrumentPresets::libraryOf (d);
+    CHECK (vst != guitarKey);
+    CHECK (profiles.get (vst) == guitars);
+    profiles.set (vst, guitar());
+    CHECK (profiles.get (vst) == guitar());
+    CHECK (profiles.get (guitarKey) == guitars);
+    d.plugin.manufacturer = "Another maker";
+    d.plugin.fileOrIdentifier = "other.vst3";
+    CHECK_FALSE (profiles.get (InstrumentPresets::libraryOf (d)));
+
+    const auto check = [] (const Profile& p, int i, const char* name, int low, int high)
+    {
+        const auto& m = p.modes.at ((size_t)i);
+        CHECK (m.name == name);
+        CHECK (m.playable() == PlayableKeys::between (low, high));
+        CHECK (m.keyToSound (low) == low);
+        CHECK (m.keys[1].what == "palm mute");
+        CHECK (m.keys[10].job == Job::unused);
+        CHECK (m.howToPlay.contains (name));
+        for (int j = 0; j < 10; ++j)
+        {
+            CHECK (m.keys[(size_t)j].job == Job::switches);
+            CHECK (m.keys[(size_t)j].how.isNotEmpty());
+        }
+    };
+    check (guitars, 0, "Wren", 40, 88);
+    check (guitars, 1, "Kestrel", 35, 88);
+    check (guitars, 2, "Noctule", 25, 88);
+    check (guitars, 3, "Swift", 40, 86);
+    check (guitars, 4, "Rook", 40, 86);
+    check (guitars, 5, "Linnet", 40, 86);
+    check (bass, 0, "Tawny", 28, 64);
+    check (bass, 1, "Vesper", 23, 67);
+    check (bass, 2, "Serotine", 28, 63);
+
+    auto mpe = guitars;
+    wingfret::select (mpe, { .instrument = "Kestrel", .input = "MPE", .strumming = true });
+    CHECK (mpe.modes.front().keys[9].job == Job::switches);
+    CHECK (mpe.modes.front().keys[10].job == Job::unused);
+    auto direct = guitars;
+    wingfret::select (direct, { .instrument = "Noctule", .base = 24, .switches = false });
+    CHECK (direct.modes.front().keyToSound (25) == 25);
+    CHECK (direct.modes.front().keys[25].job == Job::plays);
+    wingfret::select (guitars, { .instrument = "Noctule", .base = 24, .strumming = true });
+    REQUIRE (guitars.modes.size() == 1);
+    const auto& m = guitars.modes.front();
+    CHECK (m.keys[25].what == "palm mute");
+    CHECK (m.keys[34].what == "downstroke");
+    CHECK (m.keys[37].job == Job::special);
+    CHECK (m.keys[38].job == Job::plays);
+    CHECK (m.keys[0].job == Job::unused);
+    wingfret::select (bass, { .instrument = "Vesper", .input = "MIDI Guitar", .capo = 2, .strumming = true });
+    CHECK (bass.modes.front().playable() == PlayableKeys::between (25, 67));
+    CHECK (bass.modes.front().keys[1].job == Job::unused);
 }

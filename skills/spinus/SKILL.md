@@ -97,7 +97,11 @@ off or making a new token. Several agents can be connected at once, each in its 
   the full message (`details`). When the user says a plugin is missing from `list_devices`, look here. `retry`
   (a `file` as listed, or `"all"`) scans it again after the user fixed or reinstalled it; ask again until
   `scanning` is false. A plugin whose file changed is tried again by every scan anyway.
-- `learned_instruments`: the instruments the user taught Spinus, which `song_summary` names under
+- For Wingfret Guitars or Bass, request `learned_instruments` with `find` set to `Wingfret` and `keys` true.
+  After a preset change read the channel's current keys again. A Noctule can play MIDI 25 and a Vesper
+  can play 23 at capo zero with the default switches. Use the named switches before the notes, then
+  `normal` to reset. For `downstroke`, `upstroke`, `chuck` and `mute`, check the current special keys first.
+- `learned_instruments`: personal profiles and installed Wingfret entries, which `song_summary` names under
   `learnedInstruments`. Each comes with the device object to add, its modes (what each suits, the keys that
   play, how the mode is entered, its named switch keys) and, for a sample player (an .sfz player, a drum kit player), the banks learned for it. A bank with a
   `preset` loads with `device.loadPreset` (`{"device": 6, "preset": "Learned banks/Growlybass"}`). Look here

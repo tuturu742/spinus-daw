@@ -385,8 +385,14 @@ three changes the song.
 
 ## The instruments you taught Spinus
 
+For installed Wingfret Guitars and Bass, use `learned_instruments` with `find` set to `Wingfret` and
+`keys` set to `true` for the full playing guide. After loading a preset, read the channel's `keys` in
+`song_summary` again. The built-in profile follows the model, capo, input mode, switch base and strummer
+when available. Write `palm-mute` just before the riff and `normal` to release it. With switches enabled
+and the strummer on in Keyboard mode, use `downstroke`, `upstroke`, `chuck` and `mute` on a held chord.
+
 When an agent first looks at the song (`song_summary`, or `song_overview` with AI on), the answer lists the
-instruments you learned with **Learn this instrument** under `learnedInstruments`, and for a sample player the
+instruments you learned and installed Wingfret entries under `learnedInstruments`, and for a sample player the
 banks learned for it. They are the instruments Spinus knows best, so an agent is told to choose among them
 first. `learned_instruments` tells more: the device to add for each, its playing modes with what each suits and
 the keys that play, how each mode is entered and its named switch keys (palm mute, slide), and with `keys`

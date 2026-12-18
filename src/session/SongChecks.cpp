@@ -1,7 +1,6 @@
 #include "SongChecks.h"
 
 #include "InstrumentBanks.h"
-#include "InstrumentPresets.h"
 #include "PartModes.h"
 #include "Session.h"
 #include "SoundPitch.h"
@@ -553,9 +552,7 @@ std::vector<Part> partsOf (Session& session, const InstrumentProfiles& profiles)
             continue;
         Part part { channel.id, channel.name };
         const auto& device = *channel.instrument;
-        const auto instrument = InstrumentPresets::libraryOf (device);
-        part.profile = profiles.byBank (instrument) ? profiles.get (instrument, instrumentbanks::of (session, channel))
-                                                    : profiles.get (instrument);
+        part.profile = instrumentbanks::forChannel (profiles, session, channel);
         const auto words = (channel.name + " " + channel.group).toLowerCase();
         bool said = false;
         for (const auto* word : { "drum", "perc", "kick", "snare", "hat", "clap", "cymbal", "tom", "shaker", "fx",

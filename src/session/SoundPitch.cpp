@@ -281,10 +281,7 @@ juce::var forChannel (Session& session, const InstrumentProfiles& profiles, cons
     if (device.kind == model::Device::Kind::stock &&
         (device.stockType == "spinus.drum-machine" || device.stockType == "spinus.beat-slicer"))
         return {};
-    const auto instrument = InstrumentPresets::libraryOf (device);
-    const auto profile = profiles.byBank (instrument)
-                             ? profiles.get (instrument, instrumentbanks::of (session, channel))
-                             : profiles.get (instrument);
+    const auto profile = instrumentbanks::forChannel (profiles, session, channel);
     const auto* mode =
         profile.has_value() && ! profile.value().modes.empty() ? &profile.value().modes.front() : nullptr;
     const auto options = optionsFor (mode);

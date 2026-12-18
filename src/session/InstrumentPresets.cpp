@@ -1,4 +1,5 @@
 #include "InstrumentPresets.h"
+#include "Wingfret.h"
 
 #include "plugins/SurgePresets.h"
 #include "session/PresetFolders.h"
@@ -156,7 +157,10 @@ juce::String InstrumentPresets::libraryOf (const model::Device& device)
     }
     if (device.kind == model::Device::Kind::stock)
         return "stock-" + device.stockType.retainCharacters ("abcdefghijklmnopqrstuvwxyz0123456789-.");
-    return "plugin-" + hashOf (device.plugin.format + "|" + device.plugin.fileOrIdentifier + "|" + device.plugin.name);
+    const auto key =
+        "plugin-" + hashOf (device.plugin.format + "|" + device.plugin.fileOrIdentifier + "|" + device.plugin.name);
+    wingfret::rememberLibrary (device.plugin, key);
+    return key;
 }
 
 std::vector<InstrumentPreset> InstrumentPresets::find (juce::AudioPluginInstance& instance, const model::Device& device,

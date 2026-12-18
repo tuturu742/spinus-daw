@@ -1,0 +1,471 @@
+{
+  "kind": "spinus.instrument-profile",
+  "version": 1,
+  "instrument": "Wingfret Bass",
+  "for": "wingfret-bass",
+  "profile": {
+    "howToPlay": "Select a model before writing notes. The first model is the factory default. MIDI numbers are concert pitches with A = 440 Hz, no octave offset. The maps assume Capo 0, Keyswitches on and Base Key 0. Each articulation replaces the previous one. Stroke keys follow them only while strumming. Old projects may use base 24. Return it to 0 for low notes. A capo raises each open pitch but leaves the top fret fixed. Outside the neck, Ignore is the default. Fold moves by octaves.\nTap one named switch just before the note. It latches after release. Send normal to reset. For clear repeated attacks leave gaps. For a hammer or pull, hold one note and overlap the next at least 40 ms after the first attack. The default limit is 5 semitones with a four-fret hand span. Strike chord tones together and allow one note per string. Newest notes win by default. Normal and palm mute velocities 1 to 10 give ghost plucks at the default 8% threshold. Use 11 or more for a full attack.\nCC1 controls vibrato (default depth 0.4 semitones at 5.5 Hz), CC4 palm damping, CC64 sustain. Return controllers to zero after the phrase. CC120 or CC123 stops all. Channel pressure is ignored. The keyboard wheel bends the last note by up to 2 semitones each way. Open strings resist bends unless enabled. For independent bends use MPE with master channel 1, notes on 2 to 16 and matching bend ranges (default 48 semitones). CLAP also accepts per-note tuning. MIDI Guitar assigns consecutive channels from string 1, highest first, starting on channel 1 by default. Disable strumming for direct playing. MIDI Guitar bypasses switches and only Keyboard strums.\nUse DI with an external amp. Check Amp and Cabinet before adding another rig. Lower Pitch Glide for a steadier attack, add String Noise for movement and use Humanize sparingly. A preset name describes the tone. Use explicit switches for techniques.",
+    "modes": [
+      {
+        "name": "Tawny",
+        "enter": "Select Tawny under Instrument or load a Tawny preset. Use Keyboard with Strummer off.",
+        "goodFor": "fingerstyle grooves, pick rock, slap and pop",
+        "voices": "chords",
+        "keys": [
+          {
+            "from": 0,
+            "to": 0,
+            "job": "switch",
+            "source": "bundled",
+            "what": "normal",
+            "how": "Return to the normal pick or fingers. Release CC4 and lower Palm Mute too if the strings still sound damped."
+          },
+          {
+            "from": 1,
+            "to": 1,
+            "job": "switch",
+            "source": "bundled",
+            "what": "palm mute",
+            "how": "Damp the strings for tight repeated notes. The strongest of the switch depth (60% by default), Palm Mute and CC4 wins."
+          },
+          {
+            "from": 2,
+            "to": 2,
+            "job": "switch",
+            "source": "bundled",
+            "what": "legato",
+            "how": "Continue a ringing string with a hammer-on up or a pull-off down. Keep the next fret within reach. This also works with Auto Legato off."
+          },
+          {
+            "from": 3,
+            "to": 3,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slide",
+            "how": "Start a note, then move to another pitch reachable on that string, up to 12 semitones away. Frets give steps. Fretless gives a smooth glide."
+          },
+          {
+            "from": 4,
+            "to": 4,
+            "job": "switch",
+            "source": "bundled",
+            "what": "dead",
+            "how": "Play short percussive hits with the fretting hand damping the strings. Return to normal for pitched notes."
+          },
+          {
+            "from": 5,
+            "to": 5,
+            "job": "switch",
+            "source": "bundled",
+            "what": "harmonic",
+            "how": "Request the sounding pitch. Try an octave above an open string for a natural harmonic. Leave room to fret an octave below for artificial harmonics."
+          },
+          {
+            "from": 6,
+            "to": 6,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pinch harmonic",
+            "how": "Graze the string after picking. Try one accented note through gain, then return to normal."
+          },
+          {
+            "from": 7,
+            "to": 7,
+            "job": "switch",
+            "source": "bundled",
+            "what": "tap",
+            "how": "Strike the fret with the picking hand. Use fretted notes and alternate with pull-offs."
+          },
+          {
+            "from": 8,
+            "to": 8,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slap",
+            "how": "Thumb on the lower strings, pops on the upper strings. Try a low root then its high octave."
+          },
+          {
+            "from": 9,
+            "to": 9,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pop",
+            "how": "Pull and release the string sharply on any string. Alternate with slap for accents."
+          },
+          {
+            "from": 10,
+            "to": 27,
+            "job": "unused",
+            "source": "bundled"
+          },
+          {
+            "from": 28,
+            "to": 64,
+            "job": "plays",
+            "source": "bundled"
+          },
+          {
+            "from": 65,
+            "to": 127,
+            "job": "unused",
+            "source": "bundled"
+          }
+        ],
+        "howToPlay": "4 strings, 21 frets. Open MIDI pitches from string 1 down are 43, 38, 33, 28. Use the neck for depth or bridge for definition. Slap Bright sets the tone. Send slap explicitly, then alternate 28 and 40. Pop forces a snap even on a low string.\nFactory sounds include Tawny Fingerstyle DI, Tawny Heavy Metal, Tawny Neck Round, Tawny Pick Rock, Tawny Slap Bright."
+      },
+      {
+        "name": "Vesper",
+        "enter": "Select Vesper under Instrument or load a Vesper preset. Use Keyboard with Strummer off.",
+        "goodFor": "five-string low B lines, metal and fretless slides",
+        "voices": "chords",
+        "keys": [
+          {
+            "from": 0,
+            "to": 0,
+            "job": "switch",
+            "source": "bundled",
+            "what": "normal",
+            "how": "Return to the normal pick or fingers. Release CC4 and lower Palm Mute too if the strings still sound damped."
+          },
+          {
+            "from": 1,
+            "to": 1,
+            "job": "switch",
+            "source": "bundled",
+            "what": "palm mute",
+            "how": "Damp the strings for tight repeated notes. The strongest of the switch depth (60% by default), Palm Mute and CC4 wins."
+          },
+          {
+            "from": 2,
+            "to": 2,
+            "job": "switch",
+            "source": "bundled",
+            "what": "legato",
+            "how": "Continue a ringing string with a hammer-on up or a pull-off down. Keep the next fret within reach. This also works with Auto Legato off."
+          },
+          {
+            "from": 3,
+            "to": 3,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slide",
+            "how": "Start a note, then move to another pitch reachable on that string, up to 12 semitones away. Frets give steps. Fretless gives a smooth glide."
+          },
+          {
+            "from": 4,
+            "to": 4,
+            "job": "switch",
+            "source": "bundled",
+            "what": "dead",
+            "how": "Play short percussive hits with the fretting hand damping the strings. Return to normal for pitched notes."
+          },
+          {
+            "from": 5,
+            "to": 5,
+            "job": "switch",
+            "source": "bundled",
+            "what": "harmonic",
+            "how": "Request the sounding pitch. Try an octave above an open string for a natural harmonic. Leave room to fret an octave below for artificial harmonics."
+          },
+          {
+            "from": 6,
+            "to": 6,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pinch harmonic",
+            "how": "Graze the string after picking. Try one accented note through gain, then return to normal."
+          },
+          {
+            "from": 7,
+            "to": 7,
+            "job": "switch",
+            "source": "bundled",
+            "what": "tap",
+            "how": "Strike the fret with the picking hand. Use fretted notes and alternate with pull-offs."
+          },
+          {
+            "from": 8,
+            "to": 8,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slap",
+            "how": "Thumb on the lower strings, pops on the upper strings. Try a low root then its high octave."
+          },
+          {
+            "from": 9,
+            "to": 9,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pop",
+            "how": "Pull and release the string sharply on any string. Alternate with slap for accents."
+          },
+          {
+            "from": 10,
+            "to": 22,
+            "job": "unused",
+            "source": "bundled"
+          },
+          {
+            "from": 23,
+            "to": 67,
+            "job": "plays",
+            "source": "bundled"
+          },
+          {
+            "from": 68,
+            "to": 127,
+            "job": "unused",
+            "source": "bundled"
+          }
+        ],
+        "howToPlay": "5 strings, 24 frets. Open MIDI pitches from string 1 down are 43, 38, 33, 28, 23. Use the low B (23) below a guitar riff. For a smooth glide choose Vesper Fretless and slide from 25 to 28 on the low string. End with normal.\nFactory sounds include Vesper Driven, Vesper Fingerstyle DI, Vesper Fretless, Vesper Metal Pick."
+      },
+      {
+        "name": "Serotine",
+        "enter": "Select Serotine under Instrument or load a Serotine preset. Use Keyboard with Strummer off.",
+        "goodFor": "mid-forward vintage bass, fingerstyle and punk",
+        "voices": "chords",
+        "keys": [
+          {
+            "from": 0,
+            "to": 0,
+            "job": "switch",
+            "source": "bundled",
+            "what": "normal",
+            "how": "Return to the normal pick or fingers. Release CC4 and lower Palm Mute too if the strings still sound damped."
+          },
+          {
+            "from": 1,
+            "to": 1,
+            "job": "switch",
+            "source": "bundled",
+            "what": "palm mute",
+            "how": "Damp the strings for tight repeated notes. The strongest of the switch depth (60% by default), Palm Mute and CC4 wins."
+          },
+          {
+            "from": 2,
+            "to": 2,
+            "job": "switch",
+            "source": "bundled",
+            "what": "legato",
+            "how": "Continue a ringing string with a hammer-on up or a pull-off down. Keep the next fret within reach. This also works with Auto Legato off."
+          },
+          {
+            "from": 3,
+            "to": 3,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slide",
+            "how": "Start a note, then move to another pitch reachable on that string, up to 12 semitones away. Frets give steps. Fretless gives a smooth glide."
+          },
+          {
+            "from": 4,
+            "to": 4,
+            "job": "switch",
+            "source": "bundled",
+            "what": "dead",
+            "how": "Play short percussive hits with the fretting hand damping the strings. Return to normal for pitched notes."
+          },
+          {
+            "from": 5,
+            "to": 5,
+            "job": "switch",
+            "source": "bundled",
+            "what": "harmonic",
+            "how": "Request the sounding pitch. Try an octave above an open string for a natural harmonic. Leave room to fret an octave below for artificial harmonics."
+          },
+          {
+            "from": 6,
+            "to": 6,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pinch harmonic",
+            "how": "Graze the string after picking. Try one accented note through gain, then return to normal."
+          },
+          {
+            "from": 7,
+            "to": 7,
+            "job": "switch",
+            "source": "bundled",
+            "what": "tap",
+            "how": "Strike the fret with the picking hand. Use fretted notes and alternate with pull-offs."
+          },
+          {
+            "from": 8,
+            "to": 8,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slap",
+            "how": "Thumb on the lower strings, pops on the upper strings. Try a low root then its high octave."
+          },
+          {
+            "from": 9,
+            "to": 9,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pop",
+            "how": "Pull and release the string sharply on any string. Alternate with slap for accents."
+          },
+          {
+            "from": 10,
+            "to": 27,
+            "job": "unused",
+            "source": "bundled"
+          },
+          {
+            "from": 28,
+            "to": 63,
+            "job": "plays",
+            "source": "bundled"
+          },
+          {
+            "from": 64,
+            "to": 127,
+            "job": "unused",
+            "source": "bundled"
+          }
+        ],
+        "howToPlay": "4 strings, 20 frets. Open MIDI pitches from string 1 down are 43, 38, 33, 28. One split coil. Try short fingered roots with softer ghost pickups, or Pick Punk with repeated eighths. Leave small gaps for a distinct attack.\nFactory sounds include Serotine Fingerstyle DI, Serotine Pick Punk, Serotine Vintage Thump."
+      },
+      {
+        "name": "Strummer",
+        "enter": "Set Input Mode to Keyboard. Set Strummer to Strum Chords or Pattern and enable Keyswitches for manual strokes.",
+        "goodFor": "strummed chords, rhythmic backing and muted scratches",
+        "voices": "chords",
+        "keys": [
+          {
+            "from": 0,
+            "to": 0,
+            "job": "switch",
+            "source": "bundled",
+            "what": "normal",
+            "how": "Return to the normal pick or fingers. Release CC4 and lower Palm Mute too if the strings still sound damped."
+          },
+          {
+            "from": 1,
+            "to": 1,
+            "job": "switch",
+            "source": "bundled",
+            "what": "palm mute",
+            "how": "Damp the strings for tight repeated notes. The strongest of the switch depth (60% by default), Palm Mute and CC4 wins."
+          },
+          {
+            "from": 2,
+            "to": 2,
+            "job": "switch",
+            "source": "bundled",
+            "what": "legato",
+            "how": "Continue a ringing string with a hammer-on up or a pull-off down. Keep the next fret within reach. This also works with Auto Legato off."
+          },
+          {
+            "from": 3,
+            "to": 3,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slide",
+            "how": "Start a note, then move to another pitch reachable on that string, up to 12 semitones away. Frets give steps. Fretless gives a smooth glide."
+          },
+          {
+            "from": 4,
+            "to": 4,
+            "job": "switch",
+            "source": "bundled",
+            "what": "dead",
+            "how": "Play short percussive hits with the fretting hand damping the strings. Return to normal for pitched notes."
+          },
+          {
+            "from": 5,
+            "to": 5,
+            "job": "switch",
+            "source": "bundled",
+            "what": "harmonic",
+            "how": "Request the sounding pitch. Try an octave above an open string for a natural harmonic. Leave room to fret an octave below for artificial harmonics."
+          },
+          {
+            "from": 6,
+            "to": 6,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pinch harmonic",
+            "how": "Graze the string after picking. Try one accented note through gain, then return to normal."
+          },
+          {
+            "from": 7,
+            "to": 7,
+            "job": "switch",
+            "source": "bundled",
+            "what": "tap",
+            "how": "Strike the fret with the picking hand. Use fretted notes and alternate with pull-offs."
+          },
+          {
+            "from": 8,
+            "to": 8,
+            "job": "switch",
+            "source": "bundled",
+            "what": "slap",
+            "how": "Thumb on the lower strings, pops on the upper strings. Try a low root then its high octave."
+          },
+          {
+            "from": 9,
+            "to": 9,
+            "job": "switch",
+            "source": "bundled",
+            "what": "pop",
+            "how": "Pull and release the string sharply on any string. Alternate with slap for accents."
+          },
+          {
+            "from": 10,
+            "to": 10,
+            "job": "special",
+            "source": "bundled",
+            "what": "downstroke",
+            "how": "Strike the held shape from low to high."
+          },
+          {
+            "from": 11,
+            "to": 11,
+            "job": "special",
+            "source": "bundled",
+            "what": "upstroke",
+            "how": "Sweep from high to low, limited by the upstroke string count."
+          },
+          {
+            "from": 12,
+            "to": 12,
+            "job": "special",
+            "source": "bundled",
+            "what": "chuck",
+            "how": "Make a muted percussive stroke. With no chord held this hits all strings."
+          },
+          {
+            "from": 13,
+            "to": 13,
+            "job": "special",
+            "source": "bundled",
+            "what": "mute",
+            "how": "Cut the ringing strum. Release the chord to stop further pattern strokes."
+          },
+          {
+            "from": 14,
+            "to": 27,
+            "job": "unused",
+            "source": "bundled"
+          },
+          {
+            "from": 28,
+            "to": 63,
+            "job": "plays",
+            "source": "bundled"
+          },
+          {
+            "from": 64,
+            "to": 127,
+            "job": "unused",
+            "source": "bundled"
+          }
+        ],
+        "howToPlay": "The shared Strummer map covers the common register. The selected model can extend it. Strokes pick or mute the strings. Switch Strummer off for slides, taps and harmonics. Hold a triad together. Notes as Played keeps your pitches, Guitar Chord Shapes revoices them. Strum Chords attacks on new notes, alternating by default over 28 ms. Do not stagger notes twice. Pattern repeats at host tempo until you release the chord. The strongest held velocity drives it. Try a downstroke on the beat, a softer upstroke between beats and a chuck before the change. Strokes are single hits, not latches. Lookahead adds 30 ms of reported latency to centre strokes."
+      }
+    ]
+  }
+}

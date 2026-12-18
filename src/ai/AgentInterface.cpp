@@ -293,7 +293,7 @@ juce::String instructionsFor (bool musicTools)
                      "insert_bars, automate, add_effect, send, duck, set_sound, shape_sound) or with run_commands "
                      "(Spinus commands; command_help gives their parameters)." +
                          common +
-                         "The overview's 'learnedInstruments' are the instruments the user taught Spinus (and the "
+                         "The overview's 'learnedInstruments' include personal and Wingfret profiles (and the "
                          "sample banks learned for them): prefer them, and call learned_instruments for how to add "
                          "each and load a bank. search_manual answers how a device, command or feature works; "
                          "reference_style says what analyzed songs share (name them, as list_analyzed_songs does). "
@@ -301,7 +301,7 @@ juce::String instructionsFor (bool musicTools)
                          "and each part."
                    : "Start with song_summary. Edit with run_commands (Spinus commands; command_help gives their "
                      "parameters, list_devices and list_presets find instruments, effects and presets; the summary's "
-                     "'learnedInstruments' are the instruments the user taught Spinus and the sample banks learned "
+                     "'learnedInstruments' include personal and Wingfret profiles and the sample banks learned "
                      "for them: prefer them, learned_instruments says how to add each and load a bank)." +
                          common +
                          "Render to measure the loudness of the mix, each section and each part. Spinus's music "
@@ -1300,7 +1300,7 @@ juce::var AgentInterface::nativeTools() const
               Does::adds));
     tools.add (tool (
         "learned_instruments",
-        "The instruments the user taught Spinus (Learn this instrument) that you can add: each with its name, the "
+        "Learned instruments you can add, including installed Wingfret Guitars and Bass. Each has its name, the "
         "'device' to give channel.add (or its name to add_part), its playing modes with what each suits, the "
         "keys that play, how the mode is entered and its named switch keys (articulations such as palm mute: write "
         "one in write_part by its name, as a short note just before the notes it changes), and, for a sample player "

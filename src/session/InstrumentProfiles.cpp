@@ -1,4 +1,5 @@
 #include "InstrumentProfiles.h"
+#include "Wingfret.h"
 #include "PartModes.h"
 #include "SpinusProfiles.h"
 
@@ -445,7 +446,8 @@ std::optional<InstrumentProfiles::Profile> InstrumentProfiles::bundled (const ju
         }
         return all;
     }();
-    if (const auto found = shipped.find (instrument); found != shipped.end())
+    const auto alias = wingfret::profileKey (instrument);
+    if (const auto found = shipped.find (alias.isEmpty() ? instrument : alias); found != shipped.end())
         return found->second;
     return std::nullopt;
 }

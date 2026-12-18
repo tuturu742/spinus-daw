@@ -3087,3 +3087,28 @@ TEST_CASE ("An agent can check and retry a failed autosave with AI off", "[ai][a
     CHECK (ok["lastAutosave"].toString().isNotEmpty());
     CHECK (f.document->hasUnsavedEdits());
 }
+
+TEST_CASE ("Agents can discover Wingfret playing instructions before adding a channel", "[ai][agents][wingfret]")
+{
+    Fixture f (false);
+    f.agents->setEnabled (true);
+    const auto id = f.connect();
+    plugins::PluginCatalog catalog (f.folder.root.getChildFile ("settings"), f.folder.root);
+    juce::PluginDescription guitar;
+    guitar.name = "Wingfret Guitars";
+    guitar.manufacturerName = "Wingfret";
+    guitar.pluginFormatName = "CLAP";
+    guitar.fileOrIdentifier = f.folder.root.getChildFile ("Wingfret Guitars.clap").getFullPathName();
+    guitar.isInstrument = true;
+    catalog.getKnownPlugins().addType (guitar);
+    f.session.getDeviceList().setCatalog (&catalog);
+    const juce::ScopeGuard noCatalog { [&f] { f.session.getDeviceList().setCatalog (nullptr); } };
+    const auto result = f.call (id, "learned_instruments", object ({ { "find", "Wingfret" }, { "keys", true } }));
+    const auto list = juce::JSON::parse (result["content"][0]["text"].toString());
+    REQUIRE (list.size() == 1);
+    const auto keys = list[0]["keys"];
+    CHECK (keys["howToPlay"].toString().contains ("CC4"));
+    CHECK (keys["modes"][2]["name"].toString() == "Noctule");
+    CHECK ((int)keys["modes"][2]["plays"][0][0] == 25);
+    CHECK (keys["modes"][6]["special"][2]["what"].toString() == "chuck");
+}

@@ -1,4 +1,5 @@
 #include "InstrumentBanks.h"
+#include "Wingfret.h"
 
 #include "InstrumentPresets.h"
 #include "PluginKeyNames.h"
@@ -454,7 +455,7 @@ juce::var learnedForAgents (const InstrumentProfiles& profiles, Session& session
         if (! entry.instrument || ! entry.available)
             continue;
         const auto key = InstrumentPresets::libraryOf (entry.device);
-        if (! profiles.hasOwn (key) || ! listed.insert (key).second)
+        if ((! profiles.hasOwn (key) && wingfret::profileKey (key).isEmpty()) || ! listed.insert (key).second)
             continue;
         const auto profile = profiles.get (key);
         if (! profile.has_value())
@@ -552,13 +553,35 @@ juce::var learnedInShort (const InstrumentProfiles& profiles, Session& session)
     return learned;
 }
 
+std::optional<InstrumentProfiles::Profile> forChannel (const InstrumentProfiles& profiles, Session& session,
+                                                       const model::Channel& channel)
+{
+    if (! channel.instrument)
+        return {};
+    const auto key = InstrumentPresets::libraryOf (*channel.instrument);
+    auto profile = profiles.get (key);
+    if (profile && profile->byBank)
+        return profiles.get (key, of (session, channel));
+    if (! profile || profiles.hasOwn (key) || wingfret::profileKey (key).isEmpty())
+        return profile;
+
+    auto* plugin =
+        dynamic_cast<tracktion::ExternalPlugin*> (session.getAdapter().getDevicePlugin (channel.instrument->id));
+    if (auto* instance = plugin != nullptr ? plugin->getAudioPluginInstance() : nullptr)
+        wingfret::select (*profile, wingfret::readSettings (*instance));
+    return profile;
+}
+
 juce::var keysForAgents (const InstrumentProfiles& profiles, Session& session, const model::Channel& channel)
 {
     if (! channel.instrument)
         return {};
     const auto instrument = InstrumentPresets::libraryOf (*channel.instrument);
-    return keysForAgents (profiles, instrument,
-                          profiles.byBank (instrument) ? of (session, channel) : InstrumentBank {});
+    if (profiles.byBank (instrument))
+        return keysForAgents (profiles, instrument, of (session, channel));
+    if (const auto profile = forChannel (profiles, session, channel))
+        return InstrumentProfiles::describeForAgents (*profile);
+    return {};
 }
 
 } // namespace spinus::instrumentbanks

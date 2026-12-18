@@ -57,7 +57,9 @@ std::array<InstrumentProfiles::Key, 128> keyNamesIn (const InstrumentBank&);
     known), {bank, learned: false, note} saying so, so an agent doesn't take another bank's keys for these. Void
     when there is nothing to tell. */
 juce::var keysForAgents (const InstrumentProfiles&, const juce::String& instrument, const InstrumentBank&);
-/** The instruments the user taught Spinus (Learn this instrument) that can be added here, for agents:
+/** The channel's current bank or model, retaining any personal teaching unchanged. */
+std::optional<InstrumentProfiles::Profile> forChannel (const InstrumentProfiles&, Session&, const model::Channel&);
+/** Personal profiles and installed Wingfret instruments that can be added here, for agents:
     [{instrument (its name), device (channel.add's 'instrument'), modes?: [{name, goodFor?, plays (in words)}],
     banks?: [{bank (its name), preset? ("Learned banks/<name>" for device.loadPreset, when its sound was kept),
     note? (why it can't be loaded by name), plays?}]}]. A sample player whose bank decides its keys lists the

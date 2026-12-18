@@ -286,6 +286,8 @@ add_library (spinus_core STATIC
     session/PartSounds.h
     session/EffectProfiles.cpp
     session/EffectProfiles.h
+    session/Wingfret.cpp
+    session/Wingfret.h
     session/InstrumentBanks.cpp
     session/InstrumentProfiles.cpp
     session/KeyProbe.cpp
