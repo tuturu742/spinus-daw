@@ -1582,6 +1582,12 @@ void MainView::showAiSettings()
 void MainView::setWindowsPlugins (plugins::WindowsPlugins* w, juce::File scannerExecutable)
 {
     windows = w;
+    browser->beforeScan = [this]
+    {
+        if (windows != nullptr)
+            if (const auto runtime = windows->getRuntime())
+                windows->syncBridges (*runtime);
+    };
     pluginScanner = std::move (scannerExecutable);
     commandManager.commandStatusChanged();
 }

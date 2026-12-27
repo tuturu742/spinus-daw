@@ -108,6 +108,8 @@ public:
     /** Starts scanning for plugins in the background (no-op without a catalog). Asked while a scan runs, it
         scans again when that one ends: plugins installed meanwhile (e.g. a Windows plugin) are not missed. */
     void startScan();
+    /** Refresh managed Windows bridges for plugins installed outside the dialog. */
+    std::function<void()> beforeScan;
     bool isRescanPending() const noexcept { return rescanPending; }
     void cancelScan();
     bool isScanning() const;

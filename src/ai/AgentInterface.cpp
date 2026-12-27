@@ -1584,6 +1584,23 @@ juce::var AgentInterface::nativeTools() const
                          "the user asked: this can't be undone.",
                          schema ({ { "checkpoint", which } }, { "checkpoint" }), Does::replaces));
     }
+    if (host.pluginManagers)
+    {
+        tools.add (tool ("list_plugin_managers",
+                         "Windows plugin managers, their installation and graphics settings, supported actions and the "
+                         "latest status.",
+                         noInput, Does::reads));
+        tools.add (tool (
+            "plugin_manager",
+            "Request a Windows plugin manager action. The user confirms in Spinus and chooses any installer. Use "
+            "list_plugin_managers to check progress.",
+            schema (
+                { { "manager", property ("string", "Exact name from list_plugin_managers") },
+                  { "action", property ("string", "install, launch, rescan, stop-watching, graphics-on, graphics-off, "
+                                                  "install-service, query, start or stop") } },
+                { "manager", "action" }),
+            Does::replaces));
+    }
     if (! host.projects || ! host.openProject || ! host.newProject || ! host.saveProject)
         return tools;
     tools.add (tool ("list_projects",
@@ -2324,6 +2341,16 @@ void AgentInterface::callToolNow (const juce::String& sessionId, const juce::Str
         return compareCheckpointSound (arguments, reply);
     if (name.endsWith ("_checkpoint") || name.endsWith ("_checkpoints"))
         return reply (checkpointTool (*agent, name, arguments));
+    if (name == "list_plugin_managers" || name == "plugin_manager")
+    {
+        if (! host.pluginManagers)
+            return reply (text ("Windows plugin managers are not available here.", true));
+        if (name == "plugin_manager" &&
+            (arguments["manager"].toString().isEmpty() || arguments["action"].toString().isEmpty()))
+            return reply (text ("Give a manager and an action from list_plugin_managers.", true));
+        const auto result = host.pluginManagers (name == "list_plugin_managers" ? juce::var() : arguments);
+        return reply (text (result, result.startsWith ("Cannot ")));
+    }
     if (name == "list_projects" || name == "open_project" || name == "new_project" || name == "save_project")
     {
         if (! host.projects || ! host.openProject || ! host.newProject || ! host.saveProject)

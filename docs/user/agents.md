@@ -142,6 +142,11 @@ is switched off after a limited wait, and the agent is told instead of waiting f
   left out, and the agent is told to have you add it in Spinus's window.)
 
 A Windows plugin that runs **inside** Spinus and stops answering still freezes Spinus, and the agent with it.
+On Linux, `list_plugin_managers` reports the [Windows plugin managers](windows-plugins.md#plugin-managers),
+their settings, available actions and the window's current status. `plugin_manager` requests an action
+for a named manager. You confirm each request in Spinus and choose any installer locally.
+The agent cannot supply an executable path or a command line. Sign in yourself.
+
 Before you leave an agent working with Windows plugins, switch them to a separate process, or let the agent do
 it with `reload_device`. See [Windows plugins](windows-plugins.md#when-a-windows-plugin-stops-answering).
 

@@ -2,6 +2,7 @@
 
 #include "plugins/PluginScanner.h"
 #include "plugins/windows/WindowsPlugins.h"
+#include "plugins/windows/PluginManagers.h"
 
 #include <iostream>
 
@@ -568,4 +569,35 @@ TEST_CASE ("Spinus's default font reaches new and existing prefixes once", "[plu
     calls();
     REQUIRE (w.createPrefix (r).wasOk());
     CHECK (calls().size() == 1);
+}
+
+TEST_CASE ("Plugin manager commands scope graphics and installer overrides to their own process", "[windows][plugins]")
+{
+    TempFolder temp;
+    WindowsPlugins windows (temp.root);
+    WindowsPlugins::Runtime r;
+    r.wine = temp.root.getChildFile ("wine");
+    auto managers = PluginManager::list (windows);
+    REQUIRE (managers.size() == 3);
+    const auto& native = managers[0];
+    const auto& spitfire = managers[1];
+    const auto& sine = managers[2];
+    CHECK (native.command (windows, r, "launch", {}, true).isEmpty());
+    for (const auto& manager : managers)
+        REQUIRE (manager.application.create().wasOk());
+    const auto setup = temp.root.getChildFile ("Installer with spaces.exe");
+    REQUIRE (setup.create().wasOk());
+    const auto install = native.command (windows, r, "install", setup, true);
+    CHECK (install[install.size() - 1] == setup.getFullPathName());
+    CHECK (install.joinIntoString (" ").contains ("powershell.exe=d"));
+    const auto launch = native.command (windows, r, "launch", {}, true);
+    CHECK (launch.contains ("--in-process-gpu"));
+    CHECK_FALSE (launch.joinIntoString (" ").contains ("powershell"));
+    CHECK_FALSE (native.command (windows, r, "launch", {}, false).contains ("--disable-gpu"));
+    CHECK (spitfire.command (windows, r, "launch", {}, true).joinIntoString (" ").contains ("d3d11,dxgi,d2d1=b"));
+    CHECK_FALSE (sine.command (windows, r, "launch", {}, false).joinIntoString (" ").contains ("d3d11"));
+    CHECK (sine.command (windows, r, "stop", {}, true).isEmpty());
+    CHECK (native.command (windows, r, "unknown", {}, true).isEmpty());
+    CHECK (native.command (windows, r, "start", {}, true).contains ("NTKDaemonService"));
+    CHECK (WindowsPlugins::findInstallerPrograms ("\"NTKDaemon.exe\",\"12\",\"Services\",\"0\"").isEmpty());
 }
