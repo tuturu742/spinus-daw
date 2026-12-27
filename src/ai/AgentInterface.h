@@ -63,7 +63,6 @@ public:
     /** What the interface needs from the rest of Spinus (so tests can stand in for the AI service). */
     struct Host
     {
-        std::function<juce::String (const juce::var&)> pluginManagers;
         std::function<juce::File()> projectFolder;              // the open project's folder (empty when untitled)
         std::function<juce::Array<juce::File>()> sampleFolders; // the user's sample folders (Browser > Samples)
         std::function<juce::var()> context;                     // what the AI service is told (ProjectContext)

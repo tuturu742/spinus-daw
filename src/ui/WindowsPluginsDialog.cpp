@@ -1,8 +1,6 @@
 #include "WindowsPluginsDialog.h"
 
 #include "Theme.h"
-#include "plugins/windows/PluginManagers.h"
-#include "core/Log.h"
 #include "WindowStacking.h"
 
 namespace spinus::ui
@@ -145,41 +143,6 @@ WindowsPluginsDialog::WindowsPluginsDialog (WindowsPlugins& w, juce::File scanne
     realtime.setFont (juce::FontOptions (12.0f));
     list.setRowHeight (26);
 
-    for (const auto& entry : plugins::PluginManager::list (windows))
-        manager.addItem (entry.name, manager.getNumItems() + 1);
-    manager.setSelectedId (1, juce::dontSendNotification);
-    manager.onChange = [this]
-    {
-        lastMessage.clear();
-        refresh();
-    };
-    managersButton.onClick = [this] { showManagers (! managersVisible); };
-    graphics.onClick = [this]
-    {
-        const auto flag = windows.getFolder().getChildFile (manager.getText() + ".default-graphics");
-        if (! (graphics.getToggleState() ? flag.deleteFile() : flag.create().wasOk()))
-            lastMessage = "Could not save this manager's graphics setting.";
-        else
-            lastMessage.clear();
-        refresh();
-    };
-    installManager.onClick = [this] { managerAction ("install"); };
-    launchManager.onClick = [this] { managerAction ("launch"); };
-    rescan.onClick = [this] { managerAction ("rescan"); };
-    serviceSetup.onClick = [this] { managerAction ("install-service"); };
-    serviceQuery.onClick = [this] { managerAction ("query"); };
-    serviceStart.onClick = [this] { managerAction ("start"); };
-    serviceStop.onClick = [this] { managerAction ("stop"); };
-    serviceTitle.setText ("Native Access background service (NTKDaemon)", juce::dontSendNotification);
-    managerHelp.setText (
-        "Choose the vendor's installer and keep its default folder. Close the manager after downloads finish to scan "
-        "for new plugins. If you installed elsewhere in this Windows folder, use Rescan.",
-        juce::dontSendNotification);
-    for (auto* c : std::initializer_list<juce::Component*> {
-             &managersButton, &manager, &graphics, &managerDetails, &installManager, &launchManager, &rescan,
-             &serviceTitle, &serviceSetup, &serviceQuery, &serviceStart, &serviceStop, &managerHelp })
-        addChildComponent (c);
-
     setUpButton.onClick = [this] { setUp(); };
     downloadButton.onClick = [this] { downloadRuntime(); };
     addButton.onClick = [this] { chooseFile(); };
@@ -242,30 +205,6 @@ void WindowsPluginsDialog::refresh()
         b->setEnabled (! busy);
     drawingToggle.setToggleState (windows.isDrawingWithoutGraphicsCard(), juce::dontSendNotification);
 
-    managersButton.setVisible (ready);
-    managersButton.setEnabled (! busy);
-    managersButton.setButtonText (managersVisible ? "Back to plugins" : "Plugin managers");
-    cancelButton.setButtonText (watchingManager ? "Stop watching" : "Cancel");
-    const auto entry =
-        plugins::PluginManager::list (windows).at ((size_t)juce::jmax (0, manager.getSelectedItemIndex()));
-    for (auto* c : std::initializer_list<juce::Component*> {
-             &manager, &graphics, &managerDetails, &installManager, &launchManager, &rescan, &managerHelp,
-             &serviceTitle, &serviceSetup, &serviceQuery, &serviceStart, &serviceStop })
-    {
-        c->setVisible (ready && managersVisible);
-        c->setEnabled (! busy);
-    }
-    const auto installed = entry.application.existsAsFile();
-    launchManager.setEnabled (! busy && installed);
-    graphics.setButtonText (entry.graphics);
-    graphics.setToggleState (! windows.getFolder().getChildFile (entry.name + ".default-graphics").existsAsFile(),
-                             juce::dontSendNotification);
-    managerDetails.setText (installed ? "Installed" : "Not installed", juce::dontSendNotification);
-    for (auto* c : std::initializer_list<juce::Component*> { &serviceTitle, &serviceSetup, &serviceQuery, &serviceStart,
-                                                             &serviceStop })
-        c->setVisible (ready && managersVisible && entry.name == "Native Access");
-    serviceSetup.setEnabled (! busy && entry.serviceInstaller.existsAsFile());
-
     if (! busy && page == Page::notSetUp)
         status.setText (lastMessage.isNotEmpty() ? lastMessage
                         : windows.isSandboxed()  ? "Not set up yet. In the Flatpak version, Spinus cannot use the "
@@ -316,15 +255,10 @@ void WindowsPluginsDialog::refresh()
 
         if (! busy)
             status.setText (lastMessage.isNotEmpty() ? lastMessage
-                            : managersVisible        ? juce::String ("Choose a manager to install or launch.")
                             : found.empty() ? juce::String ("Ready. Add a Windows plugin to start.")
                                             : "Ready: " + juce::String ((int)found.size()) + " Windows plugins.",
                             juce::dontSendNotification);
     }
-    if (ready && managersVisible)
-        for (auto* c : std::initializer_list<juce::Component*> { &addButton, &list, &health, &realtime, &retestButton,
-                                                                 &switchButton, &drawingToggle })
-            c->setVisible (false);
     resized();
     repaint();
 }
@@ -350,7 +284,6 @@ void WindowsPluginsDialog::timerCallback()
     {
         const auto outcome = job->getOutcome();
         job = nullptr;
-        watchingManager = false;
         finished (outcome);
     }
 }
@@ -373,7 +306,7 @@ void WindowsPluginsDialog::finished (const Outcome& outcome)
 
     lastMessage = outcome.offerDownload ? juce::String() : outcome.error.isNotEmpty() ? outcome.error : outcome.message;
     refresh();
-    if (outcome.error.isEmpty() && onPluginsChanged && (! managersVisible || outcome.use))
+    if (outcome.error.isEmpty() && onPluginsChanged)
         onPluginsChanged();
 }
 
@@ -524,62 +457,6 @@ void WindowsPluginsDialog::switchRuntime()
                             ". Windows plugins already open in your project start working again when you reopen it." +
                             (problem.isNotEmpty() ? " " + problem : juce::String()),
                         false };
-           });
-}
-
-void WindowsPluginsDialog::showManagers (bool show)
-{
-    if (isBusy())
-        return;
-    managersVisible = show;
-    intro.setText (show ? "Plugin managers install instruments and libraries in Spinus's Windows folder. Only run "
-                          "installers you trust."
-                        : "Windows plugins (VST2, VST3 and CLAP) run in Spinus through Wine and yabridge. Spinus sets "
-                          "them up and keeps its own Windows folder, so nothing else on your computer changes.",
-                   juce::dontSendNotification);
-    lastMessage.clear();
-    refresh();
-}
-
-void WindowsPluginsDialog::managerAction (const juce::String& action, const juce::File& installer)
-{
-    const auto runtime = windows.getRuntime();
-    if (! runtime || isBusy() || ! managersVisible || page != Page::ready)
-        return;
-    const auto entry =
-        plugins::PluginManager::list (windows).at ((size_t)juce::jmax (0, manager.getSelectedItemIndex()));
-    if (! plugins::PluginManager::actions (entry.name).contains (action))
-        return;
-    if (action == "install" && installer == juce::File())
-    {
-        chooser = std::make_unique<core::FileDialog> ("Choose the installer for " + entry.name, juce::File(), "*.exe");
-        using Browser = juce::FileBrowserComponent;
-        chooser->launchAsync (
-            (int)((unsigned)Browser::openMode | (unsigned)Browser::canSelectFiles),
-            [safe = juce::Component::SafePointer (this), name = entry.name] (const core::FileDialog& c)
-            {
-                if (safe && safe->manager.getText() == name && c.getResult() != juce::File())
-                    safe->managerAction ("install", c.getResult());
-            });
-        return;
-    }
-    watchingManager = true;
-    const auto stage = entry.name + " (" + action + ")";
-    start (stage,
-           [this, entry, runtime, stage, action, installer, compatible = graphics.getToggleState()] (Job& j) -> Outcome
-           {
-               juce::String message;
-               core::Logs::info ("windows", stage + " using " + runtime->describe());
-               const auto result = entry.run (windows, *runtime, action, installer, compatible, j.cancel, message,
-                                              [&j] (const juce::String& warning) { j.say (warning); });
-               if (result.failed())
-               {
-                   core::Logs::warning ("windows", stage + " " + result.getErrorMessage());
-                   return { result.getErrorMessage(), {}, {}, false };
-               }
-               core::Logs::info ("windows", message);
-               const bool scan = action == "launch" || action == "install" || action == "rescan";
-               return { {}, scan && ! j.cancel ? runtime : std::nullopt, message, false };
            });
 }
 
@@ -784,12 +661,12 @@ void WindowsPluginsDialog::resized()
     area.removeFromTop (6);
 
     const bool ready = page == Page::ready;
-    auto statusArea = area.removeFromTop (ready ? (managersVisible ? 64 : 44) : 110);
+    auto statusArea = area.removeFromTop (ready ? 44 : 110);
     status.setBounds (statusArea);
     if (progressBar.isVisible())
     {
         auto row = area.removeFromTop (28);
-        cancelButton.setBounds (row.removeFromRight (watchingManager ? 135 : 90));
+        cancelButton.setBounds (row.removeFromRight (90));
         row.removeFromRight (8);
         progressBar.setBounds (row);
         area.removeFromTop (8);
@@ -803,25 +680,6 @@ void WindowsPluginsDialog::resized()
         return;
     }
 
-    managersButton.setBounds (buttons.removeFromRight (165));
-    if (managersVisible)
-    {
-        folderButton.setBounds (buttons.removeFromLeft (180));
-        area.removeFromTop (14);
-        auto pick = area.removeFromTop (34);
-        manager.setBounds (pick.removeFromLeft (240));
-        managerDetails.setBounds (pick);
-        graphics.setBounds (area.removeFromTop (36));
-        auto actions = area.removeFromTop (34);
-        for (auto* b : { &installManager, &launchManager, &rescan })
-            b->setBounds (actions.removeFromLeft (135).reduced (3, 0));
-        managerHelp.setBounds (area.removeFromTop (78));
-        serviceTitle.setBounds (area.removeFromTop (30));
-        auto services = area.removeFromTop (32);
-        for (auto* b : { &serviceSetup, &serviceQuery, &serviceStart, &serviceStop })
-            b->setBounds (services.removeFromLeft (135).reduced (3, 0));
-        return;
-    }
     addButton.setBounds (buttons.removeFromLeft (200));
     buttons.removeFromLeft (8);
     folderButton.setBounds (buttons.removeFromLeft (170));
@@ -907,80 +765,6 @@ void WindowsPluginsDialog::show (WindowsPlugins& windows, juce::File scannerExec
     openWindow() = new Window (dialog, centreAround);
     if (retestNow)
         dialog->retest();
-}
-
-juce::String WindowsPluginsDialog::managerRequest (WindowsPlugins& w, const juce::var& request)
-{
-    auto* window = openWindow().getComponent();
-    auto* dialog = window ? dynamic_cast<WindowsPluginsDialog*> (window->getContentComponent()) : nullptr;
-    const auto entries = plugins::PluginManager::list (w);
-    if (request.isVoid())
-    {
-        juce::Array<juce::var> rows;
-        for (const auto& entry : entries)
-        {
-            auto* row = new juce::DynamicObject();
-            row->setProperty ("manager", entry.name);
-            row->setProperty ("installed", entry.application.existsAsFile());
-            row->setProperty ("graphics", entry.graphics);
-            row->setProperty ("enabled",
-                              ! w.getFolder().getChildFile (entry.name + ".default-graphics").existsAsFile());
-            auto actions = plugins::PluginManager::actions (entry.name);
-            actions.addArray ({ "graphics-on", "graphics-off" });
-            if (dialog && dialog->watchingManager && entry.name == dialog->manager.getText())
-                actions.add ("stop-watching");
-            row->setProperty ("actions", actions);
-            rows.add (row);
-        }
-        auto* result = new juce::DynamicObject();
-        result->setProperty ("managers", rows);
-        result->setProperty ("busy", dialog && dialog->isBusy());
-        result->setProperty ("status", dialog ? dialog->getStatusText() : juce::String());
-        return juce::JSON::toString (juce::var (result));
-    }
-    const bool stop = request["action"].toString() == "stop-watching";
-    if (! dialog || dialog->page != Page::ready ||
-        (stop ? ! dialog->watchingManager || request["manager"].toString() != dialog->manager.getText()
-              : dialog->isBusy()))
-        return "Cannot proceed with this manager action right now.";
-    const auto action = request["action"].toString();
-    for (size_t i = 0; i < entries.size(); ++i)
-    {
-        const auto& entry = entries[i];
-        if (entry.name != request["manager"].toString() ||
-            (! stop && ! plugins::PluginManager::actions (entry.name).contains (action) && action != "graphics-on" &&
-             action != "graphics-off"))
-            continue;
-        juce::AlertWindow::showOkCancelBox (
-            juce::MessageBoxIconType::QuestionIcon, "Plugin managers",
-            "A connected agent requested " + action + " for " + entry.name + ". Allow this action on your computer?",
-            "Allow", "Cancel", dialog,
-            juce::ModalCallbackFunction::create (
-                [safe = juce::Component::SafePointer (dialog), action, i] (int choice)
-                {
-                    if (! safe || choice != 1 || safe->page != Page::ready)
-                        return;
-                    if (action == "stop-watching")
-                    {
-                        if (safe->watchingManager && safe->manager.getSelectedItemIndex() == (int)i)
-                            safe->cancel();
-                        return;
-                    }
-                    if (safe->isBusy())
-                        return;
-                    safe->manager.setSelectedItemIndex ((int)i, juce::dontSendNotification);
-                    safe->showManagers (true);
-                    if (action == "graphics-on" || action == "graphics-off")
-                    {
-                        safe->graphics.setToggleState (action == "graphics-on", juce::dontSendNotification);
-                        safe->graphics.onClick();
-                    }
-                    else
-                        safe->managerAction (action);
-                }));
-        return "Requested confirmation in Spinus.";
-    }
-    return "Cannot find that manager or action.";
 }
 
 void WindowsPluginsDialog::closeWindow()

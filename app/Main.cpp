@@ -912,13 +912,6 @@ private:
     std::unique_ptr<ai::AgentInterface> makeAgentInterface (ui::MainView& view)
     {
         ai::AgentInterface::Host host;
-        if (windows != nullptr)
-            host.pluginManagers = [this, &view] (const juce::var& request)
-            {
-                if (! request.isVoid())
-                    view.showWindowsPlugins();
-                return ui::WindowsPluginsDialog::managerRequest (*windows, request);
-            };
         host.projectFolder = [this] { return document != nullptr ? document->getFolder() : juce::File(); };
         host.sampleFolders = [&view] { return view.getBrowser().getSampleFolders(); };
         host.context = [this] { return ai::projectContext (*session, {}); };

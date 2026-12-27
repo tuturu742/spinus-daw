@@ -592,7 +592,7 @@ juce::Result WindowsPlugins::setDrawingWithoutGraphicsCard (const Runtime& r, bo
 
 //==============================================================================
 juce::Result WindowsPlugins::run (const juce::StringArray& command, int timeoutMs, const std::atomic<bool>* cancel,
-                                  juce::String* output, bool checkExit) const
+                                  juce::String* output) const
 {
     core::ChildProcess process;
     if (! process.start (command,
@@ -622,10 +622,6 @@ juce::Result WindowsPlugins::run (const juce::StringArray& command, int timeoutM
         }
         juce::Thread::sleep (100);
     }
-    if (checkExit && process.getExitCode() != 0)
-        return juce::Result::fail ("Installer returned code " + juce::String ((int)process.getExitCode()) +
-                                   ". For a download manager, use Plugin managers. Check that no other Wine version is "
-                                   "running in this Windows folder.");
     return juce::Result::ok();
 }
 
@@ -718,12 +714,11 @@ std::vector<juce::StringArray> WindowsPlugins::getPrefixSettingsCommands (const 
 juce::StringArray WindowsPlugins::findInstallerPrograms (const juce::String& tasklistCsv)
 {
     // Wine's own programs, always running in a prefix, and the Windows side of plugins open in Spinus.
-    static const juce::StringArray ignored {
-        "services.exe",      "NTKDaemon.exe",        "winedevice.exe",     "explorer.exe",
-        "plugplay.exe",      "svchost.exe",          "rpcss.exe",          "conhost.exe",
-        "start.exe",         "tasklist.exe",         "wineboot.exe",       "winemenubuilder.exe",
-        "yabridge-host.exe", "yabridge-host-32.exe", "yabridge-group.exe", "yabridge-group-32.exe"
-    };
+    static const juce::StringArray ignored { "services.exe",         "winedevice.exe",      "explorer.exe",
+                                             "plugplay.exe",         "svchost.exe",         "rpcss.exe",
+                                             "conhost.exe",          "start.exe",           "tasklist.exe",
+                                             "wineboot.exe",         "winemenubuilder.exe", "yabridge-host.exe",
+                                             "yabridge-host-32.exe", "yabridge-group.exe",  "yabridge-group-32.exe" };
     juce::StringArray programs;
     juce::StringArray lines;
     lines.addLines (tasklistCsv);
@@ -759,7 +754,7 @@ juce::Result WindowsPlugins::runInstallerUnlogged (const Runtime& r, const juce:
     const bool msi = installer.hasFileExtension ("msi");
     const auto args = msi ? juce::StringArray { "msiexec", "/i", installer.getFullPathName() }
                           : juce::StringArray { installer.getFullPathName() };
-    auto result = run (wineCommand (r, args), 0, cancel, nullptr, true);
+    auto result = run (wineCommand (r, args), 0, cancel);
 
     // Installers often start helpers and return early: wait until those have finished too. Not with
     // `wineserver -w`, which waits for everything in the prefix, so also for the Windows side of plugins open
