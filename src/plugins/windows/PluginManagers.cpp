@@ -21,10 +21,7 @@ std::vector<PluginManager> PluginManager::list (const WindowsPlugins& windows)
     return { { "Native Access", native.getChildFile ("Native Access.exe"), installers.getLast(),
                "Use software rendering" },
              { "Spitfire Audio", spitfire, {}, "Use Wine's built-in graphics libraries" },
-             { "SINE Player",
-               programs.getChildFile ("SINE Player/SINE Player.exe"),
-               {},
-               "Use Wine's built-in graphics libraries" } };
+             { "SINE Player", programs.getChildFile ("SINE Player/SINE Player.exe"), {}, "Use software rendering" } };
 }
 
 juce::StringArray PluginManager::actions (const juce::String& manager)
@@ -55,6 +52,10 @@ juce::StringArray PluginManager::command (const WindowsPlugins& windows, const W
     else
         args = { "sc", action, "NTKDaemonService" };
     auto cmd = windows.wineCommand (runtime, args);
+    // Built-in D3D alone can leave SINE with an invisible 113 x 2 window. Ask Wine to fall
+    // back to GDI for this child only, without touching Direct3D for the DAW or the prefix.
+    if (launch && compatibility && name == "SINE Player")
+        cmd.insert (1, "WINE_D3D_CONFIG=renderer=gdi");
     for (auto& arg : cmd)
         if (arg.startsWith ("WINEDLLOVERRIDES="))
         {

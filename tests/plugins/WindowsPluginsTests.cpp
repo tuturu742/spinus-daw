@@ -595,6 +595,8 @@ TEST_CASE ("Plugin manager commands scope graphics and installer overrides to th
     CHECK_FALSE (launch.joinIntoString (" ").contains ("powershell"));
     CHECK_FALSE (native.command (windows, r, "launch", {}, false).contains ("--disable-gpu"));
     CHECK (spitfire.command (windows, r, "launch", {}, true).joinIntoString (" ").contains ("d3d11,dxgi,d2d1=b"));
+    CHECK (sine.command (windows, r, "launch", {}, true).contains ("WINE_D3D_CONFIG=renderer=gdi"));
+    CHECK_FALSE (sine.command (windows, r, "launch", {}, false).contains ("WINE_D3D_CONFIG=renderer=gdi"));
     CHECK_FALSE (sine.command (windows, r, "launch", {}, false).joinIntoString (" ").contains ("d3d11"));
     CHECK (sine.command (windows, r, "stop", {}, true).isEmpty());
     CHECK (native.command (windows, r, "unknown", {}, true).isEmpty());
