@@ -570,7 +570,8 @@ void WindowsPluginsDialog::managerAction (const juce::String& action, const juce
            {
                juce::String message;
                core::Logs::info ("windows", stage + " using " + runtime->describe());
-               const auto result = entry.run (windows, *runtime, action, installer, compatible, j.cancel, message);
+               const auto result = entry.run (windows, *runtime, action, installer, compatible, j.cancel, message,
+                                              [&j] (const juce::String& warning) { j.say (warning); });
                if (result.failed())
                {
                    core::Logs::warning ("windows", stage + " " + result.getErrorMessage());

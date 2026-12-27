@@ -66,9 +66,29 @@ juce::StringArray PluginManager::command (const WindowsPlugins& windows, const W
     return cmd;
 }
 
+juce::String PluginManager::startupProblem (const juce::File& log, juce::int64 offset)
+{
+    const auto size = log.getSize();
+    if (size <= offset)
+        return {};
+    juce::FileInputStream input (log);
+    if (! input.openedOk() || ! input.setPosition (juce::jmax (offset, size - 16384)))
+        return {};
+    juce::MemoryBlock bytes;
+    input.readIntoMemoryBlock (bytes, 16384);
+    const auto recent = bytes.toString();
+    if (recent.contains ("App#render-process-gone") || recent.contains ("could not load renderer url"))
+        return "Native Access could not display its window with this Wine version. Close it before trying a different "
+               "runtime.";
+    if (recent.contains ("UserDidNotGrantPermission"))
+        return "Native Access could not install NTKDaemon. Close it and use Install service, then Status.";
+    return {};
+}
+
 juce::Result PluginManager::run (const WindowsPlugins& windows, const WindowsPlugins::Runtime& runtime,
                                  const juce::String& action, const juce::File& installer, bool compatibility,
-                                 const std::atomic<bool>& stopWatching, juce::String& message) const
+                                 const std::atomic<bool>& stopWatching, juce::String& message,
+                                 const WindowsPlugins::Progress& progress) const
 {
     const auto cmd = command (windows, runtime, action, installer, compatibility);
     if (cmd.isEmpty() && action != "rescan")
@@ -102,12 +122,23 @@ juce::Result PluginManager::run (const WindowsPlugins& windows, const WindowsPlu
         return juce::Result::ok();
     }
     const bool query = action == "query";
+    const auto log = windows.getPrefix().getChildFile (
+        "drive_c/users/Public/Documents/Native Instruments/Logs/Native Access/native-access.log");
+    const bool native = name == "Native Access" && action == "launch";
+    const auto offset = native ? log.getSize() : 0;
+    juce::String problem;
     core::ChildProcess process;
     if (stopWatching || ! process.start (cmd, query ? core::ChildProcess::wantStdOut : 0))
         return juce::Result::fail ("Could not start " + name + " (" + action + ").");
     // A daemon may live for the whole login. Only watch the selected task, never all prefix PIDs.
-    while (process.isRunning())
+    for (int tick = 0; process.isRunning(); ++tick)
     {
+        if (native && tick < 400 && tick % 6 == 0 && problem.isEmpty())
+        {
+            problem = startupProblem (log, offset);
+            if (problem.isNotEmpty() && progress)
+                progress (problem);
+        }
         if (stopWatching)
         {
             message = "Stopped watching. Close the manager yourself, then click Rescan.";
@@ -115,6 +146,10 @@ juce::Result PluginManager::run (const WindowsPlugins& windows, const WindowsPlu
         }
         juce::Thread::sleep (150);
     }
+    if (native && problem.isEmpty())
+        problem = startupProblem (log, offset);
+    if (problem.isNotEmpty())
+        return juce::Result::fail (problem);
     const auto code = process.getExitCode();
     const auto label = name + " (" + action + ")";
     if (code != 0)

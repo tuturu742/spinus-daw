@@ -601,3 +601,18 @@ TEST_CASE ("Plugin manager commands scope graphics and installer overrides to th
     CHECK (native.command (windows, r, "start", {}, true).contains ("NTKDaemonService"));
     CHECK (WindowsPlugins::findInstallerPrograms ("\"NTKDaemon.exe\",\"12\",\"Services\",\"0\"").isEmpty());
 }
+
+TEST_CASE ("Only new manager startup errors are reported and vendor logs stay private", "[windows][plugins]")
+{
+    TempFolder temp;
+    const auto log = temp.root.getChildFile ("native-access.log");
+    CHECK (PluginManager::startupProblem (log, 0).isEmpty());
+    REQUIRE (log.replaceWithText ("could not load renderer url PRIVATE"));
+    CHECK (PluginManager::startupProblem (log, 0).contains ("window"));
+    const auto offset = log.getSize();
+    CHECK (PluginManager::startupProblem (log, offset).isEmpty());
+    REQUIRE (log.appendText ("\nUserDidNotGrantPermission PRIVATE"));
+    const auto problem = PluginManager::startupProblem (log, offset);
+    CHECK (problem.contains ("NTKDaemon"));
+    CHECK_FALSE (problem.contains ("PRIVATE"));
+}

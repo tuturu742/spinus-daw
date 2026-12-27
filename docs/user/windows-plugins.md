@@ -50,7 +50,9 @@ Finish downloads and close Native Access before stopping it.
 Spinus uses the same Wine it uses for plugins. The Flatpak uses its bundled runtime. If another Wine
 version holds the Windows folder open, finish downloads and close the other programs and their services
 in that version first. Spinus won't terminate them to launch a manager. The status line and the Spinus log
-show launch failures. Some manager versions, sign-ins and copy protection may still fail under Wine.
+show launch failures. Native Access 3.27.1 can fail to draw its window under Wine 9.21 even while
+its process is running. Spinus checks new startup log messages for this failure and for a blocked
+NTKDaemon installation. Some sign-ins and copy protection may still fail under Wine.
 
 ## Adding a plugin
 
