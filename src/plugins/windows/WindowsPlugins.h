@@ -234,7 +234,7 @@ public:
 
 private:
     juce::Result run (const juce::StringArray& command, int timeoutMs, const std::atomic<bool>* cancel,
-                      juce::String* output = nullptr, bool checkExit = false) const;
+                      juce::String* output = nullptr) const;
     // What the public functions of the same name do; those note it in the session log.
     juce::Result createPrefixUnlogged (const Runtime&, const std::atomic<bool>* cancel) const;
     juce::Result runInstallerUnlogged (const Runtime&, const juce::File& installer, const std::atomic<bool>* cancel,

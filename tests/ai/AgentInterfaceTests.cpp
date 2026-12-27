@@ -96,8 +96,6 @@ struct Fixture
     {
         ai::AgentInterface::Host h;
         h.projectFolder = [this] { return openFolder; };
-        h.pluginManagers = [] (const juce::var& request) -> juce::String
-        { return request.isVoid() ? juce::String ("Listed managers") : request["action"].toString(); };
         h.projects = [this] { return listed; };
         h.unsavedChanges = [this] { return unsaved; };
         h.document = [this] { return document.get(); };
@@ -3088,15 +3086,4 @@ TEST_CASE ("An agent can check and retry a failed autosave with AI off", "[ai][a
     CHECK (ok["error"].toString().isEmpty());
     CHECK (ok["lastAutosave"].toString().isNotEmpty());
     CHECK (f.document->hasUnsavedEdits());
-}
-
-TEST_CASE ("Only explicit manager requests reach the desktop action", "[ai][agents][windows]")
-{
-    Fixture f (false);
-    f.agents->setEnabled (true);
-    const auto id = f.connect();
-    const auto args = object ({ { "manager", "SINE Player" }, { "action", "launch" } });
-    CHECK (said (f.call (id, "list_plugin_managers", args)) == "Listed managers");
-    CHECK ((bool)f.call (id, "plugin_manager", none())["isError"]);
-    CHECK (said (f.call (id, "plugin_manager", args)) == "launch");
 }

@@ -1282,8 +1282,6 @@ void Browser::startScan()
     }
     rescanPending = false;
 
-    if (beforeScan)
-        beforeScan();
     scan = std::make_unique<ScanThread> (*catalog);
     scan->startThread();
     scanButton.setButtonText ("Cancel scan");

@@ -3,7 +3,6 @@
 #include "core/ChildProcess.h"
 #include "ui/Theme.h"
 #include "ui/WindowsPluginsDialog.h"
-#include "plugins/windows/PluginManagers.h"
 
 #include <iostream>
 
@@ -330,43 +329,4 @@ TEST_CASE ("In the Flatpak without 32-bit support, a 32-bit installer is not sta
     for (int i = 0; i < 250 && juce::TopLevelWindow::getNumTopLevelWindows() > windowsBefore; ++i)
         juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
     CHECK (juce::TopLevelWindow::getNumTopLevelWindows() == windowsBefore);
-}
-
-TEST_CASE ("Plugin managers detect installations, check Wine and request a Browser scan", "[ui][windows]")
-{
-    TempFolder temp;
-    WindowsPlugins w (temp.root);
-    fakeReady (w);
-    const auto managers = plugins::PluginManager::list (w);
-    REQUIRE (managers.front().application.create().wasOk());
-    const auto service = managers.front().application.getSiblingFile ("resources/daemon/win/NTKDaemon 1 Setup PC.exe");
-    REQUIRE (service.create().wasOk());
-    const auto info = juce::JSON::parse (WindowsPluginsDialog::managerRequest (w, {}));
-    CHECK ((bool)info["managers"][0]["installed"]);
-    CHECK_FALSE ((bool)info["managers"][1]["installed"]);
-    CHECK (plugins::PluginManager::list (w).front().serviceInstaller == service);
-    const auto wine = w.findSpinusRuntime().value_or (WindowsPlugins::Runtime {}).wine;
-    REQUIRE (wine.replaceWithText ("#!/bin/sh\nif [ \"$1\" = --version ]; then echo wine-9.21; fi\nexit 0\n", false,
-                                   false, "\n"));
-    REQUIRE (wine.setExecutePermission (true));
-    SpinusLookAndFeel look { Theme::dark() };
-    WindowsPluginsDialog dialog (w, scanner());
-    dialog.setLookAndFeel (&look);
-    dialog.showManagers (true);
-    CHECK (dialog.createComponentSnapshot (dialog.getLocalBounds()).isValid());
-    int scans = 0;
-    dialog.onPluginsChanged = [&scans] { ++scans; };
-    dialog.managerAction ("launch");
-    dialog.finishForTests();
-    CHECK (scans == 1);
-    dialog.managerAction ("start");
-    dialog.finishForTests();
-    CHECK (scans == 1);
-    REQUIRE (wine.replaceWithText ("#!/bin/sh\nexit 1\n", false, false, "\n"));
-    REQUIRE (wine.setExecutePermission (true));
-    dialog.managerAction ("launch");
-    dialog.finishForTests();
-    CHECK (dialog.getStatusText().contains ("Another Wine version"));
-    CHECK (scans == 1);
-    dialog.setLookAndFeel (nullptr);
 }
