@@ -429,6 +429,8 @@ add_library (spinus_core STATIC
     plugins/clap/ClapPluginFormat.h
     plugins/windows/PluginDialogs.cpp
     plugins/windows/PluginDialogs.h
+    plugins/windows/PluginManagers.cpp
+    plugins/windows/PluginManagers.h
     plugins/windows/WindowsPlugins.cpp
     plugins/windows/WindowsPlugins.h)
 

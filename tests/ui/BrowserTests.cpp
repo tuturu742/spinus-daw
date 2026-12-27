@@ -328,12 +328,15 @@ TEST_CASE ("Asked to scan during a scan the Browser scans again afterwards", "[u
     f.session.getDeviceList().setCatalog (&catalog);
     Browser browser (f.session);
 
+    int prepared = 0;
+    browser.beforeScan = [&prepared] { ++prepared; };
     browser.startScan();
     REQUIRE (browser.isScanning());
     CHECK (! browser.isRescanPending());
     // A Windows plugin installed now: its scan request is kept, not dropped.
     browser.startScan();
     CHECK (browser.isRescanPending());
+    CHECK (prepared == 1);
 
     // Cancelled by the user: no scan again.
     browser.cancelScan();
@@ -349,6 +352,7 @@ TEST_CASE ("Asked to scan during a scan the Browser scans again afterwards", "[u
     CHECK (! browser.isRescanPending());
     browser.finishScanForTests();
     CHECK (! browser.isScanning());
+    CHECK (prepared == 3);
 
     f.session.getDeviceList().setCatalog (nullptr);
     setenv ("HOME", home.toRawUTF8(), 1); // NOLINT(concurrency-mt-unsafe)

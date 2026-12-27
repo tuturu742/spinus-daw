@@ -93,6 +93,10 @@ off or making a new token. Several agents can be connected at once, each in its 
   Use the matching plugin's `.vstpreset` folder for VST3. For LV2 use the exact listed name. If it is
   missing or ambiguous, report the error and ask which other sound to use.
   It is kept for the plugin on this computer, not in the song.
+- `list_plugin_managers` shows supported Windows managers and current status. Use `plugin_manager`
+  with the exact `manager` and an advertised `action` (install, launch, rescan, stop-watching, graphics-on, graphics-off,
+  or Native Access service controls install-service, query, start, stop). The user must confirm in Spinus
+  and select installers. A request is pending until confirmed. Check status and never ask for credentials.
 - `problem_plugins`: the installed plugins Spinus could not load, each with why in plain words (`reason`) and
   the full message (`details`). When the user says a plugin is missing from `list_devices`, look here. `retry`
   (a `file` as listed, or `"all"`) scans it again after the user fixed or reinstalled it; ask again until

@@ -21,7 +21,38 @@ Click **Set up Windows plugins**. Spinus:
    once you move a plugin's window (a known yabridge problem). Spinus's own Wine is 9.21.
 4. Makes its Windows folder. Ready.
 
-This takes a minute or two. You can keep working meanwhile; **Cancel** stops it.
+This takes a minute or two. You can keep working meanwhile. **Cancel** stops it.
+
+## Plugin managers
+
+Open **Options › Windows plugins › Plugin managers** to install or reopen **Native Access**,
+**Spitfire Audio** or **SINE Player**.
+
+![Plugin managers and Native Access service controls](images/plugin-managers.png)
+
+1. Select the program and click **Install...**. Choose the vendor's trusted Windows EXE and keep its
+   default destination. Install the 64-bit VST3 when offered.
+2. Use **Launch** to open the installed manager. Sign in yourself. If a window closes immediately or
+   stays blank, change the graphics checkbox and launch again. This setting is saved separately for
+   each manager. It leaves the graphics settings of plugins in your song alone.
+3. Finish downloads and close the manager. Leave this panel open until it finishes so Spinus can scan
+   for new instruments and effects. **Stop watching** or closing the panel leaves the program running.
+   In that case, click **Rescan** afterwards. **Scan plugins** at the bottom of the Browser also picks
+   up new files in the standard Windows plugin folders.
+
+Look for the installed instrument in the Browser. For example, SINE Player includes a VST3 instrument.
+Native Access and Spitfire Audio are download managers. Installing a manager alone may add no instruments.
+
+For Native Access, use **Status** to check NTKDaemon. If the service is missing, click **Install service**
+and complete the vendor's setup. Check **Status** again. **Start** and **Stop** control only that service.
+Finish downloads and close Native Access before stopping it.
+
+Spinus uses the same Wine it uses for plugins. The Flatpak uses its bundled runtime. If another Wine
+version holds the Windows folder open, finish downloads and close the other programs and their services
+in that version first. Spinus won't terminate them to launch a manager. The status line and the Spinus log
+show launch failures. Native Access 3.27.1 can fail to draw its window under Wine 9.21 even while
+its process is running. Spinus checks new startup log messages for this failure and for a blocked
+NTKDaemon installation. Some sign-ins and copy protection may still fail under Wine.
 
 ## Adding a plugin
 

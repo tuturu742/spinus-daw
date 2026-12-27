@@ -54,6 +54,9 @@ public:
     juce::String getStatusText() const { return status.getText(); }
     juce::StringArray getPluginNames() const;
 
+    void showManagers (bool);
+    void managerAction (const juce::String& action, const juce::File& installer = {});
+    static juce::String managerRequest (plugins::WindowsPlugins&, const juce::var& request);
     void setUp();
     void downloadRuntime();
     void retest();
@@ -98,6 +101,13 @@ private:
     juce::String downloadReason;
     juce::String lastMessage; // the last step's result, shown until the next step
 
+    bool managersVisible = false, watchingManager = false;
+    juce::TextButton managersButton { "Plugin managers" }, installManager { "Install..." }, launchManager { "Launch" },
+        rescan { "Rescan" }, serviceSetup { "Install service" }, serviceQuery { "Status" }, serviceStart { "Start" },
+        serviceStop { "Stop" };
+    juce::ComboBox manager;
+    juce::ToggleButton graphics;
+    juce::Label managerDetails, serviceTitle, managerHelp;
     juce::Label intro, status, health, realtime;
     juce::TextButton setUpButton { "Set up Windows plugins" }, downloadButton,
         addButton { "Add a plugin or installer..." }, retestButton { "Retest" }, switchButton,
