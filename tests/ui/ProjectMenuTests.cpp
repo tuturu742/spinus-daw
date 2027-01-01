@@ -721,8 +721,12 @@ TEST_CASE ("Switching a playing project leaves the toolbar and Space in control 
         const auto centre = ui.view.getLocalPoint (play, play->getLocalBounds().getCentre());
         REQUIRE (ui.view.getComponentAt (centre) == play);
         REQUIRE (play->isEnabled());
+        const auto wasPlaying = ui.session.isPlaying();
         play->triggerClick();
-        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+        // JUCE posts the click behind pending layout work, which can take longer under ASan.
+        const auto deadline = juce::Time::getMillisecondCounterHiRes() + 3000.0;
+        while (ui.session.isPlaying() == wasPlaying && juce::Time::getMillisecondCounterHiRes() < deadline)
+            juce::MessageManager::getInstance()->runDispatchLoopUntil (20);
     };
     auto space = [&]
     {
