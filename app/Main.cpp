@@ -844,6 +844,9 @@ private:
         {
             setUsingNativeTitleBar (true);
             setContentOwned (new ui::MainView (session, &document), true);
+            // After a file dialog closes JUCE can give focus back to the window frame. Let the
+            // content receive it instead, so Space and the other MainView shortcuts still work.
+            setWantsKeyboardFocus (false);
             setResizable (true, true);
             centreWithSize (getWidth(), getHeight());
             setVisible (true);

@@ -1,4 +1,5 @@
 #include "MainView.h"
+#include "PaintNow.h"
 
 #include "AskForName.h"
 #include "CheckpointCompare.h"
@@ -407,6 +408,7 @@ private:
 
     void timerCallback() override
     {
+        checkWindowEvents();
         const auto newPosition = view.session.getPositionText();
         const auto newCpu = view.session.getCpuUsage();
         if (newPosition != position || std::abs (newCpu - cpu) > 0.005f)
@@ -540,6 +542,8 @@ MainView::MainView (Session& s, ProjectDocument* d) : session (s), document (d),
     menuBar.setModel (this);
     addAndMakeVisible (menuBar);
 
+    // Buttons query their target as soon as they bind, before the first async status update.
+    commandManager.setFirstCommandTarget (this);
     topBar = std::make_unique<TopBar> (*this);
     browser = std::make_unique<Browser> (session);
     session.getSoundIndex().getSampleFolders = [this] { return browser->getAllSampleFolders(); };
@@ -744,7 +748,6 @@ MainView::MainView (Session& s, ProjectDocument* d) : session (s), document (d),
     workspace.showPanel ("channelRack");
 
     commandManager.registerAllCommandsForTarget (this);
-    commandManager.setFirstCommandTarget (this);
     addKeyListener (commandManager.getKeyMappings());
     shortcuts::setCommandManager (commandManager);
     setWantsKeyboardFocus (true);

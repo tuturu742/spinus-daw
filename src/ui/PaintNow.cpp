@@ -3,6 +3,10 @@
 
 #include "PaintNow.h"
 
+#if JUCE_LINUX || JUCE_BSD
+#include <juce_events/native/juce_EventLoopInternal_linux.h>
+#endif
+
 namespace spinus::ui
 {
 
@@ -36,6 +40,35 @@ void poll (const juce::Component::SafePointer<juce::Component>& target, std::fun
                                  });
 }
 } // namespace
+
+void checkWindowEvents()
+{
+#if JUCE_LINUX || JUCE_BSD
+    // XSync and JUCE's check for completed shared-memory paints can also move input into Xlib.
+    // The display socket then looks empty to poll(), so JUCE can wait for another event before
+    // dispatching a click or Space. Check only what Xlib has already read, without an X round trip.
+    auto* system = juce::XWindowSystem::getInstanceWithoutCreating();
+    auto* display = system != nullptr ? system->getDisplay() : nullptr;
+    if (display == nullptr)
+        return;
+
+    {
+        juce::XWindowSystemUtilities::ScopedXLock lock;
+        if (juce::X11Symbols::getInstance()->xEventsQueued (display, QueuedAlready) == 0)
+            return;
+    }
+
+    // Use JUCE's normal X11 handler after the timer returns. A click may close a window.
+    juce::MessageManager::callAsync (
+        []
+        {
+            if (auto* current = juce::XWindowSystem::getInstanceWithoutCreating())
+                if (auto* d = current->getDisplay())
+                    juce::LinuxEventLoopInternal::invokeEventLoopCallbackForFd (
+                        juce::X11Symbols::getInstance()->xConnectionNumber (d));
+        });
+#endif
+}
 
 void paintNow (juce::Component& component)
 {

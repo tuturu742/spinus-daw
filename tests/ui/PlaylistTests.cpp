@@ -962,3 +962,35 @@ TEST_CASE ("Playlist: a drag held at the edge scrolls the view, and what is drag
     mouse.dragAndHold (mouse.at (4000, 1), mouse.at (4200, 1), 300);
     CHECK (juce::exactlyEqual (s.playlist.getScrollTicks(), 0.0));
 }
+
+TEST_CASE ("Painting the playlist does not request another frame", "[ui][playlist]")
+{
+    struct Repaints final : juce::CachedComponentImage
+    {
+        void paint (juce::Graphics&) override {}
+        bool invalidateAll() override
+        {
+            ++count;
+            return true;
+        }
+        bool invalidate (const juce::Rectangle<int>&) override
+        {
+            ++count;
+            return true;
+        }
+        void releaseResources() override {}
+        int count = 0;
+    };
+
+    Song s;
+    s.playlist.setVisible (true);
+    auto* repaints = new Repaints();
+    s.playlist.setCachedComponentImage (repaints);
+    juce::Image image (juce::Image::RGB, 820, 400, true);
+    juce::Graphics g (image);
+    repaints->count = 0;
+    s.playlist.paint (g);
+    CHECK (repaints->count == 0);
+    s.playlist.repaint();
+    CHECK (repaints->count > 0);
+}

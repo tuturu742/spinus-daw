@@ -310,7 +310,7 @@ public:
         const auto& project = playlist.session.getProject();
         const auto w = (float)getWidth(), h = (float)getHeight();
 
-        for (int row = 0; row < playlist.getNumRows(); ++row)
+        for (int row = 0, count = playlist.getNumRows(); row < count; ++row)
         {
             const auto y = (float)(row * playlist.rowHeight - playlist.scrollY);
             // Each track faintly in its colour.
@@ -348,10 +348,16 @@ public:
         for (auto& marker : project.playlist.markers)
             g.drawVerticalLine ((int)playlist.tickToX (marker.at), 0.0f, h);
 
+        // The playhead usually invalidates only two narrow strips. Skip the rest before looking up
+        // tracks, sampling automation curves or drawing notes. Allow for the dots on automation clips.
+        const auto dirty = g.getClipBounds().expanded (5).toFloat();
         const bool dragging = mode == Mode::move || mode == Mode::resize;
         for (auto& clip : project.playlist.clips)
         {
             if ((dragging && dragged.contains (clip.id)) || (mode == Mode::erase && erased.contains (clip.id)))
+                continue;
+            const auto span = clipBounds (0, clip.start, clip.length);
+            if (span.getRight() < dirty.getX() || span.getX() > dirty.getRight())
                 continue;
             const auto& shown = pointDrag.active && clip.id == pointDrag.id ? pointDrag.clip : clip;
             const auto row = rowOfLane (clip.lane);
@@ -363,6 +369,8 @@ public:
                 continue;
             }
             const auto r = clipBounds (row, clip.start, clip.length);
+            if (! g.clipRegionIntersects (r.getSmallestIntegerContainer().expanded (5)))
+                continue;
             paintClip (g, shown, r, false);
             if (playlist.selection.contains (clip.id))
             {
@@ -1021,7 +1029,7 @@ public:
         const auto& lanes = project.playlist.lanes;
         g.fillAll (theme.get ("panelHeader"));
 
-        for (int row = 0; row < playlist.getNumRows(); ++row)
+        for (int row = 0, count = playlist.getNumRows(); row < count; ++row)
         {
             const auto r = juce::Rectangle<float> (0.0f, (float)(row * playlist.rowHeight - playlist.scrollY),
                                                    (float)getWidth(), (float)playlist.rowHeight);
@@ -2795,12 +2803,7 @@ void Playlist::handleAsyncUpdate()
     repaint();
 }
 
-void Playlist::paint (juce::Graphics& g)
-{
-    g.fillAll (themeOf (*this).get ("panelHeader"));
-    for (auto* c : { (juce::Component*)lanes.get(), (juce::Component*)headers.get(), (juce::Component*)ruler.get() })
-        c->repaint();
-}
+void Playlist::paint (juce::Graphics& g) { g.fillAll (themeOf (*this).get ("panelHeader")); }
 
 void Playlist::resized()
 {
@@ -2964,11 +2967,21 @@ void Playlist::timerCallback()
 
     if (std::abs (ticks - playheadTicks) > 1.0)
     {
+        // Erase the previous line and ruler triangle, then draw them at the new position.
+        // follow() requests a full repaint itself when it scrolls the view.
+        const auto repaintHead = [this] (double position)
+        {
+            if (position < 0.0)
+                return;
+            const auto x = (int)tickToX ((model::Ticks)position);
+            lanes->repaint (x - 1, 0, 3, lanes->getHeight());
+            ruler->repaint (x - 6, 0, 13, ruler->getHeight());
+        };
+        repaintHead (playheadTicks);
         playheadTicks = ticks;
         if (session.isPlaying())
             follow (ticks);
-        lanes->repaint();
-        ruler->repaint();
+        repaintHead (ticks);
     }
 }
 

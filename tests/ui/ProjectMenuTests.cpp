@@ -696,3 +696,52 @@ TEST_CASE ("An autosave warning stays until Retry or Save As succeeds", "[ui][do
     CHECK_FALSE (warning->isVisible());
     CHECK (ui.document.getAutosaveError().isEmpty());
 }
+
+TEST_CASE ("Switching a playing project leaves the toolbar and Space in control of the new song",
+           "[ui][document][transport]")
+{
+    Ui ui;
+    ui.view.setSize (1280, 800);
+    ui.view.setVisible (true);
+    ui.edit();
+    REQUIRE (ui.document.saveAs (ui.root.getChildFile ("First")).wasOk());
+    ui.edit();
+    REQUIRE (ui.document.saveAs (ui.root.getChildFile ("Second")).wasOk());
+    ui.session.setMode (Session::Mode::song);
+
+    juce::Button* play = nullptr;
+    for (auto* panel : ui.view.getChildren())
+        for (auto* child : panel->getChildren())
+            if (auto* button = dynamic_cast<juce::Button*> (child);
+                button != nullptr && button->getCommandID() == MainView::playStop)
+                play = button;
+    REQUIRE (play != nullptr);
+    auto click = [&]
+    {
+        const auto centre = ui.view.getLocalPoint (play, play->getLocalBounds().getCentre());
+        REQUIRE (ui.view.getComponentAt (centre) == play);
+        REQUIRE (play->isEnabled());
+        play->triggerClick();
+        juce::MessageManager::getInstance()->runDispatchLoopUntil (100);
+    };
+    auto space = [&]
+    {
+        auto* keys = ui.view.getCommandManager().getKeyMappings();
+        REQUIRE (keys->keyPressed (juce::KeyPress (juce::KeyPress::spaceKey), &ui.view));
+    };
+    for (const auto* name : { "First", "Second" })
+    {
+        ui.session.play();
+        REQUIRE (ui.session.isPlaying());
+        REQUIRE (ui.view.openProjectFile (ui.root.getChildFile (name)));
+        REQUIRE_FALSE (ui.session.isPlaying());
+        click();
+        REQUIRE (ui.session.isPlaying());
+        space();
+        REQUIRE_FALSE (ui.session.isPlaying());
+        space();
+        REQUIRE (ui.session.isPlaying());
+        click();
+        REQUIRE_FALSE (ui.session.isPlaying());
+    }
+}
