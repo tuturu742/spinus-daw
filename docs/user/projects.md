@@ -33,6 +33,8 @@ While a project opens, Spinus shows a small card in the bottom right corner of t
 with a bar and the plugin it is loading, for example "Loading Surge XT on Lead (3 of 12)". The rest of the window
 stays in view, as it was when opening began, until the project is open. Big plugins can take a few seconds
 each, so a project with many of them takes a while to open; the bar shows it is still working.
+When the bar disappears and you’ve answered any prompts, click **Play** or press **Space** to start
+the new project. Press **Space** again or click **Stop** to stop playback.
 
 Every project you open or save is also listed in the [Browser](browser.md#projects) under **Projects**,
 with the demo songs and folders of projects you add: double-click one there to open it.

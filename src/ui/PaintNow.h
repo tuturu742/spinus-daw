@@ -15,10 +15,13 @@ namespace spinus::ui
     for the frame has been read, which only the message loop does. The frame itself also waits in Xlib's output
     buffer until something flushes it. So during a busy message thread it paints at most one frame, which the
     server may not even get. This waits for the server to finish the frames already sent, takes their "done"
-    events, paints, and flushes. Nothing else is read from the X server, so no click or key runs in between.
+    events, paints, and flushes. Input read along with them stays queued until the load finishes.
 
     Does nothing when the component has no window. */
 void paintNow (juce::Component& component);
+
+/** From the UI timer, schedule delivery of input buffered by Xlib during painting. */
+void checkWindowEvents();
 
 /** True once the component's window is on the screen: on Linux, mapped by the window manager (a window only just
     made visible is not yet, and what is painted into it before that is lost). */
